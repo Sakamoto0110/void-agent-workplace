@@ -1,0 +1,97 @@
+{
+  "$schema": "../../schemas/profile-adapter-registry.schema.json",
+  "schemaVersion": 1,
+  "profileId": "nekolib",
+  "profileRevision": "4",
+  "agentProfiles": ["codex", "claude"],
+  "skills": [
+    {
+      "id": "nekolib",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib",
+          "declaredName": "nekolib"
+        }
+      }
+    },
+    {
+      "id": "nekolib-data",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib-data",
+          "declaredName": "nekolib-data"
+        }
+      }
+    },
+    {
+      "id": "nekolib-devices",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib-devices",
+          "declaredName": "nekolib-devices"
+        }
+      }
+    },
+    {
+      "id": "nekolib-documentation",
+      "parityPolicy": "near-mirror",
+      "requiredProfiles": ["codex", "claude"],
+      "sharedContract": "contracts/documentation-authoring.md",
+      "commonModes": [
+        "inventory/design",
+        "migrate-structure",
+        "populate-module <boundary>",
+        "validate-module <boundary>"
+      ],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib-documentation",
+          "declaredName": "nekolib-documentation"
+        },
+        "claude": {
+          "path": "adapters/claude/skills/nekolib-documentation",
+          "declaredName": "nekolib-documentation"
+        }
+      }
+    },
+    {
+      "id": "nekolib-navigation",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib-navigation",
+          "declaredName": "nekolib-navigation"
+        }
+      }
+    },
+    {
+      "id": "nekolib-repository-hygiene",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/nekolib-repository-hygiene",
+          "declaredName": "nekolib-repository-hygiene"
+        }
+      }
+    },
+    {
+      "id": "repo-file-inventory",
+      "parityPolicy": "single-profile",
+      "requiredProfiles": ["codex"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/repo-file-inventory",
+          "declaredName": "repo-file-inventory"
+        }
+      }
+    }
+  ]
+}

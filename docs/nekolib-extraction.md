@@ -1,0 +1,73 @@
+# NekoLib extraction
+
+NekoLib is the first external project profile and the proof that agent
+infrastructure can be removed from a target repository without losing project
+knowledge.
+
+## Observed source boundary
+
+The baseline at NekoLib commit `67934bebe391ad0776b87037c4f8bb0032d2a84b`
+contains 25 directly agent-owned tracked files: 3,034 lines and 159,153 bytes.
+They divide into:
+
+- 13 Codex skill and metadata files;
+- 5 Claude documentation-skill files;
+- `AGENTS.md` plus three Claude guidance files; and
+- 3 shared infrastructure seeds: the agent documentation contract, skill
+  registry, and skill verifier.
+
+Additional current NekoLib documentation, schemas, ignore rules, indexing, and
+verification code reference that infrastructure. Historical records also name
+agents and prior validation commands; those records are provenance, not active
+adapter dependencies.
+
+No direct agent-owned file is included by a project, solution, build, or NuGet
+packaging input.
+
+## Extraction rule
+
+Do not copy the current tree verbatim and then delete it from NekoLib.
+
+- Project facts currently mixed into `AGENTS.md` must first be reconciled with
+  NekoLib's human-readable authoritative documentation.
+- Agent procedures become external profile or adapter content.
+- Generic registry, parity, binding, and verification mechanics become shared
+  infrastructure.
+- Historical records remain factual unless a separate history rewrite is
+  explicitly authorized.
+- NekoLib integration references are removed only after both Codex and Claude
+  can resolve and use the external profile.
+
+## Gates
+
+1. **Complete:** prove remote-based binding without modifying NekoLib.
+2. **Complete:** extract a read-only NekoLib profile that routes current
+   authority and suspends itself when required project paths disappear.
+3. **Complete:** move operational skills behind shared tool adapters. Six
+   Codex procedures were extracted from the source baseline and documentation
+   uses the shared external contract with Codex/Claude role emphasis.
+   Installation is validated only in isolated temporary roots; ongoing source
+   parity is deliberately not a dependency.
+4. **Complete:** reconcile mixed project facts and remove active repository
+   coupling.
+5. Validate a clean NekoLib clone with and without the external infrastructure.
+
+## Gate 4 reconciliation
+
+Current project-wide working agreements that remained valid were reconciled
+into NekoLib's human-readable `docs/development.md`. Historical handoff text
+from the former `AGENTS.md` and Claude guidance files was not promoted when it
+was stale, baseline-bound, or already owned by current references and history.
+
+All 25 directly agent-owned tracked files were removed from NekoLib. Its active
+documentation indexes, schema, work-campaign example, repository-layout guide,
+ignore rules, and documentation verifier no longer depend on external agent
+files, registries, or adapters. Historical records may still name the tools or
+paths that produced their original evidence; those names are provenance, not
+active coupling.
+
+Existing machine-local Claude runtime files remain outside version control via
+the checkout's local Git exclude file. That protection is local machine state,
+not content required by a clean clone. The external NekoLib profile is pinned
+at revision 4 and routes shared working agreements through
+`docs/development.md`.

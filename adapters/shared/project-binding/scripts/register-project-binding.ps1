@@ -1,0 +1,59 @@
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RepositoryPath,
+
+    [Parameter(Mandatory = $true)]
+    [string]$RemoteName,
+
+    [Parameter(Mandatory = $true)]
+    [string]$ProfileId,
+
+    [Parameter(Mandatory = $true)]
+    [string]$ProfileRevision,
+
+    [string]$BindingsPath,
+
+    [string]$ProfilesPath,
+
+    [switch]$Force
+)
+
+$modulePath = Join-Path $PSScriptRoot 'VoidAgent.Binding.psm1'
+$runtimePath = Join-Path $PSScriptRoot '..\runtime.json'
+Import-Module $modulePath -Force
+
+if (-not $ProfilesPath) {
+    if (-not (Test-Path -LiteralPath $runtimePath -PathType Leaf)) {
+        throw "Installed project-binding runtime configuration is missing at '$runtimePath'."
+    }
+    $runtime = Get-Content -Raw -LiteralPath $runtimePath | ConvertFrom-Json
+    $ProfilesPath = [string]$runtime.profilesPath
+}
+
+$parameters = @{
+    RepositoryPath = $RepositoryPath
+    RemoteName = $RemoteName
+    ProfileId = $ProfileId
+    ProfileRevision = $ProfileRevision
+    ProfilesPath = $ProfilesPath
+    Force = $Force
+}
+if ($BindingsPath) {
+    $parameters.BindingsPath = $BindingsPath
+}
+if ($WhatIfPreference) {
+    $parameters.WhatIf = $true
+}
+
+try {
+    Register-VoidAgentBinding @parameters | ConvertTo-Json -Depth 10
+    exit 0
+}
+catch {
+    [pscustomobject]@{
+        status = 'error'
+        message = $_.Exception.Message
+    } | ConvertTo-Json -Depth 5
+    exit 1
+}

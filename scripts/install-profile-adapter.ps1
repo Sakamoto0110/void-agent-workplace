@@ -1,0 +1,55 @@
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RepositoryPath,
+
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('codex', 'claude')]
+    [string]$Adapter,
+
+    [Parameter(Mandatory = $true)]
+    [string]$DestinationRoot,
+
+    [string]$BindingsPath,
+
+    [string]$ProfilesPath
+)
+
+$bindingModulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Binding\VoidAgent.Binding.psm1'
+$adapterModulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Adapters\VoidAgent.Adapters.psm1'
+Import-Module $bindingModulePath -Force
+Import-Module $adapterModulePath -Force
+
+$resolveParameters = @{ RepositoryPath = $RepositoryPath }
+if ($BindingsPath) {
+    $resolveParameters.BindingsPath = $BindingsPath
+}
+if ($ProfilesPath) {
+    $resolveParameters.ProfilesPath = $ProfilesPath
+}
+
+try {
+    $binding = Resolve-VoidAgentBinding @resolveParameters
+    if ($binding.status -cne 'bound') {
+        throw "Project binding must resolve as 'bound'; actual status is '$($binding.status)'."
+    }
+
+    $installParameters = @{
+        ProfilePath = [string]$binding.profilePath
+        Adapter = $Adapter
+        DestinationRoot = $DestinationRoot
+    }
+    if ($WhatIfPreference) {
+        $installParameters.WhatIf = $true
+    }
+
+    Install-VoidAgentProfileAdapter @installParameters | ConvertTo-Json -Depth 10
+    exit 0
+}
+catch {
+    [pscustomobject]@{
+        status = 'error'
+        message = $_.Exception.Message
+    } | ConvertTo-Json -Depth 5
+    exit 1
+}
