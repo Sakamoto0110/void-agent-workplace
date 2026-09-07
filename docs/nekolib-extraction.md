@@ -50,7 +50,8 @@ Do not copy the current tree verbatim and then delete it from NekoLib.
    parity is deliberately not a dependency.
 4. **Complete:** reconcile mixed project facts and remove active repository
    coupling.
-5. Validate a clean NekoLib clone with and without the external infrastructure.
+5. **Complete:** validate a clean NekoLib clone with and without the external
+   infrastructure.
 
 ## Gate 4 reconciliation
 
@@ -71,3 +72,35 @@ the checkout's local Git exclude file. That protection is local machine state,
 not content required by a clean clone. The external NekoLib profile is pinned
 at revision 4 and routes shared working agreements through
 `docs/development.md`.
+
+## Gate 5 validation
+
+Gate 5 ran on Windows on 2026-09-07 against a fresh clone of NekoLib branch
+`codex/void-agent-extraction` at commit
+`f355dd2620d5ed41a4efc9f1354fcd9673297c7b`.
+
+Without Void Agent Workplace:
+
+- the clone contained none of the 25 removed agent-owned files and remained
+  clean after validation;
+- `eng/verify-docs.ps1` passed under PowerShell 7 and Windows PowerShell 5.1;
+- `eng/verify-premises.ps1` and `git diff --check` passed;
+- the complete Release solution build passed with 202 known warnings and zero
+  errors; and
+- all 1,787 solution tests passed with zero failures and zero skips.
+
+With Void Agent Workplace:
+
+- a fresh authenticated clone of the private infrastructure repository at
+  commit `4414013500c8c2a320447c79a4ea57a531e9938b` resolved the NekoLib clone as
+  profile `nekolib` revision 4;
+- binding, adapter, and decoupling suites passed 14, 20, and 190 assertions;
+- isolated installation produced eight Codex skills and two Claude skills;
+- the installed resolver independently returned the same bound profile; and
+- both clean clones remained unchanged. The temporary infrastructure clone and
+  isolated adapter roots were removed after validation.
+
+This gate establishes clean-clone source, documentation, build, test, binding,
+adapter-installation, and decoupling evidence. It does not add package,
+interactive UI, provider, hardware, runtime-scenario, soak, or publication
+evidence for NekoLib product behavior.
