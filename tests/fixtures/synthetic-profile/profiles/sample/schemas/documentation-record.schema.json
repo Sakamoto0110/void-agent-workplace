@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sample profile documentation constraints (applied after the platform record schema)",
+  "properties": {
+    "recordType": { "const": "documentation" },
+    "scope": { "properties": { "profileId": { "const": "sample" } } },
+    "payload": {
+      "properties": {
+        "authoringContract": { "const": "sample.review-output/1" },
+        "mode": { "const": "review" }
+      }
+    }
+  }
+}

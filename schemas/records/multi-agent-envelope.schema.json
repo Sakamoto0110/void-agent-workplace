@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/records/multi-agent-envelope.schema.json",
+  "title": "Void Agent Workplace multi-agent record envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "contractId",
+    "contractVersion",
+    "platformVersion",
+    "recordType",
+    "recordId",
+    "revision",
+    "producer",
+    "scope",
+    "createdAtUtc",
+    "updatedAtUtc",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.multi-agent-record" },
+    "contractVersion": { "const": "1" },
+    "platformVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "recordType": {
+      "enum": [
+        "workflow-state",
+        "continuity-checkpoint",
+        "campaign-state",
+        "premise-evaluation",
+        "validation",
+        "documentation",
+        "package"
+      ]
+    },
+    "recordId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "adapterId"],
+      "properties": {
+        "agentId": { "type": "string", "minLength": 1 },
+        "adapterId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectIdentity", "profileId", "profileRevision"],
+      "properties": {
+        "projectIdentity": { "type": ["string", "null"] },
+        "profileId": { "type": ["string", "null"] },
+        "profileRevision": { "type": ["string", "null"] }
+      }
+    },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "updatedAtUtc": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  }
+}

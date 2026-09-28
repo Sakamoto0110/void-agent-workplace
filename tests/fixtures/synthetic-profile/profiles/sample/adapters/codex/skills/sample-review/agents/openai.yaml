@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sample Review"
+  short_description: "Review a synthetic bound project"
+  default_prompt: "Use $sample-review to review the synthetic sample project."

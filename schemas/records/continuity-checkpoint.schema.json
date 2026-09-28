@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/records/continuity-checkpoint.schema.json",
+  "title": "Void Agent Workplace planned-pause checkpoint",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "contractId", "contractVersion", "recordType", "recordId",
+    "platformVersion",
+    "revision", "producer", "scope", "createdAtUtc", "updatedAtUtc", "payload"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.multi-agent-record" },
+    "contractVersion": { "const": "1" },
+    "platformVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "recordType": { "const": "continuity-checkpoint" },
+    "recordId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "producer": { "$ref": "#/$defs/producer" },
+    "scope": { "$ref": "#/$defs/scope" },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "updatedAtUtc": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflowRecordId", "repository", "ownedPaths", "preExistingPaths",
+        "completed", "pending", "nextAction", "evidence", "blockers"
+      ],
+      "dependentRequired": { "pathSnapshotVersion": ["pathSnapshots"], "pathSnapshots": ["pathSnapshotVersion"] },
+      "properties": {
+        "pathSnapshotVersion": { "const": 1 },
+        "pathSnapshots": {
+          "type": "array", "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["path", "kind", "sha256"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["file", "directory", "missing"] },
+              "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+            },
+            "if": { "properties": { "kind": { "const": "file" } } },
+            "then": { "properties": { "sha256": { "type": "string" } } },
+            "else": { "properties": { "sha256": { "type": "null" } } }
+          }
+        },
+        "workflowRecordId": { "type": "string", "minLength": 1 },
+        "repository": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["root", "branch", "head", "treeState"],
+          "properties": {
+            "root": { "type": "string", "minLength": 1 },
+            "branch": { "type": "string", "minLength": 1 },
+            "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "treeState": { "enum": ["clean", "dirty"] }
+          }
+        },
+        "ownedPaths": { "$ref": "#/$defs/stringArray" },
+        "preExistingPaths": { "$ref": "#/$defs/stringArray" },
+        "completed": { "$ref": "#/$defs/stringArray" },
+        "pending": { "$ref": "#/$defs/stringArray" },
+        "nextAction": { "type": "string", "minLength": 1 },
+        "evidence": { "$ref": "#/$defs/stringArray" },
+        "blockers": { "$ref": "#/$defs/stringArray" }
+      }
+    }
+  },
+  "$defs": {
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "adapterId"],
+      "properties": {
+        "agentId": { "type": "string", "minLength": 1 },
+        "adapterId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectIdentity", "profileId", "profileRevision"],
+      "properties": {
+        "projectIdentity": { "type": ["string", "null"] },
+        "profileId": { "type": ["string", "null"] },
+        "profileRevision": { "type": ["string", "null"] }
+      }
+    },
+    "stringArray": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

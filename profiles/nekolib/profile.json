@@ -1,9 +1,10 @@
 {
-  "$schema": "../../schemas/project-profile.schema.json",
-  "schemaVersion": 1,
+  "$schema": "../../schemas/platform/project-profile.schema.json",
+  "schemaVersion": 2,
   "id": "nekolib",
-  "revision": "4",
+  "revision": "6",
   "displayName": "NekoLib",
+  "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",
   "acceptedRemoteIdentities": [
     "remote:github.com/Sakamoto0110/NekoLib"

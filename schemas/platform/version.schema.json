@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/version.schema.json",
+  "title": "Void four-component product version",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "productId", "version"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "productId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    }
+  }
+}

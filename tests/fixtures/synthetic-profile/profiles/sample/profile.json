@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "id": "sample",
+  "revision": "1",
+  "displayName": "Synthetic Sample",
+  "composition": "composition.json",
+  "adapterRegistry": "adapter-registry.json",
+  "acceptedRemoteIdentities": ["remote:example.test/acme/sample"],
+  "authority": {
+    "overview": "PROJECT.md"
+  },
+  "compatibility": {
+    "requiredPaths": ["PROJECT.md"]
+  },
+  "routes": [
+    {
+      "id": "repository",
+      "match": ["**"],
+      "authority": ["PROJECT.md"]
+    }
+  ],
+  "validation": []
+}

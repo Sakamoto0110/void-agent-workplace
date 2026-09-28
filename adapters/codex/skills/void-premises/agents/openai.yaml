@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Premises"
+  short_description: "Evaluate reusable scoped premises"
+  default_prompt: "Evaluate the applicable premise against current repository evidence."

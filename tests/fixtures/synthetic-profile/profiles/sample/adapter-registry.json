@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "profileId": "sample",
+  "profileRevision": "1",
+  "skills": [
+    {
+      "id": "sample-review",
+      "requiredAgents": ["codex", "claude"],
+      "sharedContracts": [
+        {
+          "id": "sample.review-output/1",
+          "path": "contracts/review-output.md",
+          "schemaPaths": ["schemas/documentation-record.schema.json"]
+        }
+      ],
+      "readContracts": ["void.multi-agent-record/1", "sample.review-output/1"],
+      "writeContracts": ["void.multi-agent-record/1", "sample.review-output/1"],
+      "commonModes": ["review"],
+      "adapters": {
+        "codex": {
+          "path": "adapters/codex/skills/sample-review",
+          "declaredName": "sample-review"
+        },
+        "claude": {
+          "path": "adapters/claude/skills/sample-review",
+          "declaredName": "sample-review"
+        }
+      }
+    }
+  ]
+}

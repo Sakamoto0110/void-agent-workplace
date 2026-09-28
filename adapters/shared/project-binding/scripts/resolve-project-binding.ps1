@@ -18,6 +18,9 @@ if (-not $ProfilesPath) {
     }
     $runtime = Get-Content -Raw -LiteralPath $runtimePath | ConvertFrom-Json
     $ProfilesPath = [string]$runtime.profilesPath
+    if (-not [IO.Path]::IsPathRooted($ProfilesPath)) {
+        $ProfilesPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $runtimePath) $ProfilesPath))
+    }
 }
 
 $parameters = @{

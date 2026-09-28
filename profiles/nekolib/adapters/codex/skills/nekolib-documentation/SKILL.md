@@ -31,3 +31,11 @@ Preserve historical provenance and unrelated work. Stop on source/reference or
 assembly/API-baseline conflicts. Run the target repository's documentation and
 diff validation, plus external adapter verification when shared profile
 procedures change. Report each evidence layer separately.
+
+For durable handoffs, read the shared multi-agent record contract and emit
+`recordType: documentation` with the exact platform payload. Supply
+`<profile-root>/schemas/documentation-record.schema.json` as
+`DocumentationSchemaPath` to `New-VoidAgentRecordEnvelope`,
+`Save-VoidAgentRecord`, and `Read-VoidAgentRecord` (or `read-record.ps1`).
+Keep the module name in `boundary`, separate from `mode`. Read Claude's output
+through the same checks; never infer authority from a proposed next action.

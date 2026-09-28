@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Void Agent Workplace package provenance coordination record",
+  "allOf": [{ "$ref": "multi-agent-envelope.schema.json" }],
+  "properties": {
+    "recordType": { "const": "package" },
+    "payload": { "$ref": "../platform/package-manifest.schema.json" }
+  }
+}

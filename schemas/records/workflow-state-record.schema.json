@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/records/workflow-state-record.schema.json",
+  "title": "Void Agent Workplace workflow-state record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "contractId", "contractVersion", "recordType", "recordId",
+    "platformVersion",
+    "revision", "producer", "scope", "createdAtUtc", "updatedAtUtc", "payload"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.multi-agent-record" },
+    "contractVersion": { "const": "1" },
+    "platformVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "recordType": { "const": "workflow-state" },
+    "recordId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "producer": { "$ref": "#/$defs/producer" },
+    "scope": { "$ref": "#/$defs/scope" },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "updatedAtUtc": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["machineId", "machineVersion", "state", "history", "context"],
+      "properties": {
+        "machineId": { "type": "string", "minLength": 1 },
+        "machineVersion": { "type": "string", "minLength": 1 },
+        "state": { "type": "string", "minLength": 1 },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revision", "event", "from", "to", "atUtc", "producer", "reason"],
+            "properties": {
+              "revision": { "type": "integer", "minimum": 0 },
+              "event": { "type": "string", "minLength": 1 },
+              "from": { "type": ["string", "null"] },
+              "to": { "type": "string", "minLength": 1 },
+              "atUtc": { "type": "string", "format": "date-time" },
+              "producer": { "$ref": "#/$defs/producer" },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "context": { "type": "object" }
+      }
+    }
+  },
+  "$defs": {
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "adapterId"],
+      "properties": {
+        "agentId": { "type": "string", "minLength": 1 },
+        "adapterId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectIdentity", "profileId", "profileRevision"],
+      "properties": {
+        "projectIdentity": { "type": ["string", "null"] },
+        "profileId": { "type": ["string", "null"] },
+        "profileRevision": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

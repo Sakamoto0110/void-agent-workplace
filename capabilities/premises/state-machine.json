@@ -1,0 +1,27 @@
+{
+  "$schema": "../../schemas/records/state-machine-definition.schema.json",
+  "schemaVersion": 1,
+  "machineId": "void.premise",
+  "machineVersion": "1",
+  "initialState": "draft",
+  "terminalStates": ["broken", "retired", "superseded"],
+  "transitions": [
+    { "from": "draft", "event": "accept", "to": "active" },
+    { "from": "draft", "event": "retire", "to": "retired" },
+    { "from": "active", "event": "challenge", "to": "challenged" },
+    { "from": "active", "event": "invalidate", "to": "broken" },
+    { "from": "active", "event": "stale", "to": "stale" },
+    { "from": "active", "event": "expire", "to": "expired" },
+    { "from": "active", "event": "retire", "to": "retired" },
+    { "from": "active", "event": "supersede", "to": "superseded" },
+    { "from": "challenged", "event": "clear", "to": "active" },
+    { "from": "challenged", "event": "invalidate", "to": "broken" },
+    { "from": "challenged", "event": "stale", "to": "stale" },
+    { "from": "challenged", "event": "retire", "to": "retired" },
+    { "from": "challenged", "event": "supersede", "to": "superseded" },
+    { "from": "stale", "event": "retire", "to": "retired" },
+    { "from": "stale", "event": "supersede", "to": "superseded" },
+    { "from": "expired", "event": "retire", "to": "retired" },
+    { "from": "expired", "event": "supersede", "to": "superseded" }
+  ]
+}

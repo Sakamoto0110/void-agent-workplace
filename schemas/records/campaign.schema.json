@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/records/campaign.schema.json",
+  "title": "Void Agent Workplace reusable campaign",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "campaignId", "authority", "baseline", "scope", "stages", "finalizers"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "campaignId": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source", "references"],
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "references": { "$ref": "#/$defs/stringArray" }
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["branch", "commit", "treeState", "preExistingPaths"],
+      "properties": {
+        "branch": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "treeState": { "enum": ["clean", "dirty"] },
+        "preExistingPaths": { "$ref": "#/$defs/stringArray" }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["includePaths", "excludePaths"],
+      "properties": {
+        "includePaths": { "$ref": "#/$defs/nonEmptyStringArray" },
+        "excludePaths": { "$ref": "#/$defs/stringArray" }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "description", "completionCriteria"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "description": { "type": "string", "minLength": 1 },
+          "completionCriteria": { "$ref": "#/$defs/nonEmptyStringArray" }
+        }
+      }
+    },
+    "finalizers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "phase", "executable", "arguments", "workingDirectory", "whenChanged", "required", "expectedExitCodes"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "phase": { "enum": ["pre-commit", "post-commit"] },
+          "executable": { "type": "string", "minLength": 1 },
+          "arguments": { "type": "array", "items": { "type": "string" } },
+          "workingDirectory": { "type": "string", "minLength": 1 },
+          "whenChanged": { "$ref": "#/$defs/nonEmptyStringArray" },
+          "required": { "type": "boolean" },
+          "expectedExitCodes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "integer" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stringArray": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "nonEmptyStringArray": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

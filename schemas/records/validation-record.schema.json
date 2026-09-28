@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Void Agent Workplace validation record",
+  "allOf": [{ "$ref": "multi-agent-envelope.schema.json" }],
+  "properties": {
+    "recordType": { "const": "validation" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["validationId", "outcomeScope", "status", "checks", "limitations"],
+      "properties": {
+        "validationId": { "type": "string", "minLength": 1 },
+        "outcomeScope": { "enum": ["platform", "profile", "source", "build", "test", "api", "documentation", "runtime", "package", "publication", "consumer"] },
+        "status": { "$ref": "#/$defs/status" },
+        "checks": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "status", "summary", "evidenceReferences"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "status": { "$ref": "#/$defs/status" },
+              "summary": { "type": "string", "minLength": 1 },
+              "evidenceReferences": { "$ref": "#/$defs/strings" }
+            },
+            "if": { "properties": { "status": { "enum": ["passed", "failed"] } } },
+            "then": { "properties": { "evidenceReferences": { "minItems": 1 } } }
+          }
+        },
+        "limitations": { "$ref": "#/$defs/strings" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "passed" } } },
+          "then": { "properties": { "checks": { "items": { "properties": { "status": { "const": "passed" } } } } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "failed" } } },
+          "then": { "properties": { "checks": { "contains": { "properties": { "status": { "const": "failed" } } } } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "not-run" } } },
+          "then": { "properties": { "checks": { "items": { "properties": { "status": { "const": "not-run" } } } } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "blocked" } } },
+          "then": { "properties": { "checks": {
+            "contains": { "properties": { "status": { "const": "blocked" } } },
+            "items": { "properties": { "status": { "not": { "const": "failed" } } } }
+          } } }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "status": { "enum": ["passed", "failed", "blocked", "not-run"] },
+    "strings": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+  }
+}

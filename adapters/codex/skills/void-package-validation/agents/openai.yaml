@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Package Validation"
+  short_description: "Materialize and verify agent adapters"
+  default_prompt: "Package and validate the selected Codex adapter in an isolated destination."

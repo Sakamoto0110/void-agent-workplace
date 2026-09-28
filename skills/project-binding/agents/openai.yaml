@@ -1,4 +1,0 @@
-interface:
-  display_name: "Project Binding"
-  short_description: "Bind Git projects to external agent profiles"
-  default_prompt: "Use $project-binding to resolve the external profile for this Git project."

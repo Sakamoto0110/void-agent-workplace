@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Versioning"
+  short_description: "Maintain exact four-component product versions"
+  default_prompt: "Use $void-versioning to classify this change set and update its internal product version."

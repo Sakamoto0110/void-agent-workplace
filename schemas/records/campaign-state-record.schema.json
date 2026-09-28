@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/records/campaign-state-record.schema.json",
+  "title": "Void Agent Workplace campaign state record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "contractId", "contractVersion", "recordType", "recordId",
+    "platformVersion",
+    "revision", "producer", "scope", "createdAtUtc", "updatedAtUtc", "payload"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.multi-agent-record" },
+    "contractVersion": { "const": "1" },
+    "platformVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "recordType": { "const": "campaign-state" },
+    "recordId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "producer": { "$ref": "#/$defs/producer" },
+    "scope": { "$ref": "#/$defs/scope" },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "updatedAtUtc": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "campaignId", "state", "outcomeScope", "phase", "branch", "baselineCommit",
+        "fingerprint", "changedPaths", "activeChanges", "scopeViolations", "finalizers"
+      ],
+      "properties": {
+        "campaignId": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+        "state": { "enum": ["planned", "paused", "completed"] },
+        "outcomeScope": { "const": "campaign-finalizers-only" },
+        "phase": { "enum": ["pre-commit", "post-commit"] },
+        "branch": { "type": "string", "minLength": 1 },
+        "baselineCommit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "changedPaths": { "$ref": "#/$defs/stringArray" },
+        "activeChanges": { "$ref": "#/$defs/stringArray" },
+        "scopeViolations": { "$ref": "#/$defs/stringArray" },
+        "finalizers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "phase", "status", "exitCode"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+              "phase": { "enum": ["pre-commit", "post-commit"] },
+              "status": { "enum": ["not-applicable", "selected", "reused", "passed", "failed"] },
+              "exitCode": { "type": ["integer", "null"] },
+              "output": { "$ref": "#/$defs/stringArray" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "adapterId"],
+      "properties": {
+        "agentId": { "type": "string", "minLength": 1 },
+        "adapterId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectIdentity", "profileId", "profileRevision"],
+      "properties": {
+        "projectIdentity": { "type": ["string", "null"] },
+        "profileId": { "type": ["string", "null"] },
+        "profileRevision": { "type": ["string", "null"] }
+      }
+    },
+    "stringArray": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    }
+  }
+}

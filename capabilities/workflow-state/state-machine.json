@@ -1,0 +1,20 @@
+{
+  "$schema": "../../schemas/records/state-machine-definition.schema.json",
+  "schemaVersion": 1,
+  "machineId": "void.workflow",
+  "machineVersion": "1",
+  "initialState": "ready",
+  "terminalStates": ["completed", "cancelled"],
+  "transitions": [
+    { "from": "ready", "event": "start", "to": "active" },
+    { "from": "ready", "event": "cancel", "to": "cancelled" },
+    { "from": "active", "event": "pause", "to": "paused" },
+    { "from": "active", "event": "block", "to": "blocked" },
+    { "from": "active", "event": "complete", "to": "completed" },
+    { "from": "active", "event": "cancel", "to": "cancelled" },
+    { "from": "paused", "event": "resume", "to": "active" },
+    { "from": "paused", "event": "cancel", "to": "cancelled" },
+    { "from": "blocked", "event": "resume", "to": "active" },
+    { "from": "blocked", "event": "cancel", "to": "cancelled" }
+  ]
+}

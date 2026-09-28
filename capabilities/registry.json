@@ -1,0 +1,107 @@
+{
+  "$schema": "../schemas/platform/capability-registry.schema.json",
+  "schemaVersion": 1,
+  "capabilities": [
+    {
+      "id": "project-binding",
+      "version": "1",
+      "contractIds": ["void.project-binding/1"],
+      "contractPaths": ["contracts/binding/project-binding-contract.md"],
+      "schemaPaths": [
+        "schemas/platform/bindings.schema.json",
+        "schemas/platform/project-profile.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "skill-discovery",
+      "version": "1",
+      "contractIds": ["void.skill-discovery/1"],
+      "contractPaths": ["contracts/skills/discovery-contract.md"],
+      "schemaPaths": [
+        "schemas/platform/capability-registry.schema.json",
+        "schemas/platform/profile-composition.schema.json",
+        "schemas/platform/agent-adapter-manifest.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "workflow-state",
+      "version": "1",
+      "contractIds": ["void.workflow-state/1"],
+      "contractPaths": ["contracts/state/state-machine-contract.md"],
+      "schemaPaths": [
+        "schemas/records/state-machine-definition.schema.json",
+        "schemas/records/workflow-state-record.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "continuity",
+      "version": "1",
+      "contractIds": ["void.continuity-checkpoint/1"],
+      "contractPaths": ["contracts/continuity/pause-resumption-contract.md"],
+      "schemaPaths": ["schemas/records/continuity-checkpoint.schema.json"],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "campaigns",
+      "version": "1",
+      "contractIds": ["void.campaign/1"],
+      "contractPaths": ["contracts/campaigns/campaign-contract.md"],
+      "schemaPaths": [
+        "schemas/records/campaign.schema.json",
+        "schemas/records/campaign-state-record.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "premises",
+      "version": "1",
+      "contractIds": ["void.premise/1"],
+      "contractPaths": ["contracts/premises/premise-contract.md"],
+      "schemaPaths": [
+        "schemas/records/premise.schema.json",
+        "schemas/records/premise-evaluation-record.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "repository-state",
+      "version": "1",
+      "contractIds": ["void.repository-state/1"],
+      "contractPaths": ["contracts/filesystem/repository-state-contract.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "versioning",
+      "version": "1",
+      "contractIds": ["void.versioning/1"],
+      "contractPaths": ["contracts/versioning/versioning-contract.md"],
+      "schemaPaths": ["schemas/platform/version.schema.json"],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "packaging",
+      "version": "1",
+      "contractIds": ["void.package/1"],
+      "contractPaths": ["contracts/packaging/package-validation-contract.md"],
+      "schemaPaths": ["schemas/platform/package-manifest.schema.json", "schemas/records/package-record.schema.json"],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "validation",
+      "version": "1",
+      "contractIds": ["void.multi-agent-record/1"],
+      "contractPaths": ["contracts/multi-agent/record-contract.md"],
+      "schemaPaths": [
+        "schemas/records/multi-agent-record.schema.json",
+        "schemas/records/multi-agent-envelope.schema.json",
+        "schemas/records/validation-record.schema.json",
+        "schemas/records/documentation-record.schema.json"
+      ],
+      "agentSkillRequired": true
+    }
+  ]
+}

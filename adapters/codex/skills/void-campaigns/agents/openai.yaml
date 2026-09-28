@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Campaigns"
+  short_description: "Explain the freeze and inspect campaign history"
+  default_prompt: "Use $void-campaigns to explain the campaign freeze and inspect historical evidence only."

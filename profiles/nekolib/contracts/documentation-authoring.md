@@ -1,5 +1,7 @@
 # NekoLib documentation authoring contract
 
+Contract ID: `nekolib.documentation-authoring/1`
+
 This contract lets different agent adapters create, review, and continue
 NekoLib documentation without tool-specific formats or authority rules.
 
@@ -27,6 +29,32 @@ not according to the agent that authored it.
 
 Agent procedures and this external profile are never product or implementation
 authority.
+
+## Coordination records
+
+When an agent persists the result of a documentation operation for another
+agent to continue, the outer record must satisfy `void.multi-agent-record/1`
+exactly and the documentation payload must satisfy this contract. Codex,
+Claude, and future adapters may use different native procedures, but they must
+not rename fields, change their meaning, or require an agent-specific
+translation layer.
+
+Use `recordType: documentation` and the closed platform documentation shape in
+`schemas/records/documentation-record.schema.json` under the infrastructure
+root. Also validate against `<profile-root>/schemas/documentation-record.schema.json`
+through `DocumentationSchemaPath` on the shared record read/write functions.
+This profile schema fixes `authoringContract` to
+`nekolib.documentation-authoring/1`, requires the bound NekoLib profile identity,
+and rejects unsupported modes. Read the complete platform record contract for
+field meanings and separate validation records; envelope-only validation is
+insufficient.
+
+Persist `mode` as exactly `inventory/design`, `migrate-structure`,
+`populate-module`, or `validate-module`. The last two require the explicit
+module name in `boundary`, not embedded in the mode string. The bound profile
+revision and project identity belong in the outer scope. An operation marked
+`completed` does not authorize the next mode or close a release. The record
+references repository documentation without choosing a new documentation store.
 
 ## Shared modes
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Workflow"
+  short_description: "Manage workflow state and planned resumption"
+  default_prompt: "Use the shared workflow and continuity contracts for this task."

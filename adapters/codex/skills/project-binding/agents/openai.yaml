@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Binding"
+  short_description: "Resolve a pinned Void project profile"
+  default_prompt: "Resolve the repository binding and load the selected Codex capability skills."

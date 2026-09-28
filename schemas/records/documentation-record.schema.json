@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Void Agent Workplace documentation coordination record",
+  "allOf": [{ "$ref": "multi-agent-envelope.schema.json" }],
+  "properties": {
+    "recordType": { "const": "documentation" },
+    "payload": {
+      "type": "object", "additionalProperties": false,
+      "required": ["authoringContract", "mode", "boundary", "baseline", "documentPaths", "status", "summary", "authorityReferences", "evidenceReferences", "validationRecordIds", "limitations", "stopReason", "nextAction"],
+      "properties": {
+        "authoringContract": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*/[1-9][0-9]*$" },
+        "mode": { "type": "string", "minLength": 1 },
+        "boundary": { "type": ["string", "null"], "minLength": 1 },
+        "baseline": {
+          "type": "object", "additionalProperties": false,
+          "required": ["commit", "treeState"],
+          "properties": {
+            "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "treeState": { "enum": ["clean", "dirty"] }
+          }
+        },
+        "documentPaths": { "$ref": "#/$defs/strings", "minItems": 1 },
+        "status": { "enum": ["completed", "paused", "blocked"] },
+        "summary": { "type": "string", "minLength": 1 },
+        "authorityReferences": { "$ref": "#/$defs/strings", "minItems": 1 },
+        "evidenceReferences": { "$ref": "#/$defs/strings" },
+        "validationRecordIds": { "$ref": "#/$defs/strings" },
+        "limitations": { "$ref": "#/$defs/strings" },
+        "stopReason": { "type": "string", "minLength": 1 },
+        "nextAction": { "type": ["string", "null"], "minLength": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "strings": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "$schema": "../../schemas/platform/agent-adapter-manifest.schema.json",
+  "schemaVersion": 1,
+  "agentId": "codex",
+  "skills": [
+    {
+      "id": "project-binding",
+      "path": "skills/project-binding",
+      "declaredName": "project-binding",
+      "capabilities": [
+        { "id": "project-binding", "version": "1" },
+        { "id": "skill-discovery", "version": "1" }
+      ],
+      "readContracts": ["void.project-binding/1", "void.skill-discovery/1"],
+      "writeContracts": []
+    },
+    {
+      "id": "void-workflow",
+      "path": "skills/void-workflow",
+      "declaredName": "void-workflow",
+      "capabilities": [
+        { "id": "workflow-state", "version": "1" },
+        { "id": "continuity", "version": "1" },
+        { "id": "repository-state", "version": "1" }
+      ],
+      "readContracts": ["void.multi-agent-record/1", "void.workflow-state/1", "void.continuity-checkpoint/1", "void.repository-state/1"],
+      "writeContracts": ["void.multi-agent-record/1", "void.workflow-state/1", "void.continuity-checkpoint/1"]
+    },
+    {
+      "id": "void-campaigns",
+      "path": "skills/void-campaigns",
+      "declaredName": "void-campaigns",
+      "capabilities": [{ "id": "campaigns", "version": "1" }],
+      "readContracts": ["void.multi-agent-record/1", "void.campaign/1"],
+      "writeContracts": ["void.multi-agent-record/1", "void.campaign/1"]
+    },
+    {
+      "id": "void-premises",
+      "path": "skills/void-premises",
+      "declaredName": "void-premises",
+      "capabilities": [{ "id": "premises", "version": "1" }],
+      "readContracts": ["void.multi-agent-record/1", "void.premise/1"],
+      "writeContracts": ["void.multi-agent-record/1", "void.premise/1"]
+    },
+    {
+      "id": "void-versioning",
+      "path": "skills/void-versioning",
+      "declaredName": "void-versioning",
+      "capabilities": [{ "id": "versioning", "version": "1" }],
+      "readContracts": ["void.versioning/1"],
+      "writeContracts": ["void.versioning/1"]
+    },
+    {
+      "id": "void-package-validation",
+      "path": "skills/void-package-validation",
+      "declaredName": "void-package-validation",
+      "capabilities": [
+        { "id": "packaging", "version": "1" },
+        { "id": "validation", "version": "1" }
+      ],
+      "readContracts": ["void.package/1", "void.multi-agent-record/1"],
+      "writeContracts": ["void.package/1", "void.multi-agent-record/1"]
+    }
+  ]
+}

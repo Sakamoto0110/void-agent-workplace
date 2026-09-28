@@ -1,14 +1,14 @@
 {
-  "$schema": "../../schemas/profile-adapter-registry.schema.json",
-  "schemaVersion": 1,
+  "$schema": "../../schemas/platform/profile-adapter-registry.schema.json",
+  "schemaVersion": 2,
   "profileId": "nekolib",
-  "profileRevision": "4",
-  "agentProfiles": ["codex", "claude"],
+  "profileRevision": "6",
   "skills": [
     {
       "id": "nekolib",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/nekolib",
@@ -18,8 +18,9 @@
     },
     {
       "id": "nekolib-data",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/nekolib-data",
@@ -29,8 +30,9 @@
     },
     {
       "id": "nekolib-devices",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/nekolib-devices",
@@ -40,9 +42,16 @@
     },
     {
       "id": "nekolib-documentation",
-      "parityPolicy": "near-mirror",
-      "requiredProfiles": ["codex", "claude"],
-      "sharedContract": "contracts/documentation-authoring.md",
+      "requiredAgents": ["codex", "claude"],
+      "sharedContracts": [
+        {
+          "id": "nekolib.documentation-authoring/1",
+          "path": "contracts/documentation-authoring.md",
+          "schemaPaths": ["schemas/documentation-record.schema.json"]
+        }
+      ],
+      "readContracts": ["void.multi-agent-record/1", "nekolib.documentation-authoring/1"],
+      "writeContracts": ["void.multi-agent-record/1", "nekolib.documentation-authoring/1"],
       "commonModes": [
         "inventory/design",
         "migrate-structure",
@@ -62,8 +71,9 @@
     },
     {
       "id": "nekolib-navigation",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/nekolib-navigation",
@@ -73,8 +83,9 @@
     },
     {
       "id": "nekolib-repository-hygiene",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/nekolib-repository-hygiene",
@@ -84,8 +95,9 @@
     },
     {
       "id": "repo-file-inventory",
-      "parityPolicy": "single-profile",
-      "requiredProfiles": ["codex"],
+      "requiredAgents": ["codex"],
+      "readContracts": ["void.multi-agent-record/1"],
+      "writeContracts": ["void.multi-agent-record/1"],
       "adapters": {
         "codex": {
           "path": "adapters/codex/skills/repo-file-inventory",

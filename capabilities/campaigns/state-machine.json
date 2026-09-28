@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schemas/records/state-machine-definition.schema.json",
+  "schemaVersion": 1,
+  "machineId": "void.campaign",
+  "machineVersion": "1",
+  "initialState": "draft",
+  "terminalStates": ["completed", "cancelled"],
+  "transitions": [
+    { "from": "draft", "event": "plan", "to": "planned" },
+    { "from": "draft", "event": "cancel", "to": "cancelled" },
+    { "from": "planned", "event": "start", "to": "active" },
+    { "from": "planned", "event": "cancel", "to": "cancelled" },
+    { "from": "active", "event": "pause", "to": "paused" },
+    { "from": "active", "event": "complete", "to": "completed" },
+    { "from": "active", "event": "cancel", "to": "cancelled" },
+    { "from": "paused", "event": "resume", "to": "active" },
+    { "from": "paused", "event": "cancel", "to": "cancelled" }
+  ]
+}

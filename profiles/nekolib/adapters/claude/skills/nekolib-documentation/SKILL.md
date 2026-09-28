@@ -31,3 +31,12 @@ Preserve historical provenance and unrelated work. Stop on source/reference or
 assembly/API-baseline conflicts. Run the target repository's documentation and
 diff validation, plus external adapter verification when shared profile
 procedures change. Report each evidence layer separately.
+
+Persist documentation handoffs using the platform's exact `documentation`
+record shape and the profile schema at
+`<profile-root>/schemas/documentation-record.schema.json`. Read the shared
+multi-agent contract for field meanings. Pass that trusted schema through
+`DocumentationSchemaPath` when constructing, saving, or reading records with
+`New-VoidAgentRecordEnvelope`, `Save-VoidAgentRecord`, and `Read-VoidAgentRecord`
+(or `read-record.ps1`). Apply identical checks to Codex output: mode and boundary
+remain separate, and proposed continuation does not authorize the next mode.

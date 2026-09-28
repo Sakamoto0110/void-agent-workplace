@@ -1,5 +1,17 @@
 Set-StrictMode -Version Latest
 
+$filesystemModule = Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
+if (-not (Test-Path -LiteralPath $filesystemModule -PathType Leaf)) {
+    $filesystemModule = Join-Path $PSScriptRoot 'runtime\src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
+}
+Import-Module $filesystemModule -Force
+
+function Read-VoidAgentBindingJson {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    return Read-VoidAgentJsonFile -Path $Path
+}
+
 function Get-VoidAgentDefaultBindingsPath {
     [CmdletBinding()]
     param()
@@ -171,15 +183,22 @@ function Read-VoidAgentProfile {
         throw "Profile '$ProfileId' was not found at '$profilePath'."
     }
 
-    try {
-        $profile = Get-Content -Raw -LiteralPath $profilePath | ConvertFrom-Json
-    }
-    catch {
-        throw "Profile '$ProfileId' is not valid JSON: $($_.Exception.Message)"
+    $profileDocument = Read-VoidAgentBindingJson -Path $profilePath
+    $profile = $profileDocument.Value
+
+    if ($profile.schemaVersion -ne 2) {
+        throw "Profile '$ProfileId' has unsupported schemaVersion '$($profile.schemaVersion)'."
     }
 
-    if ($profile.schemaVersion -ne 1) {
-        throw "Profile '$ProfileId' has unsupported schemaVersion '$($profile.schemaVersion)'."
+    if ($profile.PSObject.Properties.Name -contains '$schema') {
+        $schemaPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $profilePath) ([string]$profile.'$schema')))
+        $testJson = Get-Command Test-Json -ErrorAction SilentlyContinue
+        if ($null -eq $testJson -or -not $testJson.Parameters.ContainsKey('SchemaFile')) {
+            throw 'Project profile schema validation requires PowerShell 7 with Test-Json -SchemaFile.'
+        }
+        if (-not ($profileDocument.Text | Test-Json -SchemaFile $schemaPath -ErrorAction Stop)) {
+            throw "Profile '$ProfileId' does not satisfy '$schemaPath'."
+        }
     }
 
     if ([string]$profile.id -cne $ProfileId) {
@@ -274,12 +293,7 @@ function Read-VoidAgentBindings {
         return $null
     }
 
-    try {
-        $config = Get-Content -Raw -LiteralPath $BindingsPath | ConvertFrom-Json
-    }
-    catch {
-        throw "Binding registry '$BindingsPath' is not valid JSON: $($_.Exception.Message)"
-    }
+    $config = (Read-VoidAgentBindingJson -Path $BindingsPath).Value
 
     if ($config.schemaVersion -ne 1) {
         throw "Binding registry '$BindingsPath' has unsupported schemaVersion '$($config.schemaVersion)'."
@@ -402,6 +416,8 @@ function Resolve-VoidAgentBinding {
         profileId = [string]$profile.id
         profileRevision = [string]$profile.revision
         profilePath = $profileRecord.Path
+        compositionPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $profileRecord.Path) ([string]$profile.composition)))
+        adapterRegistryPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $profileRecord.Path) ([string]$profile.adapterRegistry)))
         authority = $profile.authority
         routes = @($profile.routes)
         validation = @($profile.validation)
@@ -512,16 +528,7 @@ function Register-VoidAgentBinding {
     $fullBindingsPath = [IO.Path]::GetFullPath($BindingsPath)
     $writeApproved = $PSCmdlet.ShouldProcess($fullBindingsPath, 'Write local project binding')
     if ($writeApproved) {
-        $parent = Split-Path -Parent $fullBindingsPath
-        if (-not (Test-Path -LiteralPath $parent)) {
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        }
-
-        $json = $newConfig | ConvertTo-Json -Depth 10
-        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-        $temporaryPath = $fullBindingsPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-        [IO.File]::WriteAllText($temporaryPath, $json + [Environment]::NewLine, $utf8NoBom)
-        Move-Item -LiteralPath $temporaryPath -Destination $fullBindingsPath -Force
+        Write-VoidAgentJsonFile -Path $fullBindingsPath -Value $newConfig -Depth 10 -Confirm:$false | Out-Null
     }
 
     return [pscustomobject]@{

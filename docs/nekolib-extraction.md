@@ -104,3 +104,15 @@ This gate establishes clean-clone source, documentation, build, test, binding,
 adapter-installation, and decoupling evidence. It does not add package,
 interactive UI, provider, hardware, runtime-scenario, soak, or publication
 evidence for NekoLib product behavior.
+
+## Post-extraction platform topology
+
+After Gate 5, Void adopted a capability-first topology. NekoLib profile revision
+5 first composed the generic platform capabilities exercised by the synthetic
+`sample` fixture. Revision 6 adds the independent four-component versioning
+capability. The profile retains its project-specific native skills and authority
+routes. This later platform work does not alter the historical Gate 5 evidence
+above, which remains correctly recorded against profile revision 4.
+
+The new generic validation boundary contains no NekoLib names, paths, policies,
+or fixtures. NekoLib remains a named integration and decoupling test only.

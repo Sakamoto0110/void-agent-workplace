@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Void Agent Workplace complete multi-agent record",
+  "description": "Local references keep validation offline and portable. The envelope alone is not a complete record contract.",
+  "oneOf": [
+    { "$ref": "workflow-state-record.schema.json" },
+    { "$ref": "continuity-checkpoint.schema.json" },
+    { "$ref": "campaign-state-record.schema.json" },
+    { "$ref": "premise-evaluation-record.schema.json" },
+    { "$ref": "validation-record.schema.json" },
+    { "$ref": "documentation-record.schema.json" },
+    { "$ref": "package-record.schema.json" }
+  ]
+}
