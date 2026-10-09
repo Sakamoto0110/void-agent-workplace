@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.1.0.0`; its usual public projection is
-`0.1.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.2.0.0`; its usual public projection is
+`0.2.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -46,7 +46,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - contained paths, strict UTF-8 JSON, atomic local writes, and SHA-256 hashes;
 - four-component internal product versioning with a three-component public
   projection;
-- cross-agent read/write contracts; and
+- cross-agent read/write contracts;
+- opt-in execution control with prerequisite gates and bounded recovery
+  ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
 
 The current topology deliberately does not implement a general template
@@ -100,6 +102,63 @@ contract metadata, schemas, runtime modules, lifecycle scripts, and a copy of
 the pinned profile. It refuses destination collisions and does not install into
 personal Codex or Claude roots by default.
 
+## Skill catalog and on-demand instructions
+
+From the source checkout, specify the agent and the bound target repository:
+
+```powershell
+.\vaw.ps1 skills list -Agent codex -RepositoryPath C:\path\to\project
+.\vaw.ps1 skills show void-workflow -Agent codex -RepositoryPath C:\path\to\project
+```
+
+Both commands accept `-BindingsPath` for an existing local registry and `-Json`
+for structured output. `-RepositoryPath` defaults to the current directory.
+There is no `vaw.exe` yet; this entrypoint requires PowerShell 7.
+For example, from a project two directories below the VAW root, use
+`../../vaw.ps1 skills list -Agent codex`.
+
+New adapter installations include `project-binding/vaw.ps1` with the same
+commands. They infer their agent and use their bundled, pinned profile. Source
+commands also accept `-ProfilesPath`; installed commands reject that override.
+Existing installations and in-progress sessions are not migrated by source edits.
+
+`list` emits names and descriptions, without skill bodies or contract contents.
+`show <name>` returns one skill's instructions and declared contract/schema
+paths. It does not execute the skill or read those dependencies into context.
+Load the skill for a relevant task or an explicit request, then read the
+dependencies needed by its operation. Binding and common project working
+agreements still apply; availability does not require reading every skill.
+Catalog commands check binding and selection metadata, not the full platform
+or instruction compliance. They do not modify the repository or registry.
+
+The catalog checks common project requirements and reports that limited scope
+as `bindingCompatibility`. Missing authority files belonging only to an unrelated
+route do not prevent discovery. Before work, check every applicable route:
+
+```powershell
+.\scripts\resolve-project-binding.ps1 -RepositoryPath C:\path\to\project `
+    -CompatibilityScope Routes -RouteId inspection
+```
+
+`-CompatibilityScope Common` is available for bootstrap; scoped success is
+`bound_scoped` with explicit checked/unchecked route IDs. Without the option,
+resolution retains full compatibility and the `bound` status. Registration may
+explicitly use Common while routes are pending; default registration and the
+installation CLI still require all routes. See the
+[binding contract](contracts/binding/project-binding-contract.md).
+
+An unavailable skill header produces a partial list with explicit diagnostics;
+other usable entries remain visible. `show` reports missing dependency files
+alongside the requested instructions. JSON responses expose `complete` and
+`diagnostics`; successful inspection does not establish operation readiness.
+The relevant operation still requires its contracts and validating API. See the
+[discovery contract](contracts/skills/discovery-contract.md) for the exact boundary.
+
+During setup, reuse explicit project settings and ask for missing choices that
+the current task actually needs. Record accepted answers in the project's
+existing configuration or common working-agreement document for later sessions.
+Suggested defaults remain pending until the owner chooses them.
+
 ## Repository layout
 
 ```text
@@ -120,11 +179,15 @@ Run the network-free platform checks with PowerShell 7:
 
 ```powershell
 .\tests\Platform.Tests.ps1
+.\tests\Controller.Tests.ps1
+.\tests\ControllerTransport.Tests.ps1
 .\tests\Versioning.Tests.ps1
 .\tests\Filesystem.Tests.ps1
 .\tests\Records.Tests.ps1
 .\tests\Binding.Tests.ps1
+.\tests\RouteCompatibility.Tests.ps1
 .\tests\Adapter.Tests.ps1
+.\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1
 .\tests\WorkflowPersistence.Tests.ps1
 .\tests\CheckpointScope.Tests.ps1

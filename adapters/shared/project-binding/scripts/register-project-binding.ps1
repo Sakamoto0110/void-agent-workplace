@@ -16,7 +16,9 @@ param(
 
     [string]$ProfilesPath,
 
-    [switch]$Force
+    [switch]$Force,
+
+    [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
 )
 
 $modulePath = Join-Path $PSScriptRoot 'VoidAgent.Binding.psm1'
@@ -41,6 +43,7 @@ $parameters = @{
     ProfileRevision = $ProfileRevision
     ProfilesPath = $ProfilesPath
     Force = $Force
+    CompatibilityScope = $CompatibilityScope
 }
 if ($BindingsPath) {
     $parameters.BindingsPath = $BindingsPath

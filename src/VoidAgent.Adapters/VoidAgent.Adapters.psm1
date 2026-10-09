@@ -3,9 +3,11 @@ Set-StrictMode -Version Latest
 $filesystemModule = Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
 $contractsModule = Join-Path $PSScriptRoot '..\VoidAgent.Contracts\VoidAgent.Contracts.psm1'
 $validationModule = Join-Path $PSScriptRoot '..\VoidAgent.Validation\VoidAgent.Validation.psm1'
+$versioningModule = Join-Path $PSScriptRoot '..\VoidAgent.Versioning\VoidAgent.Versioning.psm1'
 Import-Module $filesystemModule -Force
 Import-Module $contractsModule -Force
 Import-Module $validationModule -Force
+Import-Module $versioningModule -Force
 
 function Read-VoidAgentAdapterPlan {
     param(
@@ -16,7 +18,9 @@ function Read-VoidAgentAdapterPlan {
         [string]$Adapter,
 
         [Parameter(Mandatory = $true)]
-        [string]$InfrastructureRoot
+        [string]$InfrastructureRoot,
+
+        [switch]$DiscoveryOnly
     )
 
     $root = [IO.Path]::GetFullPath($InfrastructureRoot)
@@ -28,13 +32,15 @@ function Read-VoidAgentAdapterPlan {
     $profilesRoot = Split-Path -Parent $profileRoot
     $profileDirectoryName = Split-Path -Leaf $profileRoot
 
-    $verification = Test-VoidAgentPlatform `
-        -InfrastructureRoot $root `
-        -ProfilesPath $profilesRoot `
-        -ProfileIds @($profileDirectoryName) `
-        -AgentIds @('codex', 'claude')
-    if (-not $verification.Valid) {
-        throw "Platform validation failed: $($verification.Errors -join ' | ')"
+    if (-not $DiscoveryOnly) {
+        $verification = Test-VoidAgentPlatform `
+            -InfrastructureRoot $root `
+            -ProfilesPath $profilesRoot `
+            -ProfileIds @($profileDirectoryName) `
+            -AgentIds @('codex', 'claude')
+        if (-not $verification.Valid) {
+            throw "Platform validation failed: $($verification.Errors -join ' | ')"
+        }
     }
 
     $profile = (Read-VoidAgentJsonFile -Path $resolvedProfilePath).Value
@@ -53,9 +59,39 @@ function Read-VoidAgentAdapterPlan {
         throw "Agent adapter '$Adapter' is not available."
     }
     $agentManifest = (Read-VoidAgentJsonFile -Path $manifestPath).Value
+    if ($DiscoveryOnly) {
+        # Discovery checks metadata only; installation retains full validation.
+        foreach ($document in @(
+            @($resolvedProfilePath, 'project-profile'),
+            @($compositionPath, 'profile-composition'),
+            @($profileRegistryPath, 'profile-adapter-registry'),
+            @($manifestPath, 'agent-adapter-manifest'),
+            @((Join-Path $root 'capabilities/registry.json'), 'capability-registry')
+        )) {
+            Assert-VoidAgentJsonDocument -Path $document[0] `
+                -SchemaPath (Join-Path $root "schemas/platform/$($document[1]).schema.json") | Out-Null
+        }
+        foreach ($document in @($composition, $profileRegistry)) {
+            if ([string]$document.profileId -cne [string]$profile.id -or
+                [string]$document.profileRevision -cne [string]$profile.revision) {
+                throw 'Profile composition and adapter registry must match the bound profile revision.'
+            }
+        }
+        if ([string]$agentManifest.agentId -cne $Adapter) { throw 'Agent manifest identity mismatch.' }
+    }
     $agentRoot = Split-Path -Parent $manifestPath
     $selectionKeys = @{}
+    $capabilityRegistry = (Read-VoidAgentJsonFile -Path (Join-Path $root 'capabilities/registry.json')).Value
+    $capabilityById = @{}
+    foreach ($capability in @($capabilityRegistry.capabilities)) { $capabilityById[[string]$capability.id] = $capability }
     foreach ($selection in @($composition.capabilities)) {
+        if ($selectionKeys.ContainsKey([string]$selection.id)) {
+            throw "Profile '$($profile.id)' selects duplicate capability '$($selection.id)'."
+        }
+        if (-not $capabilityById.ContainsKey([string]$selection.id) -or
+            [string]$capabilityById[[string]$selection.id].version -cne [string]$selection.version) {
+            throw "Unsupported capability '$($selection.id)/$($selection.version)'."
+        }
         $selectionKeys[[string]$selection.id] = [string]$selection.version
     }
 
@@ -76,6 +112,9 @@ function Read-VoidAgentAdapterPlan {
                 SourcePath = Resolve-VoidAgentContainedPath -Root $agentRoot `
                     -RelativePath ([string]$skill.path)
                 Contracts = @($skill.readContracts) + @($skill.writeContracts)
+                ReadContracts = @($skill.readContracts)
+                WriteContracts = @($skill.writeContracts)
+                Scope = 'platform'
             }
         }
     }
@@ -91,7 +130,8 @@ function Read-VoidAgentAdapterPlan {
                 [string]$selectionKeys[[string]$_.id] -cne [string]$_.version
             }).Count -eq 0
         })
-        if ($coverage.Count -ne 1) {
+        $requiresSkill = [bool]$capabilityById[[string]$selection.id].agentSkillRequired
+        if ($coverage.Count -gt 1 -or ($requiresSkill -and $coverage.Count -ne 1)) {
             throw "Adapter '$Adapter' does not materialize selected capability '$($selection.id)' exactly once."
         }
     }
@@ -105,6 +145,9 @@ function Read-VoidAgentAdapterPlan {
                 SourcePath = Resolve-VoidAgentContainedPath -Root $profileRoot `
                     -RelativePath ([string]$property[0].Value.path)
                 Contracts = @($skill.readContracts) + @($skill.writeContracts)
+                ReadContracts = @($skill.readContracts)
+                WriteContracts = @($skill.writeContracts)
+                Scope = 'project'
             }
         }
     }
@@ -114,7 +157,8 @@ function Read-VoidAgentAdapterPlan {
     if (@($names | Sort-Object -Unique).Count -ne $names.Count) {
         throw "Adapter '$Adapter' package contains colliding skill names."
     }
-    $contracts = @($allSkills | ForEach-Object { @($_.Contracts) } | Sort-Object -Unique)
+    $selectedContracts = @($composition.capabilities | ForEach-Object { @($capabilityById[[string]$_.id].contractIds) })
+    $contracts = @(@($allSkills | ForEach-Object { @($_.Contracts) }) + $selectedContracts | Sort-Object -Unique)
     return [pscustomobject]@{
         InfrastructureRoot = $root
         ProfilePath = $resolvedProfilePath
@@ -126,7 +170,139 @@ function Read-VoidAgentAdapterPlan {
         ProfileSkills = @($profileSkills)
         Skills = @($allSkills)
         Contracts = @($contracts)
-        PlatformVersion = [string]$verification.PlatformVersion
+        CapabilityRegistry = $capabilityRegistry
+        ProfileRegistry = $profileRegistry
+        PlatformVersion = if ($DiscoveryOnly) {
+            [string](Read-VoidAgentJsonFile -Path (Join-Path $root 'version.json')).Value.version
+        } else { [string]$verification.PlatformVersion }
+    }
+}
+
+function Get-VoidAgentSkills {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ProfilePath,
+        [Parameter(Mandatory = $true)][ValidateSet('codex', 'claude')][string]$Agent,
+        [string]$Name,
+        [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
+    )
+
+    $ErrorActionPreference = 'Stop'
+    $plan = Read-VoidAgentAdapterPlan -ProfilePath $ProfilePath -Adapter $Agent `
+        -InfrastructureRoot $InfrastructureRoot -DiscoveryOnly
+    $packageRoot = Get-VoidAgentInstalledPackageRoot -Path (Join-Path $plan.InfrastructureRoot 'version.json')
+    if ($packageRoot) {
+        $package = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'void-package.json')).Value
+        $runtime = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'project-binding/runtime.json')).Value
+        foreach ($document in @($package, $runtime)) {
+            if ([string]$document.profileId -cne [string]$plan.Profile.id -or
+                [string]$document.profileRevision -cne [string]$plan.Profile.revision -or
+                [string]$document.platformVersion -cne $plan.PlatformVersion) {
+                throw 'Installed package identity or version mismatch.'
+            }
+        }
+        if ([string]$package.agentId -cne $Agent -or
+            (Compare-Object @($plan.Skills.Name | Sort-Object) @($package.skills | Sort-Object) -CaseSensitive) -or
+            (Compare-Object @($plan.Contracts | Sort-Object) @($package.contracts | Sort-Object) -CaseSensitive) -or
+            (Compare-Object @($plan.Composition.capabilities | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object) `
+                @($package.capabilities | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object) -CaseSensitive)) {
+            throw 'Installed package inventory does not match the selected agent and profile.'
+        }
+    }
+
+    $selection = @($plan.Skills | Where-Object { -not $Name -or $_.Name -ceq $Name } | Sort-Object Name)
+    if ($Name -and $selection.Count -ne 1) {
+        throw "Skill '$Name' is not available for agent '$Agent' in profile '$($plan.Profile.id)'. Use skills list."
+    }
+    $diagnostics = [Collections.Generic.List[object]]::new()
+    $entries = @(foreach ($skill in $selection) {
+        $skillRoot = if ($packageRoot) {
+            Resolve-VoidAgentContainedPath -Root $packageRoot -RelativePath $skill.Name
+        } else { $skill.SourcePath }
+        $path = Join-Path $skillRoot 'SKILL.md'
+        # Only frontmatter is needed for a catalog entry; never emit unrelated bodies.
+        $reader = $null
+        try {
+            $reader = [IO.File]::OpenText($path)
+            if ($reader.ReadLine() -cne '---') { throw "Missing skill frontmatter: '$path'." }
+            $header = [Collections.Generic.List[string]]::new()
+            while ($null -ne ($line = $reader.ReadLine()) -and $line -cne '---') { $header.Add($line) }
+            if ($null -eq $line) { throw "Unclosed skill frontmatter: '$path'." }
+            $text = $header -join "`n"
+            $declared = [regex]::Match($text, '(?m)^name:[ \t]*(.+)$').Groups[1].Value.Trim().Trim('"', "'")
+            $descriptionMatch = [regex]::Match($text, '(?m)^description:[ \t]*(?<value>[^\n]+)(?<continuation>(?:\n[ \t]+[^\n]*)*)')
+            $description = $descriptionMatch.Groups['value'].Value.Trim().Trim('"', "'")
+            if ($description -match '^[>|][+-]?$') {
+                $description = ($descriptionMatch.Groups['continuation'].Value.Trim() -split '\n' | ForEach-Object { $_.Trim() }) -join ' '
+            }
+            if ($declared -cne $skill.Name -or [string]::IsNullOrWhiteSpace($description)) {
+                throw "Skill '$path' must declare its registered name and a description."
+            }
+        }
+        catch {
+            if ($Name) { throw }
+            $diagnostics.Add([pscustomobject]@{
+                code = 'skill_unavailable'; name = $skill.Name; path = $path
+                message = $_.Exception.Message
+            })
+            continue
+        }
+        finally { if ($null -ne $reader) { $reader.Dispose() } }
+        $entry = [ordered]@{ name = $skill.Name; description = $description; scope = $skill.Scope; path = $path }
+        if ($Name) {
+            $entry.content = [IO.File]::ReadAllText($path)
+            $entry.contracts = @(foreach ($id in @($skill.Contracts | Sort-Object -Unique)) {
+                $matches = @(
+                    foreach ($capability in @($plan.CapabilityRegistry.capabilities)) {
+                        for ($index = 0; $index -lt @($capability.contractIds).Count; $index++) {
+                            if ([string]$capability.contractIds[$index] -ceq $id) {
+                                [pscustomobject]@{ root = $plan.InfrastructureRoot; path = $capability.contractPaths[$index]; schemas = @($capability.schemaPaths) }
+                            }
+                        }
+                    }
+                    foreach ($registered in @($plan.ProfileRegistry.skills)) {
+                        if ($registered.PSObject.Properties.Name -contains 'sharedContracts') {
+                            foreach ($contract in @($registered.sharedContracts)) {
+                                if ([string]$contract.id -ceq $id) {
+                                    $schemas = if ($contract.PSObject.Properties.Name -contains 'schemaPaths') { @($contract.schemaPaths) } else { @() }
+                                    [pscustomobject]@{ root = $plan.ProfileRoot; path = $contract.path; schemas = $schemas }
+                                }
+                            }
+                        }
+                    }
+                )
+                if ($matches.Count -ne 1) { throw "Contract '$id' must resolve to exactly one declared resource." }
+                $dependency = $matches[0]
+                $contractPath = Resolve-VoidAgentContainedPath -Root $dependency.root -RelativePath $dependency.path
+                $schemaPaths = @($dependency.schemas | ForEach-Object {
+                    Resolve-VoidAgentContainedPath -Root $dependency.root -RelativePath $_
+                })
+                $missingPaths = @(foreach ($resource in @($contractPath) + $schemaPaths) {
+                    if (-not (Test-Path -LiteralPath $resource -PathType Leaf)) {
+                        $diagnostics.Add([pscustomobject]@{
+                            code = 'dependency_missing'; name = $skill.Name; contractId = $id
+                            path = $resource; message = "Missing skill dependency '$resource'."
+                        })
+                        $resource
+                    }
+                })
+                [pscustomobject]@{
+                    id = $id; path = $contractPath; schemaPaths = $schemaPaths
+                    available = ($missingPaths.Count -eq 0); missingPaths = $missingPaths
+                    read = @($skill.ReadContracts) -ccontains $id
+                    write = @($skill.WriteContracts) -ccontains $id
+                }
+            })
+        }
+        [pscustomobject]$entry
+    })
+    [pscustomobject]@{
+        status = if ($Name) { 'skill' } else { 'catalog' }
+        agent = $Agent; profileId = [string]$plan.Profile.id
+        profileRevision = [string]$plan.Profile.revision; platformVersion = $plan.PlatformVersion
+        skills = $entries
+        complete = ($diagnostics.Count -eq 0)
+        diagnostics = @($diagnostics)
     }
 }
 
@@ -251,6 +427,8 @@ function Install-VoidAgentProfileAdapter {
             'update-version.ps1',
             'verify-platform.ps1'
             'read-record.ps1'
+            'start-controller.ps1'
+            'skills.ps1'
         )) {
             $scriptPath = Join-Path $plan.InfrastructureRoot "scripts\$scriptName"
             if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
@@ -258,6 +436,8 @@ function Install-VoidAgentProfileAdapter {
             }
             Copy-Item -LiteralPath $scriptPath -Destination (Join-Path $binderScripts $scriptName)
         }
+        Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot 'vaw.ps1') `
+            -Destination (Join-Path $binder 'vaw.ps1')
 
         $runtime = [pscustomobject]@{
             schemaVersion = 1
@@ -321,6 +501,7 @@ function Install-VoidAgentProfileAdapter {
 }
 
 Export-ModuleMember -Function @(
+    'Get-VoidAgentSkills',
     'Install-VoidAgentProfileAdapter',
     'Test-VoidAgentAdapterRegistry'
 )

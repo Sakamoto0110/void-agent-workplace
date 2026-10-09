@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void.local/schemas/platform/controller-policy.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "controllerId", "agentId", "limits", "resources", "operations", "completionOperation", "context"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schemaVersion": {"const": 1},
+    "controllerId": {"$ref": "#/$defs/id"},
+    "agentId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["maxRequests", "maxCorrections", "maxSeconds", "maxOperationSeconds", "maxResourceChars"],
+      "properties": {
+        "maxRequests": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "maxCorrections": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "maxSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+        "maxOperationSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+        "maxResourceChars": {"type": "integer", "minimum": 2, "maximum": 32768}
+      }
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "path", "sha256", "requires"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "requires": {"$ref": "#/$defs/dependencies"}
+        }
+      }
+    },
+    "operations": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "description", "handlerPath", "inputSchema", "requires"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "description": {"type": "string", "minLength": 1},
+          "handlerPath": {"type": "string", "pattern": "^(?!/)(?!.*(?:\\\\|:|(?:^|/)\\.\\.(?:/|$))).+\\.ps1$"},
+          "inputSchema": {"$ref": "#/$defs/argumentSchema"},
+          "requires": {"$ref": "#/$defs/dependencies"}
+        }
+      }
+    },
+    "completionOperation": {"$ref": "#/$defs/id"},
+    "context": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "dependencies": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "argumentSchema": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": {"enum": ["object", "array", "string", "integer", "number", "boolean", "null"]},
+        "description": {"type": "string"},
+        "properties": {"type": "object", "additionalProperties": {"$ref": "#/$defs/argumentSchema"}},
+        "required": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "additionalProperties": {"const": false},
+        "items": {"$ref": "#/$defs/argumentSchema"},
+        "enum": {"type": "array", "minItems": 1, "uniqueItems": true},
+        "const": {},
+        "minimum": {"type": "number"}, "maximum": {"type": "number"},
+        "minLength": {"type": "integer", "minimum": 0}, "maxLength": {"type": "integer", "minimum": 0},
+        "minItems": {"type": "integer", "minimum": 0}, "maxItems": {"type": "integer", "minimum": 0},
+        "uniqueItems": {"type": "boolean"}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "object"}}}, "then": {"required": ["properties", "required", "additionalProperties"]}},
+        {"if": {"properties": {"type": {"const": "array"}}}, "then": {"required": ["items"]}}
+      ]
+    }
+  }
+}

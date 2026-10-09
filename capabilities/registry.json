@@ -91,6 +91,14 @@
       "agentSkillRequired": true
     },
     {
+      "id": "execution-control",
+      "version": "1",
+      "contractIds": ["void.execution-control/1"],
+      "contractPaths": ["contracts/execution/controller-contract.md"],
+      "schemaPaths": ["schemas/platform/controller-policy.schema.json"],
+      "agentSkillRequired": false
+    },
+    {
       "id": "validation",
       "version": "1",
       "contractIds": ["void.multi-agent-record/1"],

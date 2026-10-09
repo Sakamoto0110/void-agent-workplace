@@ -1,54 +1,65 @@
 ---
 name: project-binding
-description: Resolve an explicit local binding and load the exact project profile and capability composition before Codex performs project-specific work.
+description: Identify the bound project and discover available skills; load instructions only for the current task or an explicit skill request.
 ---
 
-# Resolve project capabilities
+# Discover project skills
 
-Resolve the paths below from this installed skill directory, not the target
-repository: `scripts/runtime` contains the bundled VAW runtime, and `..` is the
-package root.
+Paths here are relative to this installed skill directory. Resolve the project
+with `scripts/resolve-project-binding.ps1 -RepositoryPath <repository-root>
+-CompatibilityScope Common`; pass the supplied `-BindingsPath` when present.
+Require `bound_scoped` with `compatibility.scope` equal to `common`, report
+failures as returned, and keep the exact profile revision. Do not repair bindings or
+change remotes by assumption.
 
-Run `scripts/resolve-project-binding.ps1 -RepositoryPath <repository-root>`
-using the supplied `-BindingsPath` when provided. Report resolution failures
-exactly rather than repairing a binding or adopting a different profile.
-Stop on every status other than `bound`; do not create or change a Git remote.
+Use the returned authority routes to find the project's common working
+agreements and task-specific sources. Project rules remain applicable even
+when no specialized skill is needed.
 
-When bound, read the returned `profilePath` and `compositionPath`. Build the
-native reading set from both registries:
+Before task operations, select every applicable route from the returned routing
+metadata. Resolve again with `-CompatibilityScope Routes -RouteId <route-id>`
+(pass an array of IDs in PowerShell when several routes apply), or use the
+default All check. Require scoped success for the complete selection, or `bound`
+for All. A missing unselected route does not block discovery; a missing selected
+route or common prerequisite blocks dependent work. If route selection is
+unclear, clarify the scope or use All; do not silently omit an applicable route.
+Recheck when relevant files or the task scope change. Compatibility never grants
+mutation authority, and this procedure is not a generic runtime write barrier.
 
-- Read `scripts/runtime/capabilities/registry.json` and
-  `scripts/runtime/adapters/codex/manifest.json`. The former defines capability
-  IDs and exact versions; the latter maps them to global Codex skills. Select
-  manifest entries only when all their capabilities are selected by the
-  composition at those exact versions. Require exactly one selected native
-  provider for each selected capability that requires an agent skill.
-- Read the returned `adapterRegistryPath` and add its entries with an
-  `adapters.codex` implementation. This registry describes project-specific
-  additions, not the global skill inventory; it does not replace the manifest.
+During initialization, import, or bootstrap, inspect existing project settings
+and common working agreements first. Reuse explicit owner choices. Ask only
+for missing or ambiguous settings needed by the current task, grouping related
+questions; detected facts may inform suggestions, but defaults remain pending
+until the owner accepts them. Record accepted answers in the existing project
+configuration or common working-agreement document, then reuse them in later
+sessions. Continue independent work while an answer is pending. Configuring a
+capability does not require loading its skill.
 
-Read `../void-package.json` to obtain the exact platform version and reconcile
-its installed inventory with the combined selection. Read every selected
-`../<declaredName>/SKILL.md` completely before project-specific work. This entry
-skill need not be reread if its full contents have already been read.
+Run `vaw.ps1 skills list -RepositoryPath <repository-root>` with the same
+`-BindingsPath` to see names and descriptions. The installed command infers its
+agent and checks the package inventory mechanically; do not read every registry,
+skill, or contract to construct a manual checklist.
 
-Read each selected entry's `readContracts` in full. Map platform contract IDs
-using `contractIds` and `contractPaths` in the capability registry; resolve those
-paths from `scripts/runtime`. For profile-owned contracts, use `sharedContracts`
-in the profile registry and resolve paths from the directory containing
-`profilePath`. Follow the selected skills and contracts to any further
-task-required references or schemas.
+A partial catalog reports unavailable entries explicitly. Use unaffected entries
+when relevant; do not treat an omitted, unavailable skill as absent from the
+configuration. Inspection may report missing dependency files while returning
+instructions. Resolve prerequisites needed by an operation before that operation;
+successful inspection does not authorize or validate execution.
 
-Stop on missing resources, uncovered capabilities, or an inventory mismatch.
-Listing or searching a file is not a complete read. Do not report discovery as
-complete while a selected skill or required contract remains unread.
+When a description applies to the task, or the user names a skill, run
+`vaw.ps1 skills show <name> -RepositoryPath <repository-root>` with the same
+binding arguments. Read that skill's instructions before performing its
+operations. The result includes declared contract and schema paths; read the
+ones required by the requested operation and follow its relevant references.
+For example, a durable handoff needs its record contract before writing or
+consuming the record. Unrelated skills and their contracts stay unloaded.
 
-Use source and repository evidence to resolve ambiguity. Preserve the exact
-profile revision and reject an unsupported capability version instead of
-adopting another version silently. Reconfirm the target repository's declared
-authority routes and evidence boundaries before continuing inherited work.
-Treat its source and declared authorities as project truth.
+Reuse instructions already available in the current session when still valid
+for the active source or package. This entry skill need not load itself again.
+If no description clearly applies, inspect the most relevant skill or clarify
+the task; do not load the whole catalog. Explicitly requested unavailable skills
+must be reported as unavailable, rather than silently replaced.
 
-Neither binding nor capability discovery grants mutation, commit, push,
-publication, or external-service authority. A selected capability is not
-necessarily authorized to operate; apply its contract's current restrictions.
+Catalog discovery neither executes a skill nor authorizes its operations.
+Apply a capability's restrictions when using it, including frozen status.
+Do not claim a full platform audit or compliance proof from catalog discovery.

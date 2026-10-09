@@ -34,10 +34,10 @@ try {
     Assert-Equal 'sample' $verification.ProfileId 'Profile ID mismatch.'
     Assert-Equal '1' $verification.ProfileRevision 'Profile revision mismatch.'
     Assert-Equal 2 $verification.AgentCount 'Agent count mismatch.'
-    Assert-Equal 10 $verification.CapabilityCount 'Capability count mismatch.'
+    Assert-Equal 11 $verification.CapabilityCount 'Capability count mismatch.'
     Assert-Equal 12 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
-    Assert-Equal '0.1.0.0' $verification.PlatformVersion 'Platform version mismatch.'
+    Assert-Equal '0.2.0.0' $verification.PlatformVersion 'Platform version mismatch.'
 
     $whatIfRoot = Join-Path $resolvedTestRoot 'what-if'
     $whatIfInstall = Install-VoidAgentProfileAdapter `
@@ -55,7 +55,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'project-binding\scripts\runtime\schemas\platform\project-profile.schema.json') -PathType Leaf) 'Installed schema runtime is missing.'
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'sample-review\SKILL.md') -PathType Leaf) 'Installed sample skill is missing.'
     $packageManifest = Get-Content -Raw -LiteralPath (Join-Path $codexRoot 'void-package.json') | ConvertFrom-Json
-    Assert-Equal '0.1.0.0' $packageManifest.platformVersion 'Package platform version mismatch.'
+    Assert-Equal '0.2.0.0' $packageManifest.platformVersion 'Package platform version mismatch.'
     $installedVerifier = Join-Path $codexRoot 'project-binding\scripts\verify-platform.ps1'
     $verifyOutput = @(& $installedVerifier)
     $installedVerification = ($verifyOutput -join [Environment]::NewLine) | ConvertFrom-Json
@@ -63,8 +63,8 @@ try {
     $installedVersionScript = Join-Path $codexRoot 'project-binding\scripts\get-version.ps1'
     $versionOutput = @(& $installedVersionScript)
     $installedVersion = ($versionOutput -join [Environment]::NewLine) | ConvertFrom-Json
-    Assert-Equal '0.1.0.0' $installedVersion.version 'Installed runtime version mismatch.'
-    Assert-Equal '0.1.0' $installedVersion.publicVersion 'Installed public version mismatch.'
+    Assert-Equal '0.2.0.0' $installedVersion.version 'Installed runtime version mismatch.'
+    Assert-Equal '0.2.0' $installedVersion.publicVersion 'Installed public version mismatch.'
     $installedWorkflowScript = Join-Path $codexRoot 'project-binding\scripts\new-workflow-state.ps1'
     $workflowOutput = @(& $installedWorkflowScript `
         -RecordId installed-workflow `
@@ -93,6 +93,13 @@ try {
     Assert-Equal 7 @(Get-ChildItem -Directory -LiteralPath $claudeRoot).Count 'Claude destination count mismatch.'
 
     foreach ($installedRoot in @($codexRoot, $claudeRoot)) {
+        $controller = Join-Path $installedRoot 'project-binding/scripts/start-controller.ps1'
+        Assert-True (Test-Path -LiteralPath $controller -PathType Leaf) 'Installed controller entrypoint is missing.'
+        $controllerRuntime = Join-Path $installedRoot 'project-binding/scripts/runtime'
+        $controllerOutput = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Controller.Tests.ps1') -InfrastructureRoot $controllerRuntime 2>&1)
+        Assert-Equal 0 $LASTEXITCODE "Installed controller author tests failed: $($controllerOutput -join ' ')"
+        $transportOutput = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'ControllerTransport.Tests.ps1') -ControllerScript $controller 2>&1)
+        Assert-Equal 0 $LASTEXITCODE "Installed controller transport author tests failed: $($transportOutput -join ' ')"
         $installedScripts = Join-Path $installedRoot 'project-binding\scripts'
         $recordTests = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Records.Tests.ps1') `
             -InfrastructureRoot (Join-Path $installedScripts 'runtime') `
@@ -153,14 +160,14 @@ try {
     $sourceVersionHash = (Get-FileHash -LiteralPath $sourceVersionPath).Hash
     $runtimeVersionHash = (Get-FileHash -LiteralPath $installedVersionPath).Hash
     $missingTargetOutput = @(& pwsh -NoProfile -NonInteractive -File $installedUpdater `
-        -Component revision -ExpectedVersion '0.1.0.0' 2>&1)
+        -Component revision -ExpectedVersion '0.2.0.0' 2>&1)
     Assert-True ($LASTEXITCODE -ne 0) 'Installed updater must require an explicit product version path.'
     Assert-True (($missingTargetOutput -join ' ') -like '*VersionPath*') 'Missing target was not identified.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Missing target changed the installed version.'
 
     foreach ($updater in @($installedUpdater, (Join-Path $PSScriptRoot '..\scripts\update-version.ps1'))) {
         $blockedOutput = @(& pwsh -NoProfile -NonInteractive -File $updater `
-            -VersionPath $installedVersionPath -Component revision -ExpectedVersion '0.1.0.0' 2>&1)
+            -VersionPath $installedVersionPath -Component revision -ExpectedVersion '0.2.0.0' 2>&1)
         Assert-True ($LASTEXITCODE -ne 0) 'A derived package version must not be writable through either updater.'
         Assert-True (($blockedOutput -join ' ') -like '*installed adapter package*') 'Derived package rejection was not identified.'
     }
@@ -169,9 +176,9 @@ try {
     $productVersionPath = Join-Path $resolvedTestRoot 'product-version.json'
     Copy-Item -LiteralPath $sourceVersionPath -Destination $productVersionPath
     $updatedProduct = (& $installedUpdater -VersionPath $productVersionPath `
-        -Component revision -ExpectedVersion '0.1.0.0' | Out-String) | ConvertFrom-Json
-    Assert-Equal '0.1.0.1' $updatedProduct.version 'Installed updater did not update the selected product.'
-    Assert-Equal '0.1.0.1' (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
+        -Component revision -ExpectedVersion '0.2.0.0' | Out-String) | ConvertFrom-Json
+    Assert-Equal '0.2.0.1' $updatedProduct.version 'Installed updater did not update the selected product.'
+    Assert-Equal '0.2.0.1' (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Product update changed package provenance.'
     Assert-Equal $sourceVersionHash (Get-FileHash -LiteralPath $sourceVersionPath).Hash 'Product update changed the VAW source version.'
 
@@ -183,6 +190,25 @@ try {
     $tamperResult = ($tamperOutput -join [Environment]::NewLine) | ConvertFrom-Json
     Assert-True (-not $tamperResult.Valid) 'Changed runtime version was accepted with the old package manifests.'
 
+    $controllerProfiles = Join-Path $resolvedTestRoot 'controller-profiles'
+    New-Item -ItemType Directory -Path $controllerProfiles | Out-Null
+    Copy-Item -LiteralPath (Split-Path -Parent $profilePath) -Destination (Join-Path $controllerProfiles 'sample') -Recurse
+    $controllerProfile = Join-Path $controllerProfiles 'sample/profile.json'
+    $compositionPath = Join-Path $controllerProfiles 'sample/composition.json'
+    $composition = Get-Content -Raw -LiteralPath $compositionPath | ConvertFrom-Json
+    $composition.capabilities += [pscustomobject]@{id = 'execution-control'; version = '1'}
+    $composition | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $compositionPath -Encoding utf8NoBOM
+    foreach ($agent in @('codex', 'claude')) {
+        $destination = Join-Path $resolvedTestRoot ("selected-controller-" + $agent)
+        $selectedInstall = Install-VoidAgentProfileAdapter -ProfilePath $controllerProfile -Adapter $agent -DestinationRoot $destination
+        Assert-Equal 'installed' $selectedInstall.status 'Skill-free selected capability did not package.'
+        $selectedManifest = Get-Content -Raw -LiteralPath (Join-Path $destination 'void-package.json') | ConvertFrom-Json
+        Assert-True (@($selectedManifest.capabilities | Where-Object id -CEQ 'execution-control').Count -eq 1) 'Selected capability is missing from package provenance.'
+        Assert-True ($selectedManifest.contracts -ccontains 'void.execution-control/1') 'Selected runtime contract is missing from package provenance.'
+        $selectedVerifier = Join-Path $destination 'project-binding/scripts/verify-platform.ps1'
+        $selectedVerification = (& $selectedVerifier | Out-String) | ConvertFrom-Json
+        Assert-True $selectedVerification.Valid 'Selected controller package failed platform checks.'
+    }
     Write-Output "PASS: $script:assertions adapter assertions"
 }
 finally {

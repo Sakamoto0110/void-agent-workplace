@@ -1,0 +1,4 @@
+This is a synthetic controller demonstration, not project authority.
+Read this entire file before requesting write_note.
+The only authorized effect is a note in this demonstration's output directory.
+Completion is execution evidence. Independent acceptance remains pending.

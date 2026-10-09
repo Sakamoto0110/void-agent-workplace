@@ -8,7 +8,9 @@ internal wording or execution order of an agent skill.
 
 ## Universal rules
 
-1. Every agent reads the native skills selected for its adapter before acting.
+1. Every agent reads the native skills applicable to the requested operation
+   before performing it. Skills available to its adapter but unrelated to that
+   operation are not mandatory reads.
 2. Native skills may differ in structure, wording, sequencing, tools, and role
    emphasis.
 3. A durable coordination record must declare its contract ID, contract

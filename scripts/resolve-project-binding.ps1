@@ -5,13 +5,16 @@ param(
 
     [string]$BindingsPath,
 
-    [string]$ProfilesPath
+    [string]$ProfilesPath,
+
+    [ValidateSet('All', 'Common', 'Routes')][string]$CompatibilityScope = 'All',
+    [string[]]$RouteId = @()
 )
 
 $modulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Binding\VoidAgent.Binding.psm1'
 Import-Module $modulePath -Force
 
-$parameters = @{ RepositoryPath = $RepositoryPath }
+$parameters = @{ RepositoryPath = $RepositoryPath; CompatibilityScope = $CompatibilityScope; RouteId = $RouteId }
 if ($BindingsPath) {
     $parameters.BindingsPath = $BindingsPath
 }
@@ -25,6 +28,7 @@ try {
 
     switch ($result.status) {
         'bound' { exit 0 }
+        'bound_scoped' { exit 0 }
         'remote_required' { exit 3 }
         'binding_required' { exit 4 }
         'binding_ambiguous' { exit 5 }

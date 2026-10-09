@@ -1,5 +1,19 @@
 # Architecture
 
+## Execution control
+
+The optional `execution-control/1` capability provides a shared PowerShell
+controller and MCP stdio entrypoint. Trusted host policies supply finite operation
+graphs and effect handlers; agents cannot grant their own prerequisites or change
+limits through the tool interface. Recoverable navigation mistakes return concrete
+next actions within the same session. Terminal failures prevent later dispatch.
+See [execution control](execution-controller.md) for the implemented boundary.
+
+This capability is an implementation candidate pending independent qualification.
+Its author tests do not grant acceptance. Native drivers own provider setup and
+restriction of alternate tools; this version does not claim whole-session agent
+containment or native-agent qualification.
+
 ## Canonical ownership
 
 Void Agent Workplace uses topology C: shared platform semantics with authored,
@@ -59,6 +73,15 @@ ID and exact revision. It stores neither checkout paths nor raw remote URLs.
 Resolution uses local Git configuration, performs compatibility checks against
 project-owned authority paths, and does not contact or configure a remote.
 
+Default compatibility checks all routes and retains the `bound` result. Explicit
+Common and Routes scopes return `bound_scoped` and identify checked/unchecked
+route IDs. Common required paths and authority always apply; Routes adds every
+selected route. Unsafe declared paths and ambiguous selection remain errors.
+Catalog commands use Common; agents check applicable routes before task work.
+Common registration is an explicit bootstrap option, while full installation
+and default registration/resolution retain their stricter boundary. Scope checks
+are recomputed from current files and never cached in the binding registry.
+
 A profile revision change is fail-closed: it requires an explicit binding
 update. Binding proves identity and compatibility only. It grants no authority
 to modify source, commit, push, publish, change visibility, or contact an
@@ -70,6 +93,33 @@ The capability registry gives every platform capability a stable ID and exact
 version. A profile composition selects those IDs and versions. Each agent
 manifest maps the selected set to authored native skills; every required
 capability must be covered exactly once.
+
+Composition defines availability rather than a mandatory reading set. Binding
+returns project identity and authority routes; the skill catalog returns names
+and descriptions. Agents load a skill for a matching task or explicit request,
+then follow the contracts and references required by that operation. Already
+available, still-valid session content does not require a new read.
+
+`vaw.ps1 skills list` and `skills show <name>` share the installer's selection
+logic. Discovery validates selection metadata without running full platform
+validation or returning unrelated skill bodies. Installed discovery reconciles
+the selected inventory with its pinned package and reads native installed
+skills, not alternate copies in the runtime. The full installation checks stay
+separate. Existing installed packages retain their previous instructions until
+explicitly replaced by a new installation.
+
+Discovery rejects duplicate capability selections and identity ambiguity.
+Unreadable skill headers yield a partial catalog with diagnostics. Inspection
+reports missing dependency files without withholding the selected instructions;
+it does not validate operation readiness. Record persistence continues to
+validate its schema before writing. Required prose reads remain procedural,
+and full binding still checks every declared authority route. Scoped discovery
+defers only unselected route existence, with an explicit limited result.
+
+Setup uses existing project configuration and common authority documents. Native
+bootstrap instructions ask for task-relevant missing choices, persist accepted
+answers there, and reuse explicit settings in later sessions. This is a guided
+procedure, not a new initializer or platform settings format.
 
 Profiles may add native project-specific skills through their adapter registry.
 Shared project contracts define durable output parity when Codex, Claude, or a

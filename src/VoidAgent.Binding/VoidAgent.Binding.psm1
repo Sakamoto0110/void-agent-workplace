@@ -246,8 +246,33 @@ function Test-VoidAgentProfileCompatibility {
         [string]$RepositoryRoot,
 
         [Parameter(Mandatory = $true)]
-        $Profile
+        $Profile,
+
+        [ValidateSet('All', 'Common', 'Routes')]
+        [string]$CompatibilityScope = 'All',
+
+        [string[]]$RouteId = @()
     )
+
+    if ($CompatibilityScope -eq 'Routes' -and $RouteId.Count -eq 0) {
+        throw 'Routes compatibility requires at least one explicit RouteId.'
+    }
+    if ($CompatibilityScope -ne 'Routes' -and $RouteId.Count -gt 0) {
+        throw 'RouteId is only valid with Routes compatibility.'
+    }
+    $selectedRoutes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($id in $RouteId) {
+        if (-not $selectedRoutes.Add($id)) { throw "Route selection contains duplicate ID '$id'." }
+    }
+    $routeIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($route in @($Profile.routes)) {
+        if ([string]::IsNullOrWhiteSpace([string]$route.id) -or -not $routeIds.Add([string]$route.id)) {
+            throw "Profile contains an empty or duplicate route ID '$($route.id)'."
+        }
+    }
+    foreach ($id in $selectedRoutes) {
+        if (-not $routeIds.Contains($id)) { throw "Unknown route ID '$id'." }
+    }
 
     $declaredPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($path in @($Profile.compatibility.requiredPaths)) {
@@ -256,9 +281,14 @@ function Test-VoidAgentProfileCompatibility {
     foreach ($property in @($Profile.authority.PSObject.Properties)) {
         [void]$declaredPaths.Add([string]$property.Value)
     }
+    $requiredPaths = [Collections.Generic.HashSet[string]]::new($declaredPaths, [StringComparer]::Ordinal)
+    $checkedRouteIds = @()
     foreach ($route in @($Profile.routes)) {
+        $checkRoute = $CompatibilityScope -eq 'All' -or $selectedRoutes.Contains([string]$route.id)
+        if ($checkRoute) { $checkedRouteIds += [string]$route.id }
         foreach ($path in @($route.authority)) {
             [void]$declaredPaths.Add([string]$path)
+            if ($checkRoute) { [void]$requiredPaths.Add([string]$path) }
         }
     }
 
@@ -267,7 +297,9 @@ function Test-VoidAgentProfileCompatibility {
     foreach ($relativePath in @($declaredPaths | Sort-Object)) {
         try {
             $fullPath = Resolve-VoidAgentProjectPath -RepositoryRoot $RepositoryRoot -RelativePath $relativePath
-            if (-not (Test-Path -LiteralPath $fullPath)) {
+            # Validate every declared path's containment, but defer existence
+            # checks for authority that belongs only to an unselected route.
+            if ($requiredPaths.Contains($relativePath) -and -not (Test-Path -LiteralPath $fullPath)) {
                 $missingPaths += $relativePath
             }
         }
@@ -280,6 +312,9 @@ function Test-VoidAgentProfileCompatibility {
         Compatible = ($missingPaths.Count -eq 0 -and $invalidPaths.Count -eq 0)
         MissingPaths = @($missingPaths)
         InvalidPaths = @($invalidPaths)
+        Scope = $CompatibilityScope.ToLowerInvariant()
+        CheckedRouteIds = @($checkedRouteIds | Sort-Object)
+        UncheckedRouteIds = @($routeIds | Where-Object { $checkedRouteIds -cnotcontains $_ } | Sort-Object)
     }
 }
 
@@ -314,7 +349,12 @@ function Resolve-VoidAgentBinding {
 
         [string]$BindingsPath = (Get-VoidAgentDefaultBindingsPath),
 
-        [string]$ProfilesPath = (Get-VoidAgentDefaultProfilesPath)
+        [string]$ProfilesPath = (Get-VoidAgentDefaultProfilesPath),
+
+        [ValidateSet('All', 'Common', 'Routes')]
+        [string]$CompatibilityScope = 'All',
+
+        [string[]]$RouteId = @()
     )
 
     $context = Get-VoidAgentRepositoryContext -RepositoryPath $RepositoryPath
@@ -395,7 +435,13 @@ function Resolve-VoidAgentBinding {
         }
     }
 
-    $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $context.Root -Profile $profile
+    $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $context.Root -Profile $profile `
+        -CompatibilityScope $CompatibilityScope -RouteId $RouteId
+    $checkedScope = [pscustomobject]@{
+        scope = $compatibility.Scope
+        checkedRouteIds = @($compatibility.CheckedRouteIds)
+        uncheckedRouteIds = @($compatibility.UncheckedRouteIds)
+    }
     if (-not $compatibility.Compatible) {
         return [pscustomobject]@{
             status = 'profile_incompatible'
@@ -405,11 +451,13 @@ function Resolve-VoidAgentBinding {
             profilePath = $profileRecord.Path
             missingPaths = @($compatibility.MissingPaths)
             invalidPaths = @($compatibility.InvalidPaths)
+            compatibility = $checkedScope
         }
     }
 
     return [pscustomobject]@{
-        status = 'bound'
+        status = if ($CompatibilityScope -eq 'All') { 'bound' } else { 'bound_scoped' }
+        compatibility = $checkedScope
         repositoryRoot = $context.Root
         remoteName = [string]$match.Remote.Name
         remoteIdentity = [string]$match.Remote.Identity
@@ -443,7 +491,10 @@ function Register-VoidAgentBinding {
 
         [string]$ProfilesPath = (Get-VoidAgentDefaultProfilesPath),
 
-        [switch]$Force
+        [switch]$Force,
+
+        [ValidateSet('All', 'Common')]
+        [string]$CompatibilityScope = 'All'
     )
 
     $context = Get-VoidAgentRepositoryContext -RepositoryPath $RepositoryPath
@@ -468,7 +519,8 @@ function Register-VoidAgentBinding {
         throw "Remote '$RemoteName' identity '$($selectedRemote.Identity)' is not accepted by profile '$ProfileId'."
     }
 
-    $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $context.Root -Profile $profile
+    $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $context.Root -Profile $profile `
+        -CompatibilityScope $CompatibilityScope
     if (-not $compatibility.Compatible) {
         $problems = @($compatibility.MissingPaths) + @($compatibility.InvalidPaths)
         throw "Profile '$ProfileId' is incompatible with '$($context.Root)': $($problems -join ', ')"
@@ -498,6 +550,7 @@ function Register-VoidAgentBinding {
         if ($sameBinding) {
             return [pscustomobject]@{
                 status = 'already_bound'
+                compatibilityScope = $compatibility.Scope
                 bindingsPath = [IO.Path]::GetFullPath($BindingsPath)
                 remoteName = $RemoteName
                 remoteIdentity = [string]$selectedRemote.Identity
@@ -533,6 +586,7 @@ function Register-VoidAgentBinding {
 
     return [pscustomobject]@{
         status = if ($writeApproved) { 'registered' } else { 'would_register' }
+        compatibilityScope = $compatibility.Scope
         bindingsPath = $fullBindingsPath
         remoteName = $RemoteName
         remoteIdentity = [string]$selectedRemote.Identity
