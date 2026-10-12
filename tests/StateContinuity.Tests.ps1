@@ -39,7 +39,7 @@ try {
         -ProfileId sample `
         -ProfileRevision 1
     Assert-Equal 'ready' $record.payload.state 'New workflow state mismatch.'
-    Assert-Equal '0.1.0.0' $record.platformVersion 'Workflow platform version mismatch.'
+    Assert-Equal '0.2.0.0' $record.platformVersion 'Workflow platform version mismatch.'
     $record = Move-VoidAgentWorkflowRecord `
         -Record $record -DefinitionPath $definitionPath -Event start `
         -AgentId codex -AdapterId void-workflow -Reason 'Start test.' -ExpectedRevision 0
@@ -71,6 +71,25 @@ try {
     $compatible = Test-VoidAgentContinuityCheckpoint `
         -Checkpoint $readCheckpoint -RepositoryPath $repository -ProfileId sample -ProfileRevision 1
     Assert-True $compatible.Compatible "Checkpoint should be compatible: $($compatible.Errors -join ' | ')"
+
+    & git -C $repository checkout --detach HEAD | Out-Null
+    $detachedSnapshot = Get-VoidAgentRepositorySnapshot -RepositoryPath $repository
+    Assert-Equal '(detached)' $detachedSnapshot.branch 'Detached snapshot branch mismatch.'
+    Assert-Equal $readCheckpoint.payload.repository.head $detachedSnapshot.head 'Detaching must preserve HEAD.'
+    $branchCheckpointAtDetachedHead = Test-VoidAgentContinuityCheckpoint -Checkpoint $readCheckpoint -RepositoryPath $repository
+    Assert-True (-not $branchCheckpointAtDetachedHead.Compatible) 'A named-branch checkpoint must reject a detached checkout.'
+    $detachedCheckpoint = New-VoidAgentContinuityCheckpoint `
+        -WorkflowRecord $readRecord -RecordId detached-checkpoint -RepositoryPath $repository `
+        -AgentId claude -AdapterId void-workflow -OwnedPaths @('PROJECT.md') -NextAction 'Verify detached continuity.'
+    $detachedPath = Join-Path $resolvedTestRoot 'detached-checkpoint.json'
+    Save-VoidAgentContinuityCheckpoint -Checkpoint $detachedCheckpoint -Path $detachedPath | Out-Null
+    $detachedReadback = Read-VoidAgentContinuityCheckpoint -Path $detachedPath
+    Assert-Equal '(detached)' $detachedReadback.payload.repository.branch 'Checkpoint must retain detached state.'
+    $detachedCompatible = Test-VoidAgentContinuityCheckpoint -Checkpoint $detachedReadback -RepositoryPath $repository -ProfileId sample -ProfileRevision 1
+    Assert-True $detachedCompatible.Compatible 'Detached checkpoint must validate against the same checkout.'
+    & git -C $repository switch main | Out-Null
+    $detachedAtNamedBranch = Test-VoidAgentContinuityCheckpoint -Checkpoint $detachedReadback -RepositoryPath $repository
+    Assert-True (-not $detachedAtNamedBranch.Compatible) 'Reattaching must invalidate detached checkpoint compatibility.'
 
     & git -C $repository switch -c other | Out-Null
     $drifted = Test-VoidAgentContinuityCheckpoint -Checkpoint $readCheckpoint -RepositoryPath $repository

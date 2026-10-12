@@ -7,8 +7,18 @@ description: Design, migrate, populate, or validate NekoLib module-first documen
 
 Resolve the active `nekolib` profile through `project-binding`. Derive
 `<project-root>` from `repositoryRoot` and `<profile-root>` from `profilePath`.
-Read `<profile-root>/contracts/documentation-authoring.md` and the relevant
-references under `<profile-root>/references/documentation/` before acting.
+Read `<profile-root>/contracts/documentation-authoring.md` and each of these
+mandatory references completely before inspecting project content, in every mode:
+
+- `<profile-root>/references/documentation/authority-traversal.md`
+- `<profile-root>/references/documentation/self-review.md`
+- `<profile-root>/references/documentation/stop-rules.md`
+
+Use direct file reads at these declared paths; discovery searches are unnecessary.
+An empty Glob or search result does not prove absence and does not waive a read.
+Keep each reference pending until complete content is returned, with its tool
+receipt or returned line ranges. If a direct read fails, stop and report the
+exact unresolved path. Never report orientation complete with pending reads.
 
 Use exactly one requested mode:
 

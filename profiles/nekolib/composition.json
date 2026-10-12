@@ -2,7 +2,7 @@
   "$schema": "../../schemas/platform/profile-composition.schema.json",
   "schemaVersion": 1,
   "profileId": "nekolib",
-  "profileRevision": "6",
+  "profileRevision": "7",
   "capabilities": [
     { "id": "project-binding", "version": "1" },
     { "id": "skill-discovery", "version": "1" },

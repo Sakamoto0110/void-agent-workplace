@@ -36,7 +36,7 @@ function Get-VoidAgentRepositorySnapshot {
     $root = [IO.Path]::GetFullPath([string]$rootResult.Output[0])
     $branchResult = Invoke-VoidAgentContinuityGit `
         -RepositoryPath $root -Arguments @('branch', '--show-current')
-    $branch = [string]$branchResult.Output[0]
+    $branch = if ($branchResult.Output.Count -gt 0) { [string]$branchResult.Output[0] } else { '' }
     if (-not $branch) { $branch = '(detached)' }
     $headResult = Invoke-VoidAgentContinuityGit `
         -RepositoryPath $root -Arguments @('rev-parse', 'HEAD')

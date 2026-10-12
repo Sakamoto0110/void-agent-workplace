@@ -107,5 +107,14 @@ Every changed document must be continuable by either registered adapter from
 its repository metadata, links, baseline, and evidence alone. Do not require a
 private prompt, hidden conversation, or agent-specific translation layer.
 
-Use the profile references under `references/documentation/` for authority
-traversal, stop conditions, and completion review.
+In every mode, read these profile-owned references completely before inspecting
+project content, using paths relative to the directory containing `profilePath`:
+
+- `references/documentation/authority-traversal.md`
+- `references/documentation/self-review.md`
+- `references/documentation/stop-rules.md`
+
+Read the declared files directly. Empty search results are not evidence of
+absence and cannot remove a required reference from the read checklist. Record
+a complete returned-content receipt for each file. A failed or incomplete read
+leaves that path pending and stops dependent work; it cannot support completion.

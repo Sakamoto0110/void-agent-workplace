@@ -2,7 +2,7 @@
   "$schema": "../../schemas/platform/profile-adapter-registry.schema.json",
   "schemaVersion": 2,
   "profileId": "nekolib",
-  "profileRevision": "6",
+  "profileRevision": "7",
   "skills": [
     {
       "id": "nekolib",

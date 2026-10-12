@@ -83,7 +83,7 @@ revision; resolution is local and never creates or changes a remote.
     -RepositoryPath C:\path\to\project `
     -RemoteName origin `
     -ProfileId nekolib `
-    -ProfileRevision 6
+    -ProfileRevision 7
 
 .\scripts\resolve-project-binding.ps1 -RepositoryPath C:\path\to\project
 ```
