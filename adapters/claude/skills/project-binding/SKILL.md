@@ -5,9 +5,38 @@ description: Identify the bound project and discover available skills; load inst
 
 # Discover project skills
 
-Paths here are relative to this installed skill directory. Resolve the project
-with `scripts/resolve-project-binding.ps1 -RepositoryPath <repository-root>
+Locate the command entrypoints before resolving the project. Set
+`$skillDirectory` to the directory containing this SKILL.md (the catalog's
+`path`, not the current working directory). In an installed package, scripts
+live inside this skill directory. In the source checkout, they live at the VAW
+root, four directories above `adapters/claude/skills/project-binding`:
+
+```powershell
+$installedResolver = Join-Path $skillDirectory 'scripts/resolve-project-binding.ps1'
+$vawCommandRoot = if (Test-Path -LiteralPath $installedResolver -PathType Leaf) {
+    $skillDirectory
+} else {
+    [IO.Path]::GetFullPath((Join-Path $skillDirectory '../../../..'))
+}
+$resolver = Join-Path $vawCommandRoot 'scripts/resolve-project-binding.ps1'
+$catalog = Join-Path $vawCommandRoot 'vaw.ps1'
+foreach ($entrypoint in @($resolver, $catalog)) {
+    if (-not (Test-Path -LiteralPath $entrypoint -PathType Leaf)) {
+        throw "VAW bootstrap entrypoint is missing: $entrypoint"
+    }
+}
+```
+
+Use PowerShell 7. Reuse the current PowerShell 7 host; if another shell must
+launch it, resolve `pwsh` through PATH rather than assuming a Program Files
+installation. `adapters/shared/project-binding` contains packaging templates,
+not a runnable installed package; do not run its resolver directly or create
+missing runtime files beside it.
+
+Resolve with `& $resolver -RepositoryPath <repository-root>
 -CompatibilityScope Common`; pass the supplied `-BindingsPath` when present.
+Use this same resolved script for subsequent route checks. Forward an explicit
+`-ProfilesPath` only for a source checkout; installed discovery uses its pinned profile.
 Require `bound_scoped` with `compatibility.scope` equal to `common`, report
 failures as returned, and keep the exact profile revision. Do not repair bindings or
 change remotes by assumption.
@@ -35,9 +64,10 @@ configuration or common working-agreement document, then reuse them in later
 sessions. Continue independent work while an answer is pending. Configuring a
 capability does not require loading its skill.
 
-Run `vaw.ps1 skills list -RepositoryPath <repository-root>` with the same
-`-BindingsPath` to see names and descriptions. The installed command infers its
-agent and checks the package inventory mechanically; do not read every registry,
+Run `& $catalog skills list -Agent claude -RepositoryPath <repository-root>`
+with the same `-BindingsPath` to see names and descriptions. Source discovery
+requires the explicit agent. Installed discovery accepts that matching agent
+and checks the package inventory mechanically; do not read every registry,
 skill, or contract to construct a manual checklist.
 
 A partial catalog reports unavailable entries explicitly. Use unaffected entries
@@ -47,7 +77,7 @@ instructions. Resolve prerequisites needed by an operation before that operation
 successful inspection does not authorize or validate execution.
 
 When a description applies to the task, or the user names a skill, run
-`vaw.ps1 skills show <name> -RepositoryPath <repository-root>` with the same
+`& $catalog skills show <name> -Agent claude -RepositoryPath <repository-root>` with the same
 binding arguments. Read that skill's instructions before performing its
 operations. The result includes declared contract and schema paths; read the
 ones required by the requested operation and follow its relevant references.

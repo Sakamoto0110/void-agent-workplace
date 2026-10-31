@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 2,
+  "id": "pixieinspector",
+  "revision": "1",
+  "displayName": "PixieInspector",
+  "composition": "composition.json",
+  "adapterRegistry": "adapter-registry.json",
+  "acceptedRemoteIdentities": [
+    "remote:github.com/Sakamoto0110/PixieInspector"
+  ],
+  "authority": {
+    "overview": "README.md",
+    "productDirection": "ROADMAP.md",
+    "promotedWork": "TODO.md",
+    "taskBreakdown": "TASKLIST.md",
+    "documentationIndex": "docs/README.md",
+    "documentationPolicy": "docs/governance/documentation-policy.md",
+    "documentationSchema": "docs/schemas/README.md",
+    "developmentGuide": "docs/development.md",
+    "dependencies": "DEPENDENCIES.md",
+    "archiveRouter": "docs/archive/README.md",
+    "proposals": "docs/proposals/README.md"
+  },
+  "compatibility": {
+    "requiredPaths": [
+      "PixieInspector.slnx",
+      "README.md",
+      "ROADMAP.md",
+      "TODO.md",
+      "TASKLIST.md",
+      "docs/README.md",
+      "docs/governance/documentation-policy.md",
+      "docs/schemas/README.md",
+      "docs/development.md",
+      "DEPENDENCIES.md",
+      "docs/archive/README.md",
+      "docs/proposals/README.md"
+    ]
+  },
+  "routes": [
+    {
+      "id": "core",
+      "match": [
+        "PixieInspector/**",
+        "tests/**"
+      ],
+      "authority": [
+        "docs/modules/core/MANIFEST.md",
+        "docs/modules/core/REFERENCE.md"
+      ]
+    },
+    {
+      "id": "view-imgui",
+      "match": [
+        "views/PixieInspector.ImGui/**"
+      ],
+      "authority": [
+        "docs/modules/view-imgui/MANIFEST.md",
+        "docs/modules/view-imgui/REFERENCE.md"
+      ]
+    },
+    {
+      "id": "view-avalonia",
+      "match": [
+        "views/PixieInspector.Avalonia/**"
+      ],
+      "authority": [
+        "docs/modules/view-avalonia/MANIFEST.md",
+        "docs/modules/view-avalonia/REFERENCE.md"
+      ]
+    },
+    {
+      "id": "view-winforms",
+      "match": [
+        "views/PixieInspector.WinForms/**"
+      ],
+      "authority": [
+        "docs/modules/view-winforms/MANIFEST.md",
+        "docs/modules/view-winforms/REFERENCE.md"
+      ]
+    },
+    {
+      "id": "view-wpf",
+      "match": [
+        "views/PixieInspector.Wpf/**"
+      ],
+      "authority": [
+        "docs/modules/view-wpf/MANIFEST.md",
+        "docs/modules/view-wpf/REFERENCE.md"
+      ]
+    },
+    {
+      "id": "hosts",
+      "match": [
+        "hosts/**"
+      ],
+      "authority": [
+        "README.md",
+        "docs/development.md"
+      ]
+    },
+    {
+      "id": "build",
+      "match": [
+        "*.slnx",
+        "*.props",
+        ".github/**"
+      ],
+      "authority": [
+        "DEPENDENCIES.md",
+        "docs/development.md"
+      ]
+    },
+    {
+      "id": "documentation",
+      "match": [
+        "docs/**",
+        "README.md",
+        "ROADMAP.md",
+        "TODO.md",
+        "TASKLIST.md",
+        "DEPENDENCIES.md"
+      ],
+      "authority": [
+        "docs/governance/documentation-policy.md",
+        "docs/README.md"
+      ]
+    }
+  ],
+  "validation": []
+}

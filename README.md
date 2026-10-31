@@ -125,6 +125,15 @@ commands. They infer their agent and use their bundled, pinned profile. Source
 commands also accept `-ProfilesPath`; installed commands reject that override.
 Existing installations and in-progress sessions are not migrated by source edits.
 
+When following `project-binding` instructions returned by `skills show`, use the
+skill file's location to choose the command root. Source skills under
+`adapters/<agent>/skills/project-binding` use the checkout-root `vaw.ps1` and
+`scripts/resolve-project-binding.ps1`; installed skills use their own copies.
+`adapters/shared/project-binding` is a packaging template, not a runnable package.
+Pass `-Agent codex` or `-Agent claude` explicitly when using source discovery.
+Use the current PowerShell 7 host or resolve `pwsh` through PATH; do not assume
+a fixed Program Files installation directory.
+
 `list` emits names and descriptions, without skill bodies or contract contents.
 `show <name>` returns one skill's instructions and declared contract/schema
 paths. It does not execute the skill or read those dependencies into context.
