@@ -76,8 +76,8 @@
     },
     {
       "id": "versioning",
-      "version": "1",
-      "contractIds": ["void.versioning/1"],
+      "version": "2",
+      "contractIds": ["void.versioning/2"],
       "contractPaths": ["contracts/versioning/versioning-contract.md"],
       "schemaPaths": ["schemas/platform/version.schema.json"],
       "agentSkillRequired": true

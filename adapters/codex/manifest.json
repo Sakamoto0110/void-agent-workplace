@@ -46,9 +46,9 @@
       "id": "void-versioning",
       "path": "skills/void-versioning",
       "declaredName": "void-versioning",
-      "capabilities": [{ "id": "versioning", "version": "1" }],
-      "readContracts": ["void.versioning/1"],
-      "writeContracts": ["void.versioning/1"]
+      "capabilities": [{ "id": "versioning", "version": "2" }],
+      "readContracts": ["void.versioning/2"],
+      "writeContracts": ["void.versioning/2"]
     },
     {
       "id": "void-package-validation",
