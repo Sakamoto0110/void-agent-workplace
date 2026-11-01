@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "pixieinspector",
-  "revision": "1",
+  "revision": "2",
   "displayName": "PixieInspector",
   "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",
@@ -34,15 +34,15 @@
       "docs/development.md",
       "DEPENDENCIES.md",
       "docs/archive/README.md",
-      "docs/proposals/README.md"
+      "docs/proposals/README.md",
+      "version.json"
     ]
   },
   "routes": [
     {
       "id": "core",
       "match": [
-        "PixieInspector/**",
-        "tests/**"
+        "PixieInspector/**"
       ],
       "authority": [
         "docs/modules/core/MANIFEST.md",
@@ -103,8 +103,11 @@
       "id": "build",
       "match": [
         "*.slnx",
-        "*.props",
-        ".github/**"
+        "Directory.Build.props",
+        "Directory.Build.targets",
+        "version.json",
+        ".github/**",
+        ".gitignore"
       ],
       "authority": [
         "DEPENDENCIES.md",
@@ -127,5 +130,9 @@
       ]
     }
   ],
-  "validation": []
+  "validation": [
+    "dotnet build PixieInspector.slnx -p:EnableWindowsTargeting=true",
+    "dotnet run --project hosts/TuxHost/TuxHost.csproj",
+    "dotnet run --project hosts/TerminalHost/TerminalHost.csproj -- --dump"
+  ]
 }

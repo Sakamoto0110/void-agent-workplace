@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "pixielib",
-  "revision": "1",
+  "revision": "2",
   "displayName": "PixieLib",
   "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",
@@ -34,32 +34,44 @@
       "docs/development.md",
       "DEPENDENCIES.md",
       "docs/archive/README.md",
-      "docs/proposals/README.md"
+      "docs/proposals/README.md",
+      "version.json"
     ]
   },
   "routes": [
     {
-      "id": "native",
+      "id": "math",
       "match": [
-        "cpp/**"
+        "cpp/math/**",
+        "dotnet/PixieLib/PxMath.cs"
       ],
       "authority": [
-        "docs/layout.md",
-        "docs/modules/primitives/REFERENCE.md",
+        "docs/modules/math/MANIFEST.md",
         "docs/modules/math/REFERENCE.md",
-        "docs/modules/events/REFERENCE.md"
+        "docs/layout.md"
       ]
     },
     {
-      "id": "managed",
+      "id": "events",
       "match": [
-        "dotnet/PixieLib/**",
-        "dotnet/PixieLib.Tests/**"
+        "cpp/events/**"
       ],
       "authority": [
-        "docs/layout.md",
+        "docs/modules/events/MANIFEST.md",
+        "docs/modules/events/REFERENCE.md",
+        "docs/modules/events/ISSUES.md"
+      ]
+    },
+    {
+      "id": "primitives",
+      "match": [
+        "cpp/include/**",
+        "dotnet/PixieLib/**"
+      ],
+      "authority": [
+        "docs/modules/primitives/MANIFEST.md",
         "docs/modules/primitives/REFERENCE.md",
-        "docs/modules/math/REFERENCE.md"
+        "docs/layout.md"
       ]
     },
     {
@@ -73,11 +85,24 @@
       ]
     },
     {
+      "id": "tests",
+      "match": [
+        "cpp/tests/**",
+        "dotnet/PixieLib.Tests/**"
+      ],
+      "authority": [
+        "docs/layout.md",
+        "docs/development.md"
+      ]
+    },
+    {
       "id": "build",
       "match": [
+        "cpp/CMakeLists.txt",
         "dotnet/*.slnx",
-        "*.props",
-        ".github/**"
+        "version.json",
+        ".github/**",
+        ".gitignore"
       ],
       "authority": [
         "DEPENDENCIES.md",
@@ -100,5 +125,11 @@
       ]
     }
   ],
-  "validation": []
+  "validation": [
+    "cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release",
+    "cmake --build build -j",
+    "build/tests/pixie_tests",
+    "dotnet build dotnet/PixieLib.slnx -c Release",
+    "dotnet run --project dotnet/PixieLib.Tests -c Release -f net10.0 --no-build"
+  ]
 }

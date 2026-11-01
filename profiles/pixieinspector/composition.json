@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "profileId": "pixieinspector",
-  "profileRevision": "1",
+  "profileRevision": "2",
   "capabilities": [
     {
       "id": "project-binding",
