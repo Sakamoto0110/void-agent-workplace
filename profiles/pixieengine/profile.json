@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "pixieengine",
-  "revision": "2",
+  "revision": "3",
   "displayName": "PixieEngine",
   "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",

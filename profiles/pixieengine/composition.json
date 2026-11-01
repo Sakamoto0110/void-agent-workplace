@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "profileId": "pixieengine",
-  "profileRevision": "2",
+  "profileRevision": "3",
   "capabilities": [
     { "id": "project-binding", "version": "1" },
     { "id": "skill-discovery", "version": "1" },
