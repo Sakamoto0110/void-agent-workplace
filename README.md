@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.3.0.0`; its usual public projection is
-`0.3.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.4.0.0`; its usual public projection is
+`0.4.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
