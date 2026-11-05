@@ -214,6 +214,40 @@ try {
     Assert-Equal $again.reclaimedBytes $previewAgain.reclaimedBytes 'A dry run must match a repeated adoption in bytes.'
     Assert-Equal $again.alreadyShared $previewAgain.alreadyShared 'A dry run must recognize links as a repeated adoption does.'
 
+    # --- Force-deleting one attempt clears the attribute its links share; they remain links to the blob.
+    $swept = Join-Path $testRoot 'swept'
+    foreach ($run in 1..3) { New-BinaryFile (Join-Path $swept "run-$run\same.bin") 2MB 12 }
+    Invoke-VoidAgentSharedAdoption -AttemptPath $swept -AttemptId 'swept' -StoreRoot $adoptStore | Out-Null
+    Remove-Item -LiteralPath (Join-Path $swept 'run-3') -Recurse -Force
+    $sweptLink = Join-Path $swept 'run-1\same.bin'
+    $sweptHash = Get-Hash $sweptLink
+    if ($IsWindows) {
+        Assert-True (-not [IO.FileInfo]::new($sweptLink).IsReadOnly) 'This case needs the shared attribute cleared by the deletion.'
+        $sweptPreview = Invoke-VoidAgentSharedAdoption -AttemptPath $swept -AttemptId 'swept' -StoreRoot $adoptStore -WhatIf
+        Assert-Equal 0 $sweptPreview.reclaimedBytes 'A dry run must not count a link to the blob as reclaimable.'
+        Assert-Equal 2 $sweptPreview.alreadyShared 'A dry run must recognize links without their attribute.'
+        Assert-True (-not [IO.FileInfo]::new($sweptLink).IsReadOnly) 'A dry run must not restore the attribute.'
+        $sweptResult = Invoke-VoidAgentSharedAdoption -AttemptPath $swept -AttemptId 'swept' -StoreRoot $adoptStore
+        Assert-Equal 0 $sweptResult.reclaimedBytes 'Adoption must not claim bytes for a link to the blob.'
+        Assert-Equal 2 $sweptResult.alreadyShared 'Adoption must recognize links without their attribute.'
+        Assert-Equal 0 $sweptResult.linkedFiles 'Adoption must not relink a link to the blob.'
+        Assert-True ([IO.FileInfo]::new($sweptLink).IsReadOnly) 'Adoption must restore the attribute on its links.'
+        Assert-Equal $sweptHash (Get-Hash $sweptLink) 'Adoption changed what a link reads.'
+
+        # A real copy beside those links is still reclaimable, with or without the attribute.
+        Remove-Item -LiteralPath (Join-Path $swept 'run-2') -Recurse -Force
+        New-BinaryFile (Join-Path $swept 'run-4\same.bin') 2MB 12
+        ([IO.FileInfo]::new((Join-Path $swept 'run-4\same.bin'))).IsReadOnly = $true
+        $mixedPreview = Invoke-VoidAgentSharedAdoption -AttemptPath $swept -AttemptId 'swept' -StoreRoot $adoptStore -WhatIf
+        $mixedResult = Invoke-VoidAgentSharedAdoption -AttemptPath $swept -AttemptId 'swept' -StoreRoot $adoptStore
+        Assert-Equal 2MB $mixedResult.reclaimedBytes 'Adoption must reclaim a real copy beside links.'
+        Assert-Equal 1 $mixedResult.linkedFiles 'Adoption must link a real copy beside links.'
+        Assert-Equal 1 $mixedResult.alreadyShared 'Adoption must count only the existing link as shared.'
+        Assert-Equal $mixedResult.reclaimedBytes $mixedPreview.reclaimedBytes 'A dry run must match adoption beside links.'
+        Assert-Equal $mixedResult.alreadyShared $mixedPreview.alreadyShared 'A dry run must count shared files as adoption does.'
+        Assert-Equal 'HardLink' (Get-LinkType (Join-Path $swept 'run-4\same.bin')) 'A real copy was not replaced by a link.'
+    }
+
     $locked = Join-Path $testRoot 'locked'
     New-BinaryFile (Join-Path $locked 'a\same.bin') 2MB 9
     New-BinaryFile (Join-Path $locked 'b\same.bin') 2MB 9

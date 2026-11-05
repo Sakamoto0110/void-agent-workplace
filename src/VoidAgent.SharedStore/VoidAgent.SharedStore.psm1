@@ -29,6 +29,25 @@ namespace VoidAgent {
 }
 '@
 }
+if ($IsWindows -and -not ('VoidAgent.NativeFileIdentity' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace VoidAgent {
+    public static class NativeFileIdentity {
+        private const int FileIdInfo = 18;
+        private const int FileIdInfoSize = 24;
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass, byte[] info, uint size);
+        // Volume serial and 128-bit file ID: stable across links, and unique on ReFS as well as NTFS.
+        public static string Get(SafeFileHandle handle) {
+            byte[] info = new byte[FileIdInfoSize];
+            return GetFileInformationByHandleEx(handle, FileIdInfo, info, FileIdInfoSize) ? System.Convert.ToHexString(info) : null;
+        }
+    }
+}
+'@
+}
 
 function ConvertTo-ExtendedPath {
     param([string]$Path)
@@ -54,6 +73,25 @@ function Assert-LinkCreated {
         throw "The shared store and '$Link' are on different volumes. Select a store on the destination volume; the contract forbids a silent copy."
     }
     throw "Could not link '$Link' to '$Existing' (platform error $Code)."
+}
+
+function Get-FileIdentity {
+    # Returns null when the identity cannot be read; callers must treat that as "not proven the same".
+    param([string]$Path)
+    try {
+        $handle = [IO.File]::OpenHandle($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    }
+    catch [IO.IOException], [UnauthorizedAccessException] { return $null }
+    try { return [VoidAgent.NativeFileIdentity]::Get($handle) }
+    finally { $handle.Dispose() }
+}
+
+function Test-LinkToBlob {
+    # Only Windows clears the shared attribute on a force delete, so only it needs the identity.
+    param([string]$Path, [string]$Blob)
+    if (-not $IsWindows) { return $false }
+    $identity = Get-FileIdentity $Path
+    return ($null -ne $identity -and $identity -ceq (Get-FileIdentity $Blob))
 }
 
 function Set-ReadOnly {
@@ -534,7 +572,10 @@ function Invoke-VoidAgentSharedAdoption {
 
         $blob = Get-BlobPath $store $sha256
         $blobExists = Test-Path -LiteralPath $blob -PathType Leaf
-        if ($file.IsReadOnly -and (Get-Item -LiteralPath $file.FullName -Force).LinkType -ceq 'HardLink') {
+        # Read-only alone cannot prove a link: force-deleting any sibling clears the shared attribute.
+        $isBlobLink = $blobExists -and (Test-LinkToBlob $file.FullName $blob)
+        if ($isBlobLink -or ($file.IsReadOnly -and (Get-Item -LiteralPath $file.FullName -Force).LinkType -ceq 'HardLink')) {
+            if ($isBlobLink -and -not $dryRun) { Set-ReadOnly $blob }
             $alreadyShared++
             continue
         }

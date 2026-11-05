@@ -62,10 +62,10 @@ unlock replaces its link with a private copy and leaves the store untouched. An
 unlocked file makes the view differ from its entry, so evidence must report it.
 
 The read-only attribute is a guard and not a security boundary. Force-deleting a
-link also clears it on the shared file, so mount and verification restore it
-after confirming the bytes. Bytes are protected by verification: a mount verifies
-the entry first, and a mismatch stops the mount. A damaged entry is reported, not
-repaired, and evidence produced from it is not valid.
+link also clears it on the shared file, so mount, verification, and adoption
+restore it after confirming the bytes. Bytes are protected by verification: a
+mount verifies the entry first, and a mismatch stops the mount. A damaged entry is
+reported, not repaired, and evidence produced from it is not valid.
 
 A store and a linked destination must share a volume. Do not fall back silently to
 copying across volumes: select a store on the destination's volume, or record the
