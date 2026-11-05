@@ -69,6 +69,24 @@ Project bindings are written first and the workplace entry last. An interrupted
 registration therefore leaves `workplace_binding_required`, never a false success,
 and repeating it is safe. Changing a workplace revision requires an explicit update.
 
+### Registration by an agent
+
+An agent performs the binding by running the registration script, with no owner
+approval, only on `workplace_binding_required`. It must not pass `-Force`. A package
+installed with `-WorkplaceId` supplies the workplace ID and revision from its own pin,
+and it rejects other values, so the agent neither chooses nor guesses them. A source
+checkout has no pin and requires both to be given explicitly.
+
+This is safe because registration only records a state it has verified. It applies
+the alignment checks above, and a folder holding other repositories fails them. The
+agent then resolves again and reports that it registered.
+
+Everything else stays with the owner: `workplace_misaligned`,
+`workplace_binding_ambiguous`, `workplace_revision_mismatch`, a package without a
+workplace, a registration that fails, and anything that needs `-Force`. Agents do not
+create or edit definitions, profiles, registries, or packages to make a workplace pass,
+since a definition is what states the alignment being checked.
+
 ## Resolution results
 
 | Status | Exit | Meaning |

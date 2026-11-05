@@ -438,6 +438,71 @@ try {
     $plainScripts = Join-Path $outsiderPackage 'project-binding/scripts'
     $plain = Invoke-JsonCli (Join-Path $plainScripts 'resolve-workplace-binding.ps1') @('-WorkplacePath', $folder, '-BindingsPath', $bindings) 1
     Assert-True ($plain.message -like '*was not found*') 'A package without the workplace must fail explicitly.'
+    $plainRegistered = Invoke-JsonCli (Join-Path $plainScripts 'register-workplace-binding.ps1') @('-WorkplacePath', $folder, '-BindingsPath', (Join-Path $fixture 'plain/bindings.json')) 1
+    Assert-True ($plainRegistered.message -like '*pins no workplace*') 'A package without a workplace must refuse to register.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture 'plain'))) 'A refused registration wrote a registry.'
+
+    # An agent performs the binding from an installed package, with only the folder.
+    foreach ($agent in @('codex', 'claude')) {
+        $scripts = Join-Path $packageRoots["$agent/beta"] 'project-binding/scripts'
+        $agentResolver = Join-Path $scripts 'resolve-workplace-binding.ps1'
+        $agentRegistrar = Join-Path $scripts 'register-workplace-binding.ps1'
+        $agentRegistry = Join-Path $fixture "agent-$agent/bindings.json"
+        $agentArgs = @('-WorkplacePath', $folder, '-BindingsPath', $agentRegistry)
+
+        Assert-True ((Invoke-JsonCli $agentResolver $agentArgs 4).status -ceq 'workplace_binding_required') 'The agent flow must start without a binding.'
+        $agentRegistered = Invoke-JsonCli $agentRegistrar $agentArgs
+        Assert-True ($agentRegistered.status -ceq 'registered' -and $agentRegistered.workplaceId -ceq 'trio' -and $agentRegistered.workplaceRevision -ceq '1') 'The package pin must supply the workplace.'
+        $agentBound = Invoke-JsonCli $agentResolver $agentArgs
+        Assert-True ($agentBound.status -ceq 'workplace_bound' -and @($agentBound.members).Count -eq 3) 'Resolving after the agent registered must succeed.'
+        Assert-True ((Invoke-JsonCli $agentRegistrar $agentArgs).status -ceq 'already_bound') 'Repeating the agent registration must be safe.'
+
+        # The pin cannot be overridden.
+        $otherRegistry = Join-Path $fixture "agent-$agent-other/bindings.json"
+        $overrideArgs = @('-WorkplacePath', $folder, '-BindingsPath', $otherRegistry)
+        Assert-True ((Invoke-JsonCli $agentRegistrar ($overrideArgs + @('-WorkplaceId', 'single')) 1).message -like '*pins workplace ''trio''*') 'The package must reject another workplace.'
+        Assert-True ((Invoke-JsonCli $agentRegistrar ($overrideArgs + @('-WorkplaceRevision', '2')) 1).message -like '*pins workplace ''trio''*') 'The package must reject another revision.'
+        Assert-True (-not (Test-Path -LiteralPath (Split-Path -Parent $otherRegistry))) 'A rejected override wrote a registry.'
+
+        # Starting without a binding, a misaligned folder is refused and leaves nothing behind.
+        $refusedRegistry = Join-Path $fixture "agent-$agent-refused/bindings.json"
+        $refusedArgs = @('-WorkplacePath', $folder, '-BindingsPath', $refusedRegistry)
+        $extra = New-MemberRepository $folder 'outsider'
+        $refused = Invoke-JsonCli $agentRegistrar $refusedArgs 9
+        Assert-Finding $refused 'unexpected_repository' '' 'The agent registration must refuse a misaligned folder.'
+        Assert-True (-not (Test-Path -LiteralPath (Split-Path -Parent $refusedRegistry))) 'A refused agent registration wrote a registry.'
+        Remove-Item -LiteralPath $extra -Recurse -Force
+
+        $otherFolder = Join-Path $fixture "agent-$agent-unrelated"
+        New-MemberRepository $otherFolder 'outsider' | Out-Null
+        Assert-Finding (Invoke-JsonCli $agentRegistrar @('-WorkplacePath', $otherFolder, '-BindingsPath', $refusedRegistry) 9) 'member_missing' 'alpha' 'The agent registration must refuse an unrelated folder.'
+        Assert-True (-not (Test-Path -LiteralPath (Split-Path -Parent $refusedRegistry))) 'An unrelated folder wrote a registry.'
+
+        # A conflict that would need -Force stops, without changing what exists.
+        $conflictRegistry = Join-Path $fixture "agent-$agent-conflict/bindings.json"
+        Set-ProfileRevision 'alpha' '9'
+        Register-VoidAgentBinding -RepositoryPath (Join-Path $folder 'alpha') -RemoteName origin -ProfileId alpha -ProfileRevision 9 -BindingsPath $conflictRegistry -ProfilesPath $profiles | Out-Null
+        Set-ProfileRevision 'alpha' '1'
+        $conflictHash = (Get-FileHash -LiteralPath $conflictRegistry).Hash
+        Assert-True ((Invoke-JsonCli $agentRegistrar @('-WorkplacePath', $folder, '-BindingsPath', $conflictRegistry) 1).message -like '*Use -Force*') 'The agent registration must stop at a conflict.'
+        Assert-True ((Get-FileHash -LiteralPath $conflictRegistry).Hash -ceq $conflictHash) 'A stopped registration changed a project binding.'
+    }
+
+    # A source checkout has no pin, so it never guesses.
+    Assert-True ((Invoke-JsonCli $registrar @('-WorkplacePath', $folder, '-BindingsPath', $bindings) 1).message -like '*specify -WorkplaceId*') 'A source registration must require an explicit workplace.'
+
+    # Both skills tell the agent to register, and what stays with the owner.
+    foreach ($agent in @('codex', 'claude')) {
+        $skill = [IO.File]::ReadAllText((Join-Path $root "adapters/$agent/skills/project-binding/SKILL.md")) -replace '\s+', ' '
+        foreach ($expected in @(
+            'On `workplace_binding_required`, register the folder yourself',
+            "'scripts/register-workplace-binding.ps1') -WorkplacePath <folder>`` without ``-Force``",
+            'Running the registration script is allowed',
+            'workplace_misaligned`, `workplace_binding_ambiguous`, `workplace_revision_mismatch`'
+        )) {
+            Assert-True ($skill.Contains($expected)) "The $agent skill omits: $expected"
+        }
+    }
 
     # Resolution and packaging leave the member repositories untouched.
     foreach ($id in @('alpha', 'beta', 'gamma')) {

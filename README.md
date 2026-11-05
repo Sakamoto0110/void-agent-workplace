@@ -144,7 +144,9 @@ differ. A repository in the folder that is not a declared member also blocks. Co
 branches, product versions, and dependencies are not compared.
 
 To include installed packages in the check, install one per member with
-`-WorkplaceId` and pass their roots through `-PackageRoot`. See the
+`-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
+an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
+takes the workplace and revision from the package's pin. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
 
 ## Skill catalog and on-demand instructions
