@@ -51,7 +51,7 @@ version-file update is authorized:
 pwsh ./scripts/update-version.ps1 `
     -VersionPath ./version.json `
     -Component revision `
-    -ExpectedVersion 0.4.0.0 `
+    -ExpectedVersion 0.5.0.0 `
     -WhatIf
 ```
 

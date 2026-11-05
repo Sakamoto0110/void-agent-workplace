@@ -10,8 +10,8 @@ function Assert-Equal { param($Expected, $Actual, [string]$Message) $script:asse
 $versionPath = Join-Path $PSScriptRoot '..\version.json'
 $version = Read-VoidAgentVersion -Path $versionPath
 Assert-Equal 'void-agent-workplace' $version.productId 'Product ID mismatch.'
-Assert-Equal '0.4.0.0' $version.version 'Canonical VAW version mismatch.'
-Assert-Equal '0.4.0' (Get-VoidAgentPublicVersion -Version $version.version) 'Public projection mismatch.'
+Assert-Equal '0.5.0.0' $version.version 'Canonical VAW version mismatch.'
+Assert-Equal '0.5.0' (Get-VoidAgentPublicVersion -Version $version.version) 'Public projection mismatch.'
 Assert-Equal '2.0.0.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component major) 'Major increment mismatch.'
 Assert-Equal '1.3.0.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component minor) 'Minor increment mismatch.'
 Assert-Equal '1.2.4.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component patch) 'Patch increment mismatch.'
@@ -35,27 +35,27 @@ try {
     $copyPath = Join-Path $resolvedTestRoot 'version.json'
     Copy-Item -LiteralPath $versionPath -Destination $copyPath
     $whatIf = Update-VoidAgentVersion `
-        -Path $copyPath -Component revision -ExpectedVersion '0.4.0.0' -WhatIf
+        -Path $copyPath -Component revision -ExpectedVersion '0.5.0.0' -WhatIf
     Assert-Equal 'would_update' $whatIf.status 'WhatIf status mismatch.'
-    Assert-Equal '0.4.0.0' (Read-VoidAgentVersion -Path $copyPath).version 'WhatIf changed the file.'
+    Assert-Equal '0.5.0.0' (Read-VoidAgentVersion -Path $copyPath).version 'WhatIf changed the file.'
 
     $updated = Update-VoidAgentVersion `
-        -Path $copyPath -Component revision -ExpectedVersion '0.4.0.0'
-    Assert-Equal '0.4.0.1' $updated.version 'Revision update mismatch.'
-    Assert-Equal '0.4.0' $updated.publicVersion 'Revision changed the public projection.'
-    Assert-Equal '0.4.0.1' (Read-VoidAgentVersion -Path $copyPath).version 'Version file was not updated.'
+        -Path $copyPath -Component revision -ExpectedVersion '0.5.0.0'
+    Assert-Equal '0.5.0.1' $updated.version 'Revision update mismatch.'
+    Assert-Equal '0.5.0' $updated.publicVersion 'Revision changed the public projection.'
+    Assert-Equal '0.5.0.1' (Read-VoidAgentVersion -Path $copyPath).version 'Version file was not updated.'
 
     $staleRejected = $false
     try {
         Update-VoidAgentVersion `
-            -Path $copyPath -Component patch -ExpectedVersion '0.4.0.0' | Out-Null
+            -Path $copyPath -Component patch -ExpectedVersion '0.5.0.0' | Out-Null
     }
     catch { $staleRejected = $true }
     Assert-True $staleRejected 'Stale expected version must fail closed.'
 
     $patchUpdate = Update-VoidAgentVersion `
-        -Path $copyPath -Component patch -ExpectedVersion '0.4.0.1'
-    Assert-Equal '0.4.1.0' $patchUpdate.version 'Patch update did not reset revision.'
+        -Path $copyPath -Component patch -ExpectedVersion '0.5.0.1'
+    Assert-Equal '0.5.1.0' $patchUpdate.version 'Patch update did not reset revision.'
 
     Write-Output "PASS: $script:assertions versioning assertions"
 }
