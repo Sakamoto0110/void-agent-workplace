@@ -87,6 +87,32 @@ update. Binding proves identity and compatibility only. It grants no authority
 to modify source, commit, push, publish, change visibility, or contact an
 external service.
 
+## Workplace binding
+
+A workplace binding treats one folder of one or more independent repositories as
+an aligned unit. It sits on top of project binding: each member keeps its remote
+identity, profile, and history, and resolves as an ordinary project.
+
+A versioned definition in `workplaces/<id>/workplace.json` declares the members
+and pins the platform version and the one profile revision they share. Alignment
+also requires identical capability selections and, when package roots are given,
+matching installed packages. It does not compare commits, branches, product
+versions, or dependencies.
+
+Immediate child folders containing `.git` are the folder's repositories. A
+repository that is not a declared member blocks the workplace, while an ordinary
+folder is ignored. The local registry pins remote identities, never a folder path,
+so the folder can move.
+
+Misalignment is fail-closed for all members and has no override. Scoped resolution
+narrows only route authority, never alignment. Member scripts add or remove a
+project by incrementing the definition's revision after verifying the resulting state.
+See the [workplace binding contract](../contracts/binding/workplace-binding-contract.md).
+
+The contract is part of the `project-binding` capability rather than a new one. Any
+profile may become a member, and selecting a capability per profile would make
+members differ over the feature that requires them to agree.
+
 ## Native skill discovery
 
 The capability registry gives every platform capability a stable ID and exact
@@ -222,7 +248,8 @@ change, and it requires a profile revision and an explicit binding update.
 Installation validates schemas, capability versions, agent coverage,
 project-specific adapters, contract references, skill entrypoints, and all
 destination names before exposing content. It stages a self-contained runtime,
-copies the pinned profile, writes `void-package.json`, and refuses overwrite.
+copies the pinned profile, writes `void-package.json`, and refuses overwrite unless
+`-Replace` explicitly targets an existing package for the same agent and profile.
 
 Generic tests use the `sample` synthetic profile. Named project tests are kept
 as integration evidence only, so the platform remains independently verifiable.

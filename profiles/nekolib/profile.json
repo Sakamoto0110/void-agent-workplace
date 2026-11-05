@@ -2,7 +2,7 @@
   "$schema": "../../schemas/platform/project-profile.schema.json",
   "schemaVersion": 2,
   "id": "nekolib",
-  "revision": "7",
+  "revision": "8",
   "displayName": "NekoLib",
   "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",

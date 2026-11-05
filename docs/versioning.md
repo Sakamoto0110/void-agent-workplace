@@ -23,6 +23,10 @@ A mixed change set takes its highest-impact classification. A functional change
 cannot be hidden inside `REVISION` merely because the same change set includes
 infrastructure or documentation.
 
+Before `1.0.0.0` a product is in initial development: a break increments
+`MINOR` instead (`void.versioning/2`). Reaching `1.0.0.0` is an explicit
+decision to promise compatibility, not a side effect of the first break.
+
 Increment behavior is deterministic:
 
 ```text
@@ -47,7 +51,7 @@ version-file update is authorized:
 pwsh ./scripts/update-version.ps1 `
     -VersionPath ./version.json `
     -Component revision `
-    -ExpectedVersion 0.3.0.0 `
+    -ExpectedVersion 0.5.0.0 `
     -WhatIf
 ```
 

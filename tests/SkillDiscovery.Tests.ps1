@@ -21,6 +21,17 @@ function Assert-Rejected([scriptblock]$Action, [string]$ExpectedMessage) {
     Assert-True ($null -ne $message -and $message -like $ExpectedMessage) "Expected rejection '$ExpectedMessage', got '$message'."
 }
 
+# Execute the entry skill's documented locator from an unrelated working directory.
+# This catches instructions that work only after packaging or assume the project is cwd.
+function Get-BootstrapCommands([string]$SkillPath) {
+    $instructions = [IO.File]::ReadAllText($SkillPath)
+    $block = [regex]::Match($instructions, '(?s)```powershell\r?\n(?<commands>.*?)\r?\n```')
+    Assert-True $block.Success 'project-binding must expose runnable source/installed path discovery.'
+    $skillDirectory = Split-Path -Parent $SkillPath
+    . ([scriptblock]::Create($block.Groups['commands'].Value))
+    [pscustomobject]@{ Resolver = $resolver; Catalog = $catalog }
+}
+
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
 $testRoot = [IO.Path]::GetFullPath((Join-Path $tempBase ('VoidAgentWorkplace-discovery-' + [Guid]::NewGuid().ToString('N'))))
 if (-not $testRoot.StartsWith($tempBase + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
@@ -73,6 +84,17 @@ try {
         Assert-True ($catalog.complete -and $catalog.diagnostics.Count -eq 0) 'A healthy catalog must be complete.'
         Assert-True ($catalog.skills.Count -eq 2) 'Catalog must follow the small composition, not all global capabilities.'
         Assert-True (($catalog.skills.name -join ',') -ceq 'project-binding,sample-review') 'Available skill selection differs.'
+        $bootstrap = Invoke-Catalog $sourceEntry (@('skills', 'show', 'project-binding') + $sourceArgs)
+        Push-Location $testRoot
+        try {
+            $commands = Get-BootstrapCommands $bootstrap.skills[0].path
+            $resolved = Invoke-Catalog $commands.Resolver @('-RepositoryPath', $repository, '-BindingsPath', $bindings,
+                '-ProfilesPath', $profiles, '-CompatibilityScope', 'Common')
+            Assert-True ($resolved.status -ceq 'bound_scoped' -and $resolved.compatibility.scope -ceq 'common') 'Documented source resolver did not bootstrap.'
+            $discovered = Invoke-Catalog $commands.Catalog (@('skills', 'list') + $sourceArgs)
+            Assert-True ($discovered.agent -ceq $agent -and $discovered.complete) 'Documented source catalog did not load the selected agent.'
+        }
+        finally { Pop-Location }
         Assert-True ($catalog.skills[1].description -ceq 'Review the synthetic sample without changing project files.') 'A folded description did not remain useful for discovery.'
         Assert-True (@($catalog.skills | Where-Object { $_.PSObject.Properties.Name -contains 'content' }).Count -eq 0) 'List exposed instruction bodies.'
         Assert-True (@($catalog.skills | Where-Object { $_.PSObject.Properties.Name -contains 'contracts' }).Count -eq 0) 'List exposed dependency details.'
@@ -104,6 +126,17 @@ try {
         $entry = Join-Path $destination 'project-binding/vaw.ps1'
         $installed = Invoke-Catalog $entry (@('skills', 'list') + $common)
         Assert-True ($installed.agent -ceq $agent -and $installed.skills.Count -eq 2) 'Installed catalog did not infer its agent.'
+        Push-Location $testRoot
+        try {
+            $commands = Get-BootstrapCommands (Join-Path $destination 'project-binding/SKILL.md')
+            $resolved = Invoke-Catalog $commands.Resolver @('-RepositoryPath', $repository, '-BindingsPath', $bindings,
+                '-CompatibilityScope', 'Common')
+            Assert-True ($resolved.status -ceq 'bound_scoped' -and $resolved.compatibility.scope -ceq 'common') 'Documented installed resolver did not bootstrap.'
+            # Native skills now name their agent explicitly; installed entrypoints must accept it too.
+            $discovered = Invoke-Catalog $commands.Catalog (@('skills', 'list', '-Agent', $agent) + $common)
+            Assert-True ($discovered.agent -ceq $agent -and $discovered.complete) 'Documented installed catalog rejected its matching agent.'
+        }
+        finally { Pop-Location }
         $nativeSkill = Join-Path $destination 'sample-review/SKILL.md'
         # Prove show reads the native installed copy, not the copy in its runtime.
         Add-Content -LiteralPath $nativeSkill -Value "`nInstalled-only test instruction." -Encoding utf8NoBOM

@@ -5,11 +5,16 @@
     {
       "id": "project-binding",
       "version": "1",
-      "contractIds": ["void.project-binding/1"],
-      "contractPaths": ["contracts/binding/project-binding-contract.md"],
+      "contractIds": ["void.project-binding/1", "void.workplace-binding/1"],
+      "contractPaths": [
+        "contracts/binding/project-binding-contract.md",
+        "contracts/binding/workplace-binding-contract.md"
+      ],
       "schemaPaths": [
         "schemas/platform/bindings.schema.json",
-        "schemas/platform/project-profile.schema.json"
+        "schemas/platform/project-profile.schema.json",
+        "schemas/platform/workplace.schema.json",
+        "schemas/platform/workplace-bindings.schema.json"
       ],
       "agentSkillRequired": true
     },
@@ -76,8 +81,8 @@
     },
     {
       "id": "versioning",
-      "version": "1",
-      "contractIds": ["void.versioning/1"],
+      "version": "2",
+      "contractIds": ["void.versioning/2"],
       "contractPaths": ["contracts/versioning/versioning-contract.md"],
       "schemaPaths": ["schemas/platform/version.schema.json"],
       "agentSkillRequired": true
