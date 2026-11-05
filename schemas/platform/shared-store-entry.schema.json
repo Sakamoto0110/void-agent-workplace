@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/shared-store-entry.schema.json",
+  "title": "Void Agent Workplace sealed shared store entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "contractId", "key", "kind", "contentId", "description", "createdAt", "platformVersion", "fileCount", "totalBytes", "files", "emptyDirectories"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.validation-workspace/1" },
+    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._+-]*$" },
+    "kind": { "enum": ["source-snapshot", "tool", "package", "build-output", "fixture"] },
+    "contentId": { "$ref": "#/$defs/sha256" },
+    "description": { "type": "string", "minLength": 1 },
+    "createdAt": { "type": "string", "minLength": 1 },
+    "platformVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "fileCount": { "type": "integer", "minimum": 0 },
+    "totalBytes": { "type": "integer", "minimum": 0 },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "length"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "length": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "emptyDirectories": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

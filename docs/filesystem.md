@@ -31,5 +31,19 @@ scripts, tests, and human documentation remain in Void Agent Workplace.
 Installed packages are derived artifacts at an explicit destination. Binding
 registries and operational records remain machine-local.
 
+The shared validation store is machine-local state under the platform data root,
+`shared-store/` by default, with an explicit `-StoreRoot` for another volume:
+
+```text
+shared-store/
+|-- blobs/<xx>/<sha256>   one read-only file per unique content
+|-- entries/<hash>.json   sealed manifests, addressed by the hash of their key
+`-- attempts/<id>.json    which attempt mounted or adopted what, and where
+```
+
+A blob's hard link count shows whether anything outside the store still uses it.
+Removal is not defined yet; see the
+[validation workspace contract](../contracts/validation-workspace/shared-input-contract.md).
+
 No `.docs/` storage or SQLite indexing contract is established here. That
 future AI-oriented documentation topology remains a separate design subject.

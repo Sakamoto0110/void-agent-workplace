@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.2.0.0`; its usual public projection is
-`0.2.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.3.0.0`; its usual public projection is
+`0.3.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -47,6 +47,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - four-component internal product versioning with a three-component public
   projection;
 - cross-agent read/write contracts;
+- a machine-local shared store so validation attempts reuse sealed immutable
+  inputs instead of copying them
+  ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
@@ -192,6 +195,7 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\WorkflowPersistence.Tests.ps1
 .\tests\CheckpointScope.Tests.ps1
 .\tests\CampaignPremise.Tests.ps1
+.\tests\ValidationWorkspace.Tests.ps1
 ```
 
 The NekoLib integration boundary remains separately testable:

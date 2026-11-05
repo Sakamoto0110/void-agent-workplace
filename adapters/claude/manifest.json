@@ -60,6 +60,14 @@
       ],
       "readContracts": ["void.package/1", "void.multi-agent-record/1"],
       "writeContracts": ["void.package/1", "void.multi-agent-record/1"]
+    },
+    {
+      "id": "void-validation-workspace",
+      "path": "skills/void-validation-workspace",
+      "declaredName": "void-validation-workspace",
+      "capabilities": [{ "id": "validation-workspace", "version": "1" }],
+      "readContracts": ["void.validation-workspace/1", "void.multi-agent-record/1"],
+      "writeContracts": []
     }
   ]
 }

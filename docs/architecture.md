@@ -197,6 +197,26 @@ qualifying contradiction suspends reuse. Critical or independently repeated
 contradictions break it at the declared threshold. Private memory and agent
 confidence cannot activate or restore a premise.
 
+## Validation workspaces
+
+Repeated attempts on a frozen input should cost its bytes once. The
+`validation-workspace` capability seals a commit's tree, a tool, restored packages,
+or a fixture into a content-addressed store, and `mount` gives each attempt real
+directories whose large files are hard links to the same blobs. `snapshot` uses a
+private Git index, so a frozen repository's index, `HEAD`, and worktree list stay
+untouched. Files are read-only, so an accidental overwrite fails, and `unlock`
+isolates a deliberate change to one file of one attempt.
+
+Prevention cannot reach copies made by a project's own build or test harness.
+`adopt` covers those after an attempt finishes: duplicates at or above a threshold
+become links to one blob at the same paths, and `-WhatIf` reports the reclaimable
+bytes while writing nothing. Byte identity cannot reclaim native intermediates that
+embed their build path, so the contract also requires a reason for each new build
+tree.
+
+Profiles opt in through their composition. Selecting the capability is a profile
+change, and it requires a profile revision and an explicit binding update.
+
 ## Packaging and validation
 
 Installation validates schemas, capability versions, agent coverage,

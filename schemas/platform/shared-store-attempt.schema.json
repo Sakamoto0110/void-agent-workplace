@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/shared-store-attempt.schema.json",
+  "title": "Void Agent Workplace shared store attempt ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "contractId", "attemptId", "updatedAt", "uses"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "contractId": { "const": "void.validation-workspace/1" },
+    "attemptId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "updatedAt": { "type": "string", "minLength": 1 },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation", "path", "contentId", "recordedAt"],
+        "properties": {
+          "operation": { "enum": ["mount", "adopt"] },
+          "path": { "type": "string", "minLength": 1 },
+          "contentId": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+          "recordedAt": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

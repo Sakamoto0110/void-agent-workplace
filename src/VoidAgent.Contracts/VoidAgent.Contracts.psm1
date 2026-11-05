@@ -28,7 +28,11 @@ function Test-VoidAgentJsonDocument {
             throw 'JSON Schema validation requires PowerShell 7 with Test-Json -SchemaFile.'
         }
 
-        $valid = $document.Text | Test-Json -SchemaFile $resolvedSchemaPath -ErrorAction Stop
+        # PowerShell 7.6 stopped resolving a schema's sibling-file $ref by default; the record schemas
+        # reference their siblings, so opt in where the parameter exists (older hosts resolve them anyway).
+        $references = @{}
+        if ($testJson.Parameters.ContainsKey('FetchExternalReference')) { $references.FetchExternalReference = $true }
+        $valid = $document.Text | Test-Json -SchemaFile $resolvedSchemaPath @references -ErrorAction Stop
         if (-not $valid) {
             $errors.Add("Document '$($document.Path)' does not satisfy '$resolvedSchemaPath'.")
         }

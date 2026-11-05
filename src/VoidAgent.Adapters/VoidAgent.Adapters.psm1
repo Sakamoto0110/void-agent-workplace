@@ -429,6 +429,7 @@ function Install-VoidAgentProfileAdapter {
             'read-record.ps1'
             'start-controller.ps1'
             'skills.ps1'
+            'shared-store.ps1'
         )) {
             $scriptPath = Join-Path $plan.InfrastructureRoot "scripts\$scriptName"
             if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {

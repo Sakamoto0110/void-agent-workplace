@@ -110,6 +110,17 @@
         "schemas/records/documentation-record.schema.json"
       ],
       "agentSkillRequired": true
+    },
+    {
+      "id": "validation-workspace",
+      "version": "1",
+      "contractIds": ["void.validation-workspace/1"],
+      "contractPaths": ["contracts/validation-workspace/shared-input-contract.md"],
+      "schemaPaths": [
+        "schemas/platform/shared-store-entry.schema.json",
+        "schemas/platform/shared-store-attempt.schema.json"
+      ],
+      "agentSkillRequired": true
     }
   ]
 }

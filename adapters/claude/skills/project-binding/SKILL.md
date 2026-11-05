@@ -60,6 +60,9 @@ If no description clearly applies, inspect the most relevant skill or clarify
 the task; do not load the whole catalog. Explicitly requested unavailable skills
 must be reported as unavailable, rather than silently replaced.
 
+Before creating a separate folder, clone, worktree, or build tree to validate or
+test, load `void-validation-workspace` when the catalog lists it.
+
 Catalog discovery neither executes a skill nor authorizes its operations.
 Apply a capability's restrictions when using it, including frozen status.
 Do not claim a full platform audit or compliance proof from catalog discovery.

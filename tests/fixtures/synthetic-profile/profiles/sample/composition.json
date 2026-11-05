@@ -12,6 +12,7 @@
     { "id": "repository-state", "version": "1" },
     { "id": "versioning", "version": "1" },
     { "id": "packaging", "version": "1" },
-    { "id": "validation", "version": "1" }
+    { "id": "validation", "version": "1" },
+    { "id": "validation-workspace", "version": "1" }
   ]
 }
