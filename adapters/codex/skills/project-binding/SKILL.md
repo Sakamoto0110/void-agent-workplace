@@ -1,6 +1,6 @@
 ---
 name: project-binding
-description: Identify the bound project and discover available skills; load instructions only for the current task or an explicit skill request.
+description: Identify the bound project or workplace and discover available skills; load instructions only for the current task or an explicit skill request.
 ---
 
 # Discover project skills
@@ -40,6 +40,44 @@ Use this same resolved script for subsequent route checks. Forward an explicit
 Require `bound_scoped` with `compatibility.scope` equal to `common`, report
 failures as returned, and keep the exact profile revision. Do not repair bindings or
 change remotes by assumption.
+
+A workplace is a folder of independent project repositories that must stay aligned.
+Resolve it with `& (Join-Path $vawCommandRoot 'scripts/resolve-workplace-binding.ps1')
+-WorkplacePath <folder>` when the task covers that folder, or when a project result lists `workplaces` and its
+checkout is inside that workplace's folder. Require `workplace_bound`, or
+`workplace_bound_scoped` with `-CompatibilityScope Common`.
+
+On `workplace_binding_required`, register the folder yourself: run
+`& (Join-Path $vawCommandRoot 'scripts/register-workplace-binding.ps1')
+-WorkplacePath <folder>` without `-Force`,
+with the same `-BindingsPath` and `-CompatibilityScope`. An installed package takes
+the workplace and revision from its own pin, so do not supply or guess them. A source
+checkout has no pin: only continue if the owner gave you `-WorkplaceId` and
+`-WorkplaceRevision`. Require `registered` or `already_bound`, resolve again, and tell
+the user you registered the workplace.
+
+Every other result blocks work on every member. That includes
+`workplace_misaligned`, `workplace_binding_ambiguous`,
+`workplace_revision_mismatch`, a package without a workplace, and any registration
+that fails or asks for `-Force`. Report each entry in `findings`, or the `message`, as
+returned and leave the decision to the owner. Running the registration script is
+allowed. Using `-Force`, or editing profiles, definitions, registries, or packages
+to make a workplace pass, is not. Pass the package root of every member through
+`-PackageRoot` (an array in PowerShell) to include installed packages;
+`packages.checked: false` means they were not compared. A workplace does not replace
+the steps below: each member keeps its own routes, authority, and project rules.
+
+Change a workplace's members only when the owner asks for that specific addition or
+removal, from a VAW source checkout. Run `& (Join-Path $vawCommandRoot
+'scripts/add-workplace-member.ps1')` or `& (Join-Path $vawCommandRoot
+'scripts/remove-workplace-member.ps1')` with `-WorkplacePath`, `-WorkplaceId`,
+`-ExpectedWorkplaceRevision`, and `-ProfileId`, plus `-RemoteName` to add. Installed
+packages do not include these scripts: if you only have a package, stop and say so.
+Adding needs the repository already in the folder, and removing needs it already out;
+never move or delete a project folder yourself to satisfy this. Removal also deletes
+that project's binding on this machine. On `workplace_misaligned` or an error, stop
+and report it. Otherwise report the new revision, that the changed definition is not
+committed, and that each member's package needs reinstalling with `-Replace`.
 
 Use the returned authority routes to find the project's common working
 agreements and task-specific sources. Project rules remain applicable even

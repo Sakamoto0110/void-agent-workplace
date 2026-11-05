@@ -35,6 +35,13 @@ function Get-VoidAgentDefaultProfilesPath {
     return [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\profiles'))
 }
 
+function Get-VoidAgentWorkplaceBindingsPath {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$BindingsPath)
+
+    return Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($BindingsPath))) 'workplace-bindings.json'
+}
+
 function ConvertTo-VoidAgentLocalIdentity {
     param(
         [Parameter(Mandatory = $true)]
@@ -341,6 +348,28 @@ function Read-VoidAgentBindings {
     return $config
 }
 
+function Get-VoidAgentWorkplaceMemberships {
+    param(
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)]$Remote
+    )
+
+    $path = Get-VoidAgentWorkplaceBindingsPath -BindingsPath $BindingsPath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    $config = (Read-VoidAgentBindingJson -Path $path).Value
+    if ($config.schemaVersion -ne 1 -or $config.PSObject.Properties.Name -notcontains 'workplaceBindings') {
+        throw "Workplace binding registry '$path' is not supported."
+    }
+
+    return @(foreach ($entry in @($config.workplaceBindings)) {
+        if (@($entry.members | Where-Object {
+            [string]$_.remoteName -ceq [string]$Remote.Name -and [string]$_.remoteIdentity -ceq [string]$Remote.Identity
+        }).Count -gt 0) {
+            [pscustomobject]@{ workplaceId = [string]$entry.workplaceId; workplaceRevision = [string]$entry.workplaceRevision }
+        }
+    })
+}
+
 function Resolve-VoidAgentBinding {
     [CmdletBinding()]
     param(
@@ -469,6 +498,7 @@ function Resolve-VoidAgentBinding {
         authority = $profile.authority
         routes = @($profile.routes)
         validation = @($profile.validation)
+        workplaces = @(Get-VoidAgentWorkplaceMemberships -BindingsPath $BindingsPath -Remote $match.Remote)
     }
 }
 
@@ -595,11 +625,37 @@ function Register-VoidAgentBinding {
     }
 }
 
+function Unregister-VoidAgentBinding {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [Parameter(Mandatory = $true)][string]$RemoteName
+    )
+
+    $config = Read-VoidAgentBindings -BindingsPath $BindingsPath
+    if ($null -eq $config) { return 0 }
+    $bindings = @($config.bindings)
+    $kept = @($bindings | Where-Object { [string]$_.profileId -cne $ProfileId -or [string]$_.remoteName -cne $RemoteName })
+    if ($kept.Count -eq $bindings.Count) { return 0 }
+    $newConfig = [pscustomobject]@{
+        schemaVersion = 1
+        bindings = @($kept | Sort-Object remoteIdentity, remoteName, profileId)
+    }
+    Write-VoidAgentJsonFile -Path ([IO.Path]::GetFullPath($BindingsPath)) -Value $newConfig -Depth 10 -Confirm:$false | Out-Null
+    return $bindings.Count - $kept.Count
+}
+
 Export-ModuleMember -Function @(
     'ConvertTo-VoidAgentRemoteIdentity',
     'Get-VoidAgentDefaultBindingsPath',
     'Get-VoidAgentDefaultProfilesPath',
     'Get-VoidAgentRepositoryContext',
+    'Get-VoidAgentWorkplaceBindingsPath',
+    'Read-VoidAgentBindings',
+    'Read-VoidAgentProfile',
     'Register-VoidAgentBinding',
-    'Resolve-VoidAgentBinding'
+    'Resolve-VoidAgentBinding',
+    'Test-VoidAgentProfileCompatibility',
+    'Unregister-VoidAgentBinding'
 )
