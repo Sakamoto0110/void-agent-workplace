@@ -12,7 +12,13 @@ param(
 
     [string]$BindingsPath,
 
-    [string]$ProfilesPath
+    [string]$ProfilesPath,
+
+    [string]$WorkplaceId,
+
+    [string]$WorkplacesPath,
+
+    [switch]$Replace
 )
 
 $bindingModulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Binding\VoidAgent.Binding.psm1'
@@ -38,6 +44,15 @@ try {
         ProfilePath = [string]$binding.profilePath
         Adapter = $Adapter
         DestinationRoot = $DestinationRoot
+    }
+    if ($WorkplaceId) {
+        $installParameters.WorkplaceId = $WorkplaceId
+    }
+    if ($WorkplacesPath) {
+        $installParameters.WorkplacesPath = $WorkplacesPath
+    }
+    if ($Replace) {
+        $installParameters.Replace = $true
     }
     if ($WhatIfPreference) {
         $installParameters.WhatIf = $true

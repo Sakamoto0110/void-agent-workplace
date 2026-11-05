@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 2,
+  "id": "pixieengine",
+  "revision": "3",
+  "displayName": "PixieEngine",
+  "composition": "composition.json",
+  "adapterRegistry": "adapter-registry.json",
+  "acceptedRemoteIdentities": [
+    "remote:github.com/Sakamoto0110/PixieEngine"
+  ],
+  "authority": {
+    "overview": "README.md",
+    "productDirection": "ROADMAP.md",
+    "promotedWork": "TODO.md",
+    "taskBreakdown": "TASKLIST.md",
+    "productVersion": "version.json",
+    "documentationIndex": "docs/README.md",
+    "documentationPolicy": "docs/governance/documentation-policy.md",
+    "documentationSchema": "docs/schemas/README.md",
+    "developmentGuide": "docs/development.md",
+    "dependencies": "DEPENDENCIES.md",
+    "archiveRouter": "docs/archive/README.md",
+    "proposals": "docs/proposals/README.md"
+  },
+  "compatibility": {
+    "requiredPaths": [
+      "CMakeLists.txt",
+      "README.md",
+      "ROADMAP.md",
+      "TODO.md",
+      "TASKLIST.md",
+      "DEPENDENCIES.md",
+      "version.json",
+      "docs/README.md",
+      "docs/governance/documentation-policy.md",
+      "docs/schemas/README.md",
+      "docs/development.md",
+      "docs/archive/README.md",
+      "docs/proposals/README.md"
+    ]
+  },
+  "routes": [
+    {
+      "id": "core",
+      "match": ["engine/core/**"],
+      "authority": ["docs/modules/core/MANIFEST.md", "docs/modules/core/REFERENCE.md"]
+    },
+    {
+      "id": "platform",
+      "match": ["engine/platform/**"],
+      "authority": ["docs/modules/platform/MANIFEST.md", "docs/modules/platform/REFERENCE.md"]
+    },
+    {
+      "id": "render",
+      "match": ["engine/render/**"],
+      "authority": ["docs/modules/render/MANIFEST.md", "docs/modules/render/REFERENCE.md"]
+    },
+    {
+      "id": "app",
+      "match": ["engine/app/**"],
+      "authority": ["docs/modules/app/MANIFEST.md", "docs/modules/app/REFERENCE.md"]
+    },
+    {
+      "id": "engine",
+      "match": ["engine/**", "tests/engine/**", "tests/shared-boundary/**", "tests/benchmarks/**"],
+      "authority": ["docs/README.md", "docs/development.md"]
+    },
+    {
+      "id": "runtime",
+      "match": ["runtime/**", "tests/runtime/**"],
+      "authority": ["docs/modules/runtime/MANIFEST.md", "docs/modules/runtime/REFERENCE.md"]
+    },
+    {
+      "id": "capi",
+      "match": ["capi/**", "tests/capi/**", "tests/project-code/**"],
+      "authority": ["docs/modules/capi/MANIFEST.md", "docs/modules/capi/REFERENCE.md"]
+    },
+    {
+      "id": "devchannel",
+      "match": ["devchannel/**", "tests/devchannel/**", "tests/mcp/**"],
+      "authority": ["editor/README.md", "docs/deterministic-capture.md"]
+    },
+    {
+      "id": "tools",
+      "match": ["tools/**", "tests/export/**", "tests/capture/**", "scripts/snapshot_capture.py", "scripts/update_snapshots.py"],
+      "authority": ["docs/game-export.md", "docs/deterministic-capture.md", "editor/README.md"]
+    },
+    {
+      "id": "editor",
+      "match": ["editor/**", "tests/editor/**"],
+      "authority": ["editor/README.md"]
+    },
+    {
+      "id": "samples",
+      "match": ["samples/**", "templates/**"],
+      "authority": ["README.md", "docs/development.md"]
+    },
+    {
+      "id": "build",
+      "match": ["CMakeLists.txt", "CMakePresets.json", "cmake/**", "external/**", ".github/**", "tests/CMakeLists.txt", "version.json"],
+      "authority": ["DEPENDENCIES.md", "docs/development.md"]
+    },
+    {
+      "id": "documentation",
+      "match": ["docs/**", "README.md", "ROADMAP.md", "TODO.md", "TASKLIST.md", "DEPENDENCIES.md", "scripts/check_docs.py"],
+      "authority": ["docs/governance/documentation-policy.md", "docs/README.md"]
+    }
+  ],
+  "validation": [
+    "python scripts/check_docs.py",
+    "cmake --preset vs2026",
+    "cmake --build --preset vs2026-debug",
+    "cmake --build --preset vs2026-release",
+    "ctest --preset vs2026-debug",
+    "ctest --preset vs2026-release",
+    "cmake --preset ci",
+    "cmake --build --preset ci-debug",
+    "cmake --build --preset ci-release",
+    "ctest --preset ci-debug",
+    "ctest --preset ci-release",
+    "dotnet build editor/PixieEditor.slnx -c Debug",
+    "dotnet build editor/PixieEditor.slnx -c Release",
+    "python tests/mcp/qualify_mcp.py --config Debug",
+    "python tests/mcp/qualify_mcp.py --config Release"
+  ]
+}

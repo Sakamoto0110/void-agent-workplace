@@ -8,7 +8,8 @@ description: Classify and apply four-component Void product versions while prese
 Read the shared versioning contract before changing a product version. Inspect
 the complete authorized change set and classify it by its highest-impact change:
 breaking contract, compatible behavior, functional correction, or externally
-non-semantic revision.
+non-semantic revision. While `MAJOR` is `0`, a break increments `MINOR`;
+reaching `1.0.0.0` is an explicit decision.
 
 Use the installed scripts under `../project-binding/scripts/` with an explicit
 `-VersionPath` to the intended product's canonical version file and the exact

@@ -7,7 +7,8 @@ description: Audit and maintain four-component Void product versions without con
 
 Read the shared versioning contract and verify the complete change set before
 accepting a version increment. Apply the highest-impact category and confirm
-that lower components reset according to the contract.
+that lower components reset according to the contract. While `MAJOR` is `0`,
+a break increments `MINOR`; reaching `1.0.0.0` is an explicit decision.
 
 Use the installed version scripts rather than rewriting the version document.
 Require `-VersionPath` to identify the intended product's canonical file outside

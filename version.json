@@ -2,5 +2,5 @@
   "$schema": "schemas/platform/version.schema.json",
   "schemaVersion": 1,
   "productId": "void-agent-workplace",
-  "version": "0.2.0.0"
+  "version": "0.5.0.0"
 }

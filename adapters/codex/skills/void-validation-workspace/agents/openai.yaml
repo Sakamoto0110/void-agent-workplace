@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Validation Workspace"
+  short_description: "Share immutable inputs across validation attempts"
+  default_prompt: "Reuse sealed inputs from the shared store for this validation attempt instead of copying them."

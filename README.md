@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.2.0.0`; its usual public projection is
-`0.2.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.5.0.0`; its usual public projection is
+`0.5.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -47,6 +47,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - four-component internal product versioning with a three-component public
   projection;
 - cross-agent read/write contracts;
+- a machine-local shared store so validation attempts reuse sealed immutable
+  inputs instead of copying them
+  ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
@@ -102,6 +105,68 @@ contract metadata, schemas, runtime modules, lifecycle scripts, and a copy of
 the pinned profile. It refuses destination collisions and does not install into
 personal Codex or Claude roots by default.
 
+## Workplace binding
+
+A workplace is a folder holding one or more project repositories that must stay
+aligned. Declare it in `workplaces/<id>/workplace.json`, pinning the platform version
+and the profile revision its members share:
+
+```json
+{
+  "$schema": "../../schemas/platform/workplace.schema.json",
+  "schemaVersion": 1,
+  "id": "example",
+  "revision": "1",
+  "displayName": "Example",
+  "platformVersion": "1.2.3.4",
+  "profileRevision": "1",
+  "members": [
+    { "profileId": "first-project", "remoteName": "origin" },
+    { "profileId": "second-project", "remoteName": "origin" }
+  ]
+}
+```
+
+Registering also creates each member's project binding:
+
+```powershell
+.\scripts\register-workplace-binding.ps1 `
+    -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example `
+    -WorkplaceRevision 1
+
+.\scripts\resolve-workplace-binding.ps1 -WorkplacePath C:\path\to\folder
+```
+
+Both commands block with `workplace_misaligned` and list every finding when the
+platform version, profile revisions, capabilities, project bindings, or membership
+differ. A repository in the folder that is not a declared member also blocks. Commits,
+branches, product versions, and dependencies are not compared.
+
+To include installed packages in the check, install one per member with
+`-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
+an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
+takes the workplace and revision from the package's pin.
+
+To change the members of a workplace from a source checkout, put the repository in the
+folder, or take it out, and then run one of these:
+
+```powershell
+.\scripts\add-workplace-member.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -ExpectedWorkplaceRevision 1 `
+    -ProfileId third-project -RemoteName origin
+
+.\scripts\remove-workplace-member.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -ExpectedWorkplaceRevision 2 `
+    -ProfileId third-project
+```
+
+Each one increments the revision and refuses to write if the result would be
+misaligned. Removing also deletes that project's binding on this machine. VAW never
+moves or deletes the folder, and it does not commit the changed definition. Afterwards,
+replace each member's package by adding `-Replace` to the installation command. See the
+[workplace binding contract](contracts/binding/workplace-binding-contract.md).
+
 ## Skill catalog and on-demand instructions
 
 From the source checkout, specify the agent and the bound target repository:
@@ -121,6 +186,15 @@ New adapter installations include `project-binding/vaw.ps1` with the same
 commands. They infer their agent and use their bundled, pinned profile. Source
 commands also accept `-ProfilesPath`; installed commands reject that override.
 Existing installations and in-progress sessions are not migrated by source edits.
+
+When following `project-binding` instructions returned by `skills show`, use the
+skill file's location to choose the command root. Source skills under
+`adapters/<agent>/skills/project-binding` use the checkout-root `vaw.ps1` and
+`scripts/resolve-project-binding.ps1`; installed skills use their own copies.
+`adapters/shared/project-binding` is a packaging template, not a runnable package.
+Pass `-Agent codex` or `-Agent claude` explicitly when using source discovery.
+Use the current PowerShell 7 host or resolve `pwsh` through PATH; do not assume
+a fixed Program Files installation directory.
 
 `list` emits names and descriptions, without skill bodies or contract contents.
 `show <name>` returns one skill's instructions and declared contract/schema
@@ -167,6 +241,7 @@ schemas/         platform and durable-record JSON Schemas
 capabilities/    versioned capability catalog and state machines
 adapters/        authored native Codex and Claude skills
 profiles/        project composition, routing, and native extensions
+workplaces/      definitions of folders whose projects must stay aligned
 version.json     canonical four-component VAW product version
 src/             deterministic PowerShell implementations
 scripts/         user-facing lifecycle commands
@@ -186,12 +261,14 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\Records.Tests.ps1
 .\tests\Binding.Tests.ps1
 .\tests\RouteCompatibility.Tests.ps1
+.\tests\WorkplaceBinding.Tests.ps1
 .\tests\Adapter.Tests.ps1
 .\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1
 .\tests\WorkflowPersistence.Tests.ps1
 .\tests\CheckpointScope.Tests.ps1
 .\tests\CampaignPremise.Tests.ps1
+.\tests\ValidationWorkspace.Tests.ps1
 ```
 
 The NekoLib integration boundary remains separately testable:

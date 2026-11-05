@@ -87,6 +87,32 @@ update. Binding proves identity and compatibility only. It grants no authority
 to modify source, commit, push, publish, change visibility, or contact an
 external service.
 
+## Workplace binding
+
+A workplace binding treats one folder of one or more independent repositories as
+an aligned unit. It sits on top of project binding: each member keeps its remote
+identity, profile, and history, and resolves as an ordinary project.
+
+A versioned definition in `workplaces/<id>/workplace.json` declares the members
+and pins the platform version and the one profile revision they share. Alignment
+also requires identical capability selections and, when package roots are given,
+matching installed packages. It does not compare commits, branches, product
+versions, or dependencies.
+
+Immediate child folders containing `.git` are the folder's repositories. A
+repository that is not a declared member blocks the workplace, while an ordinary
+folder is ignored. The local registry pins remote identities, never a folder path,
+so the folder can move.
+
+Misalignment is fail-closed for all members and has no override. Scoped resolution
+narrows only route authority, never alignment. Member scripts add or remove a
+project by incrementing the definition's revision after verifying the resulting state.
+See the [workplace binding contract](../contracts/binding/workplace-binding-contract.md).
+
+The contract is part of the `project-binding` capability rather than a new one. Any
+profile may become a member, and selecting a capability per profile would make
+members differ over the feature that requires them to agree.
+
 ## Native skill discovery
 
 The capability registry gives every platform capability a stable ID and exact
@@ -197,12 +223,33 @@ qualifying contradiction suspends reuse. Critical or independently repeated
 contradictions break it at the declared threshold. Private memory and agent
 confidence cannot activate or restore a premise.
 
+## Validation workspaces
+
+Repeated attempts on a frozen input should cost its bytes once. The
+`validation-workspace` capability seals a commit's tree, a tool, restored packages,
+or a fixture into a content-addressed store, and `mount` gives each attempt real
+directories whose large files are hard links to the same blobs. `snapshot` uses a
+private Git index, so a frozen repository's index, `HEAD`, and worktree list stay
+untouched. Files are read-only, so an accidental overwrite fails, and `unlock`
+isolates a deliberate change to one file of one attempt.
+
+Prevention cannot reach copies made by a project's own build or test harness.
+`adopt` covers those after an attempt finishes: duplicates at or above a threshold
+become links to one blob at the same paths, and `-WhatIf` reports the reclaimable
+bytes while writing nothing. Byte identity cannot reclaim native intermediates that
+embed their build path, so the contract also requires a reason for each new build
+tree.
+
+Profiles opt in through their composition. Selecting the capability is a profile
+change, and it requires a profile revision and an explicit binding update.
+
 ## Packaging and validation
 
 Installation validates schemas, capability versions, agent coverage,
 project-specific adapters, contract references, skill entrypoints, and all
 destination names before exposing content. It stages a self-contained runtime,
-copies the pinned profile, writes `void-package.json`, and refuses overwrite.
+copies the pinned profile, writes `void-package.json`, and refuses overwrite unless
+`-Replace` explicitly targets an existing package for the same agent and profile.
 
 Generic tests use the `sample` synthetic profile. Named project tests are kept
 as integration evidence only, so the platform remains independently verifiable.
