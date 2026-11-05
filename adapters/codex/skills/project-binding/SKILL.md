@@ -1,6 +1,6 @@
 ---
 name: project-binding
-description: Identify the bound project and discover available skills; load instructions only for the current task or an explicit skill request.
+description: Identify the bound project or workplace and discover available skills; load instructions only for the current task or an explicit skill request.
 ---
 
 # Discover project skills
@@ -40,6 +40,18 @@ Use this same resolved script for subsequent route checks. Forward an explicit
 Require `bound_scoped` with `compatibility.scope` equal to `common`, report
 failures as returned, and keep the exact profile revision. Do not repair bindings or
 change remotes by assumption.
+
+A workplace is a folder of independent project repositories that must stay aligned.
+Resolve it with `scripts/resolve-workplace-binding.ps1 -WorkplacePath <folder>` when
+the task covers that folder, or when a project result lists `workplaces` and its
+checkout is inside that workplace's folder. Require `workplace_bound`, or
+`workplace_bound_scoped` with `-CompatibilityScope Common`. Any other status blocks
+work on every member: report each entry in `findings` as returned and leave the
+decision to the owner. Never edit profiles, definitions, bindings, or packages to
+make a workplace pass. Pass the package root of every member through `-PackageRoot`
+(an array in PowerShell) to include installed packages; `packages.checked: false`
+means they were not compared. A workplace does not replace the steps below: each
+member keeps its own routes, authority, and project rules.
 
 Use the returned authority routes to find the project's common working
 agreements and task-specific sources. Project rules remain applicable even

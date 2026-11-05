@@ -22,3 +22,7 @@ The package manifest, binder runtime manifest, and packaged version document
 must agree on the exact platform version. Installed verification rejects
 missing or inconsistent version provenance. Updating a product version must
 not mutate these derived package files.
+
+A package installed for a workplace also carries its definition and the other member
+profiles, and records the workplace in its manifest. It still pins and materializes
+skills for one profile. See `void.workplace-binding/1`.

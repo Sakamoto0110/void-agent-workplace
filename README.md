@@ -105,6 +105,48 @@ contract metadata, schemas, runtime modules, lifecycle scripts, and a copy of
 the pinned profile. It refuses destination collisions and does not install into
 personal Codex or Claude roots by default.
 
+## Workplace binding
+
+A workplace is a folder holding one or more project repositories that must stay
+aligned. Declare it in `workplaces/<id>/workplace.json`, pinning the platform version
+and the profile revision its members share:
+
+```json
+{
+  "$schema": "../../schemas/platform/workplace.schema.json",
+  "schemaVersion": 1,
+  "id": "example",
+  "revision": "1",
+  "displayName": "Example",
+  "platformVersion": "1.2.3.4",
+  "profileRevision": "1",
+  "members": [
+    { "profileId": "first-project", "remoteName": "origin" },
+    { "profileId": "second-project", "remoteName": "origin" }
+  ]
+}
+```
+
+Registering also creates each member's project binding:
+
+```powershell
+.\scripts\register-workplace-binding.ps1 `
+    -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example `
+    -WorkplaceRevision 1
+
+.\scripts\resolve-workplace-binding.ps1 -WorkplacePath C:\path\to\folder
+```
+
+Both commands block with `workplace_misaligned` and list every finding when the
+platform version, profile revisions, capabilities, project bindings, or membership
+differ. A repository in the folder that is not a declared member also blocks. Commits,
+branches, product versions, and dependencies are not compared.
+
+To include installed packages in the check, install one per member with
+`-WorkplaceId` and pass their roots through `-PackageRoot`. See the
+[workplace binding contract](contracts/binding/workplace-binding-contract.md).
+
 ## Skill catalog and on-demand instructions
 
 From the source checkout, specify the agent and the bound target repository:
@@ -179,6 +221,7 @@ schemas/         platform and durable-record JSON Schemas
 capabilities/    versioned capability catalog and state machines
 adapters/        authored native Codex and Claude skills
 profiles/        project composition, routing, and native extensions
+workplaces/      definitions of folders whose projects must stay aligned
 version.json     canonical four-component VAW product version
 src/             deterministic PowerShell implementations
 scripts/         user-facing lifecycle commands
@@ -198,6 +241,7 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\Records.Tests.ps1
 .\tests\Binding.Tests.ps1
 .\tests\RouteCompatibility.Tests.ps1
+.\tests\WorkplaceBinding.Tests.ps1
 .\tests\Adapter.Tests.ps1
 .\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1

@@ -35,6 +35,13 @@ function Get-VoidAgentDefaultProfilesPath {
     return [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\profiles'))
 }
 
+function Get-VoidAgentWorkplaceBindingsPath {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$BindingsPath)
+
+    return Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($BindingsPath))) 'workplace-bindings.json'
+}
+
 function ConvertTo-VoidAgentLocalIdentity {
     param(
         [Parameter(Mandatory = $true)]
@@ -341,6 +348,28 @@ function Read-VoidAgentBindings {
     return $config
 }
 
+function Get-VoidAgentWorkplaceMemberships {
+    param(
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)]$Remote
+    )
+
+    $path = Get-VoidAgentWorkplaceBindingsPath -BindingsPath $BindingsPath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    $config = (Read-VoidAgentBindingJson -Path $path).Value
+    if ($config.schemaVersion -ne 1 -or $config.PSObject.Properties.Name -notcontains 'workplaceBindings') {
+        throw "Workplace binding registry '$path' is not supported."
+    }
+
+    return @(foreach ($entry in @($config.workplaceBindings)) {
+        if (@($entry.members | Where-Object {
+            [string]$_.remoteName -ceq [string]$Remote.Name -and [string]$_.remoteIdentity -ceq [string]$Remote.Identity
+        }).Count -gt 0) {
+            [pscustomobject]@{ workplaceId = [string]$entry.workplaceId; workplaceRevision = [string]$entry.workplaceRevision }
+        }
+    })
+}
+
 function Resolve-VoidAgentBinding {
     [CmdletBinding()]
     param(
@@ -469,6 +498,7 @@ function Resolve-VoidAgentBinding {
         authority = $profile.authority
         routes = @($profile.routes)
         validation = @($profile.validation)
+        workplaces = @(Get-VoidAgentWorkplaceMemberships -BindingsPath $BindingsPath -Remote $match.Remote)
     }
 }
 
@@ -600,6 +630,10 @@ Export-ModuleMember -Function @(
     'Get-VoidAgentDefaultBindingsPath',
     'Get-VoidAgentDefaultProfilesPath',
     'Get-VoidAgentRepositoryContext',
+    'Get-VoidAgentWorkplaceBindingsPath',
+    'Read-VoidAgentBindings',
+    'Read-VoidAgentProfile',
     'Register-VoidAgentBinding',
-    'Resolve-VoidAgentBinding'
+    'Resolve-VoidAgentBinding',
+    'Test-VoidAgentProfileCompatibility'
 )

@@ -24,12 +24,21 @@ the intended project and scope.
 Family classification does not replace the active repository's own authority,
 instructions, branch protections, or release rules.
 
+## Workplace folders
+
+A workplace binding may cover a folder whose immediate children are its project
+repositories, and that folder need not be a family root. VAW writes nothing into
+the folder or its repositories when registering or resolving a workplace. The
+folder must not itself be a Git repository. Only immediate children are searched,
+so a repository nested below an ordinary folder is not detected.
+
 ## Platform storage
 
-Versioned contracts, schemas, capabilities, adapters, profiles, modules,
-scripts, tests, and human documentation remain in Void Agent Workplace.
-Installed packages are derived artifacts at an explicit destination. Binding
-registries and operational records remain machine-local.
+Versioned contracts, schemas, capabilities, adapters, profiles, workplace
+definitions, modules, scripts, tests, and human documentation remain in Void Agent
+Workplace. Installed packages are derived artifacts at an explicit destination.
+Binding registries and operational records remain machine-local. The workplace
+registry, `workplace-bindings.json`, sits beside `bindings.json`.
 
 The shared validation store is machine-local state under the platform data root,
 `shared-store/` by default, with an explicit `-StoreRoot` for another volume:

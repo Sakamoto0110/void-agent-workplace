@@ -8,6 +8,8 @@ Import-Module $filesystemModule -Force
 Import-Module $contractsModule -Force
 Import-Module $validationModule -Force
 Import-Module $versioningModule -Force
+# Not forced, so a caller's own import of the Binding module survives this one.
+Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Workplace\VoidAgent.Workplace.psm1')
 
 function Read-VoidAgentAdapterPlan {
     param(
@@ -352,11 +354,25 @@ function Install-VoidAgentProfileAdapter {
         [Parameter(Mandatory = $true)]
         [string]$DestinationRoot,
 
-        [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '..\..')
+        [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '..\..'),
+
+        [string]$WorkplaceId,
+
+        [string]$WorkplacesPath
     )
 
     $plan = Read-VoidAgentAdapterPlan `
         -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot
+    $workplace = $null
+    if ($WorkplaceId) {
+        $workplace = Get-VoidAgentWorkplacePackagePlan -WorkplaceId $WorkplaceId `
+            -WorkplacesPath $(if ($WorkplacesPath) { $WorkplacesPath } else { Join-Path $plan.InfrastructureRoot 'workplaces' }) `
+            -ProfilesPath (Split-Path -Parent $plan.ProfileRoot) -ProfileId ([string]$plan.Profile.id) `
+            -PlatformVersion ([string]$plan.PlatformVersion)
+    }
+    elseif ($WorkplacesPath) {
+        throw '-WorkplacesPath is only valid with -WorkplaceId.'
+    }
     $resolvedDestination = [IO.Path]::GetFullPath($DestinationRoot)
     $packageManifestName = 'void-package.json'
     $targetNames = @($plan.Skills | ForEach-Object { $_.Name })
@@ -411,6 +427,14 @@ function Install-VoidAgentProfileAdapter {
         New-Item -ItemType Directory -Path $runtimeProfiles | Out-Null
         Copy-Item -LiteralPath $plan.ProfileRoot `
             -Destination (Join-Path $runtimeProfiles ([string]$plan.Profile.id)) -Recurse
+        if ($null -ne $workplace) {
+            $runtimeWorkplaces = Join-Path $runtimeRoot 'workplaces'
+            New-Item -ItemType Directory -Path $runtimeWorkplaces | Out-Null
+            Copy-Item -LiteralPath $workplace.Root -Destination (Join-Path $runtimeWorkplaces $workplace.Id) -Recurse
+            foreach ($member in @($workplace.MemberProfiles | Where-Object { $_.Id -cne [string]$plan.Profile.id })) {
+                Copy-Item -LiteralPath $member.Root -Destination (Join-Path $runtimeProfiles $member.Id) -Recurse
+            }
+        }
 
         $sharedScripts = Join-Path $plan.InfrastructureRoot 'adapters\shared\project-binding\scripts'
         Copy-Item -Path (Join-Path $sharedScripts '*.ps1') -Destination $binderScripts
@@ -430,6 +454,8 @@ function Install-VoidAgentProfileAdapter {
             'start-controller.ps1'
             'skills.ps1'
             'shared-store.ps1'
+            'register-workplace-binding.ps1'
+            'resolve-workplace-binding.ps1'
         )) {
             $scriptPath = Join-Path $plan.InfrastructureRoot "scripts\$scriptName"
             if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
@@ -459,6 +485,12 @@ function Install-VoidAgentProfileAdapter {
             capabilities = @($plan.Composition.capabilities)
             skills = @($targetNames | Sort-Object)
             contracts = @($plan.Contracts | Sort-Object -Unique)
+        }
+        if ($null -ne $workplace) {
+            $packageManifest | Add-Member -NotePropertyName workplace -NotePropertyValue ([pscustomobject]@{
+                id = $workplace.Id
+                revision = $workplace.Revision
+            })
         }
         $stagedManifestPath = Join-Path $stageRoot $packageManifestName
         Write-VoidAgentJsonFile -Path $stagedManifestPath -Value $packageManifest | Out-Null
