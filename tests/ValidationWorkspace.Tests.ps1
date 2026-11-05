@@ -186,6 +186,7 @@ try {
     $preview = Invoke-VoidAgentSharedAdoption -AttemptPath $harness -AttemptId 'harness' -StoreRoot $adoptStore -WhatIf
     Assert-Equal 'would_adopt' $preview.status 'A dry run must say so.'
     Assert-Equal (2 * 2MB) $preview.reclaimedBytes 'A dry run must report the reclaimable bytes.'
+    Assert-Equal 0 $preview.alreadyShared 'A dry run must not count copies as shared.'
     Assert-True (-not (Test-Path -LiteralPath $adoptStore)) 'A dry run must not create the store.'
     Assert-True (-not [IO.FileInfo]::new($sharedPaths[0]).IsReadOnly) 'A dry run must not change attempt files.'
     Assert-Equal '' (Get-LinkType $sharedPaths[0]) 'A dry run must not link attempt files.'
@@ -193,6 +194,8 @@ try {
     $adoption = Invoke-VoidAgentSharedAdoption -AttemptPath $harness -AttemptId 'harness' -StoreRoot $adoptStore
     Assert-Equal 'adopted' $adoption.status 'Adoption status mismatch.'
     Assert-Equal (2 * 2MB) $adoption.reclaimedBytes 'Adoption must reclaim every duplicate after the first.'
+    Assert-Equal $preview.reclaimedBytes $adoption.reclaimedBytes 'A dry run must predict what adoption reclaims.'
+    Assert-Equal $preview.alreadyShared $adoption.alreadyShared 'A dry run must predict what adoption finds shared.'
     Assert-Equal 2 $adoption.linkedFiles 'Adoption link count mismatch.'
     Assert-Equal 4 $adoption.newBlobs 'Each unique large file must become one blob.'
     Assert-Equal 1 $adoption.skipped.gitCheckouts 'A Git checkout must be skipped and reported.'
@@ -205,13 +208,22 @@ try {
     Assert-Equal 0 $again.reclaimedBytes 'A repeated adoption must reclaim nothing.'
     Assert-Equal 6 $again.alreadyShared 'A repeated adoption must recognize its links.'
 
+    # Linked files must not read as reclaimable: the dry run has to match the run it previews.
+    $previewAgain = Invoke-VoidAgentSharedAdoption -AttemptPath $harness -AttemptId 'harness' -StoreRoot $adoptStore -WhatIf
+    Assert-Equal 0 $previewAgain.reclaimedBytes 'A dry run after adoption must report nothing reclaimable.'
+    Assert-Equal $again.reclaimedBytes $previewAgain.reclaimedBytes 'A dry run must match a repeated adoption in bytes.'
+    Assert-Equal $again.alreadyShared $previewAgain.alreadyShared 'A dry run must recognize links as a repeated adoption does.'
+
     $locked = Join-Path $testRoot 'locked'
     New-BinaryFile (Join-Path $locked 'a\same.bin') 2MB 9
     New-BinaryFile (Join-Path $locked 'b\same.bin') 2MB 9
     $handle = [IO.File]::Open((Join-Path $locked 'b\same.bin'), 'Open', 'Read', 'None')
     try {
+        $lockedPreview = Invoke-VoidAgentSharedAdoption -AttemptPath $locked -AttemptId 'locked' -StoreRoot $adoptStore -WhatIf
         $lockedResult = Invoke-VoidAgentSharedAdoption -AttemptPath $locked -AttemptId 'locked' -StoreRoot $adoptStore
         Assert-Equal 1 $lockedResult.skipped.inUse 'A file in use must be skipped and reported.'
+        Assert-Equal $lockedResult.skipped.inUse $lockedPreview.skipped.inUse 'A dry run must report files in use as adoption does.'
+        Assert-Equal $lockedResult.reclaimedBytes $lockedPreview.reclaimedBytes 'A dry run must not count a file in use as reclaimable.'
     }
     finally { $handle.Dispose() }
     Assert-Equal (Get-Hash (Join-Path $locked 'a\same.bin')) (Get-Hash (Join-Path $locked 'b\same.bin')) 'A skipped file changed.'

@@ -534,12 +534,12 @@ function Invoke-VoidAgentSharedAdoption {
 
         $blob = Get-BlobPath $store $sha256
         $blobExists = Test-Path -LiteralPath $blob -PathType Leaf
-        if ($dryRun) {
-            if ($blobExists -or -not $seen.Add($sha256)) { $reclaimedBytes += $length }
-            continue
-        }
         if ($file.IsReadOnly -and (Get-Item -LiteralPath $file.FullName -Force).LinkType -ceq 'HardLink') {
             $alreadyShared++
+            continue
+        }
+        if ($dryRun) {
+            if ($blobExists -or -not $seen.Add($sha256)) { $reclaimedBytes += $length }
             continue
         }
 
