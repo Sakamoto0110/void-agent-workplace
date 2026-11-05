@@ -105,8 +105,9 @@ folder is ignored. The local registry pins remote identities, never a folder pat
 so the folder can move.
 
 Misalignment is fail-closed for all members and has no override. Scoped resolution
-narrows only route authority, never alignment. See the
-[workplace binding contract](../contracts/binding/workplace-binding-contract.md).
+narrows only route authority, never alignment. Member scripts add or remove a
+project by incrementing the definition's revision after verifying the resulting state.
+See the [workplace binding contract](../contracts/binding/workplace-binding-contract.md).
 
 The contract is part of the `project-binding` capability rather than a new one. Any
 profile may become a member, and selecting a capability per profile would make
@@ -247,7 +248,8 @@ change, and it requires a profile revision and an explicit binding update.
 Installation validates schemas, capability versions, agent coverage,
 project-specific adapters, contract references, skill entrypoints, and all
 destination names before exposing content. It stages a self-contained runtime,
-copies the pinned profile, writes `void-package.json`, and refuses overwrite.
+copies the pinned profile, writes `void-package.json`, and refuses overwrite unless
+`-Replace` explicitly targets an existing package for the same agent and profile.
 
 Generic tests use the `sample` synthetic profile. Named project tests are kept
 as integration evidence only, so the platform remains independently verifiable.

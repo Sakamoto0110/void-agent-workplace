@@ -341,6 +341,17 @@ function Test-VoidAgentAdapterRegistry {
     }
 }
 
+# All or nothing on one volume, whereas Move-Item can fall back to moving files one by one.
+function Move-VoidAgentPackageItem {
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+
+    if (Test-Path -LiteralPath $Source -PathType Container) { [IO.Directory]::Move($Source, $Destination) }
+    else { [IO.File]::Move($Source, $Destination) }
+}
+
 function Install-VoidAgentProfileAdapter {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -358,9 +369,13 @@ function Install-VoidAgentProfileAdapter {
 
         [string]$WorkplaceId,
 
-        [string]$WorkplacesPath
+        [string]$WorkplacesPath,
+
+        [switch]$Replace
     )
 
+    # A move that only warned would skip the rollback and leave a mixed package.
+    $ErrorActionPreference = 'Stop'
     $plan = Read-VoidAgentAdapterPlan `
         -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot
     $workplace = $null
@@ -376,20 +391,40 @@ function Install-VoidAgentProfileAdapter {
     $resolvedDestination = [IO.Path]::GetFullPath($DestinationRoot)
     $packageManifestName = 'void-package.json'
     $targetNames = @($plan.Skills | ForEach-Object { $_.Name })
+    $packageManifestPath = Join-Path $resolvedDestination $packageManifestName
+    # Only what the previous package's manifest declares may be replaced.
+    $replacedPaths = @()
+    if ($Replace) {
+        if (-not (Test-Path -LiteralPath $packageManifestPath -PathType Leaf)) {
+            throw "Refusing to replace '$resolvedDestination': it has no adapter package."
+        }
+        Assert-VoidAgentJsonDocument -Path $packageManifestPath `
+            -SchemaPath (Join-Path $plan.InfrastructureRoot 'schemas\platform\package-manifest.schema.json') | Out-Null
+        $previousPackage = (Read-VoidAgentJsonFile -Path $packageManifestPath).Value
+        if ([string]$previousPackage.agentId -cne $Adapter -or [string]$previousPackage.profileId -cne [string]$plan.Profile.id) {
+            throw "Refusing to replace a package for agent '$($previousPackage.agentId)' and profile '$($previousPackage.profileId)'."
+        }
+        if ($previousPackage.PSObject.Properties.Name -contains 'workplace' -and $null -eq $workplace) {
+            throw "The package at '$resolvedDestination' belongs to workplace '$($previousPackage.workplace.id)'. Specify -WorkplaceId."
+        }
+        $replacedPaths = @($previousPackage.skills | ForEach-Object {
+            Resolve-VoidAgentContainedPath -Root $resolvedDestination -RelativePath ([string]$_)
+        })
+    }
     foreach ($targetName in $targetNames) {
         $targetPath = Join-Path $resolvedDestination $targetName
-        if (Test-Path -LiteralPath $targetPath) {
+        if ((Test-Path -LiteralPath $targetPath) -and $replacedPaths -notcontains $targetPath) {
             throw "Refusing to overwrite existing adapter path '$targetPath'."
         }
     }
-    $packageManifestPath = Join-Path $resolvedDestination $packageManifestName
-    if (Test-Path -LiteralPath $packageManifestPath) {
+    if ((Test-Path -LiteralPath $packageManifestPath) -and -not $Replace) {
         throw "Refusing to overwrite existing package manifest '$packageManifestPath'."
     }
 
-    if (-not $PSCmdlet.ShouldProcess($resolvedDestination, "Install '$Adapter' capability package")) {
+    $operation = if ($Replace) { 'Replace' } else { 'Install' }
+    if (-not $PSCmdlet.ShouldProcess($resolvedDestination, "$operation '$Adapter' capability package")) {
         return [pscustomobject]@{
-            status = 'would_install'
+            status = if ($Replace) { 'would_replace' } else { 'would_install' }
             adapter = $Adapter
             destinationRoot = $resolvedDestination
             globalSkillCount = $plan.GlobalSkills.Count
@@ -404,6 +439,8 @@ function Install-VoidAgentProfileAdapter {
     $stageRoot = Join-Path $resolvedDestination ('.voidagent-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stageRoot | Out-Null
     $movedTargets = New-Object 'System.Collections.Generic.List[string]'
+    $backupRoot = Join-Path $resolvedDestination ('.voidagent-replaced-' + [Guid]::NewGuid().ToString('N'))
+    $backedUp = New-Object 'System.Collections.Generic.List[object]'
     try {
         foreach ($skill in $plan.Skills) {
             Copy-Item -LiteralPath $skill.SourcePath -Destination (Join-Path $stageRoot $skill.Name) -Recurse
@@ -497,6 +534,15 @@ function Install-VoidAgentProfileAdapter {
         Assert-VoidAgentJsonDocument -Path $stagedManifestPath `
             -SchemaPath (Join-Path $plan.InfrastructureRoot 'schemas\platform\package-manifest.schema.json') | Out-Null
 
+        if ($Replace) {
+            New-Item -ItemType Directory -Path $backupRoot | Out-Null
+            foreach ($previousPath in @($replacedPaths) + $packageManifestPath) {
+                if (-not (Test-Path -LiteralPath $previousPath)) { continue }
+                $backupPath = Join-Path $backupRoot ([Guid]::NewGuid().ToString('N'))
+                Move-VoidAgentPackageItem -Source $previousPath -Destination $backupPath
+                $backedUp.Add([pscustomobject]@{ Original = $previousPath; Backup = $backupPath })
+            }
+        }
         foreach ($targetName in $targetNames) {
             $targetPath = Join-Path $resolvedDestination $targetName
             Move-Item -LiteralPath (Join-Path $stageRoot $targetName) -Destination $targetPath
@@ -514,6 +560,12 @@ function Install-VoidAgentProfileAdapter {
                 Remove-Item -LiteralPath $movedTarget -Force
             }
         }
+        foreach ($item in $backedUp) {
+            Move-VoidAgentPackageItem -Source $item.Backup -Destination $item.Original
+        }
+        if (Test-Path -LiteralPath $backupRoot -PathType Container) {
+            Remove-Item -LiteralPath $backupRoot -Recurse -Force
+        }
         throw
     }
     finally {
@@ -521,9 +573,12 @@ function Install-VoidAgentProfileAdapter {
             Remove-Item -LiteralPath $stageRoot -Recurse -Force
         }
     }
+    if (Test-Path -LiteralPath $backupRoot -PathType Container) {
+        Remove-Item -LiteralPath $backupRoot -Recurse -Force
+    }
 
     return [pscustomobject]@{
-        status = 'installed'
+        status = if ($Replace) { 'replaced' } else { 'installed' }
         adapter = $Adapter
         destinationRoot = $resolvedDestination
         packageManifestPath = $packageManifestPath

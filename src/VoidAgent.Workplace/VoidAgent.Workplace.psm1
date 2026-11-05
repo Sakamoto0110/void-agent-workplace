@@ -122,6 +122,8 @@ function Get-VoidAgentWorkplaceProfileAlignment {
 function Get-VoidAgentWorkplaceRepositories {
     param([Parameter(Mandatory = $true)][string]$WorkplacePath)
 
+    # A folder that could not be listed must not read as having no repositories.
+    $ErrorActionPreference = 'Stop'
     $root = [IO.Path]::GetFullPath($WorkplacePath)
     if (-not (Test-Path -LiteralPath $root -PathType Container)) {
         throw "Workplace folder '$root' does not exist."
@@ -436,6 +438,115 @@ function Resolve-VoidAgentWorkplaceBinding {
     })
 }
 
+# Everything a registration must verify, for a definition that may not be written yet.
+function Get-VoidAgentWorkplaceRegistrationCheck {
+    param(
+        [Parameter(Mandatory = $true)]$Definition,
+        [Parameter(Mandatory = $true)][string]$WorkplacePath,
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)][string]$ProfilesPath,
+        [string[]]$PackageRoot = @(),
+        [switch]$Force,
+        [Parameter(Mandatory = $true)][string]$CompatibilityScope
+    )
+
+    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath)
+    $alignment = Get-VoidAgentWorkplaceProfileAlignment -Definition $Definition -ProfilesPath $ProfilesPath `
+        -PlatformVersion (Get-VoidAgentRuntimePlatformVersion)
+    $members = $alignment.Members
+    $findings = [Collections.Generic.List[object]]::new()
+    foreach ($finding in @($alignment.Findings)) { $findings.Add($finding) }
+    foreach ($finding in @(Get-VoidAgentWorkplaceMembershipFindings -Members $members -Repositories $repositories)) { $findings.Add($finding) }
+    foreach ($member in @($members | Where-Object { $null -ne $_.Repository })) {
+        $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $member.Repository.Root `
+            -Profile $member.Record.Value -CompatibilityScope $CompatibilityScope
+        if (-not $compatibility.Compatible) {
+            $problems = @($compatibility.MissingPaths) + @($compatibility.InvalidPaths)
+            $findings.Add((New-VoidAgentWorkplaceFinding -Code 'member_incompatible' -ProfileId $member.ProfileId `
+                -Message "Profile '$($member.ProfileId)' is incompatible with its repository: $($problems -join ', ')."))
+        }
+    }
+    $packages = Get-VoidAgentWorkplacePackageFindings -Definition $Definition -Members $members -PackageRoot $PackageRoot
+    foreach ($finding in @($packages.Findings)) { $findings.Add($finding) }
+
+    $conflicts = [Collections.Generic.List[string]]::new()
+    $missingProjectBinding = $false
+    $pins = @()
+    $entries = @(Read-VoidAgentCurrentWorkplaceBindings -BindingsPath $BindingsPath)
+    if ($findings.Count -eq 0) {
+        $projectRegistry = Read-VoidAgentBindings -BindingsPath $BindingsPath
+        $projectBindings = if ($null -ne $projectRegistry) { @($projectRegistry.bindings) } else { @() }
+        foreach ($member in @($members)) {
+            $current = $false
+            foreach ($remote in @($member.Repository.Remotes)) {
+                foreach ($binding in @($projectBindings | Where-Object {
+                    [string]$_.remoteName -ceq [string]$remote.Name -and [string]$_.remoteIdentity -ceq [string]$remote.Identity
+                })) {
+                    if ([string]$remote.Name -cne $member.RemoteName) {
+                        $conflicts.Add("Remote '$($remote.Name)' of '$($member.ProfileId)' has its own project binding, which would make resolution ambiguous.")
+                    }
+                    elseif ([string]$binding.profileId -ceq $member.ProfileId -and
+                        [string]$binding.profileRevision -ceq [string]$Definition.profileRevision) {
+                        $current = $true
+                    }
+                    elseif (-not $Force) {
+                        $conflicts.Add("Remote '$($remote.Name)' of '$($member.ProfileId)' is bound to '$($binding.profileId)' revision '$($binding.profileRevision)'. Use -Force to replace it.")
+                    }
+                }
+            }
+            if (-not $current) { $missingProjectBinding = $true }
+        }
+        $pins = @($members | ForEach-Object { [pscustomobject]@{ remoteName = $_.RemoteName; remoteIdentity = $_.RemoteIdentity } })
+        $pinKey = Get-VoidAgentWorkplacePinKey $pins
+        foreach ($other in @($entries | Where-Object { [string]$_.workplaceId -cne [string]$Definition.id })) {
+            if ((Get-VoidAgentWorkplacePinKey @($other.members)) -ceq $pinKey) {
+                $conflicts.Add("Workplace '$($other.workplaceId)' is registered with the same members, which would make resolution ambiguous.")
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        Findings = @($findings)
+        Conflicts = @($conflicts)
+        Members = $members
+        Packages = $packages.View
+        Pins = $pins
+        Entries = $entries
+        MissingProjectBinding = $missingProjectBinding
+    }
+}
+
+# The workplace entry goes last, so an interruption can only leave it unbound.
+function Write-VoidAgentWorkplaceRegistration {
+    param(
+        [Parameter(Mandatory = $true)]$Definition,
+        [Parameter(Mandatory = $true)]$Check,
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)][string]$ProfilesPath,
+        [switch]$Force,
+        [Parameter(Mandatory = $true)][string]$CompatibilityScope
+    )
+
+    foreach ($member in @($Check.Members)) {
+        Register-VoidAgentBinding -RepositoryPath $member.Repository.Root -RemoteName $member.RemoteName `
+            -ProfileId $member.ProfileId -ProfileRevision ([string]$Definition.profileRevision) `
+            -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -Force:$Force `
+            -CompatibilityScope $CompatibilityScope -Confirm:$false | Out-Null
+    }
+    $kept = @($Check.Entries | Where-Object { [string]$_.workplaceId -cne [string]$Definition.id })
+    $added = [pscustomobject]@{
+        workplaceId = [string]$Definition.id
+        workplaceRevision = [string]$Definition.revision
+        members = @($Check.Pins)
+    }
+    $registry = [pscustomobject]@{
+        schemaVersion = 1
+        workplaceBindings = @(@($kept) + $added | Sort-Object workplaceId)
+    }
+    Write-VoidAgentJsonFile -Path (Get-VoidAgentWorkplaceBindingsPath -BindingsPath $BindingsPath) `
+        -Value $registry -Depth 10 -Confirm:$false | Out-Null
+}
+
 function Register-VoidAgentWorkplaceBinding {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -454,73 +565,27 @@ function Register-VoidAgentWorkplaceBinding {
     if ([string]$definition.revision -cne $WorkplaceRevision) {
         throw "Workplace '$WorkplaceId' revision is '$($definition.revision)', not requested revision '$WorkplaceRevision'."
     }
-    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath)
-    $alignment = Get-VoidAgentWorkplaceProfileAlignment -Definition $definition -ProfilesPath $ProfilesPath `
-        -PlatformVersion (Get-VoidAgentRuntimePlatformVersion)
-    $members = $alignment.Members
-    $findings = [Collections.Generic.List[object]]::new()
-    foreach ($finding in @($alignment.Findings)) { $findings.Add($finding) }
-    foreach ($finding in @(Get-VoidAgentWorkplaceMembershipFindings -Members $members -Repositories $repositories)) { $findings.Add($finding) }
-    foreach ($member in @($members | Where-Object { $null -ne $_.Repository })) {
-        $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $member.Repository.Root `
-            -Profile $member.Record.Value -CompatibilityScope $CompatibilityScope
-        if (-not $compatibility.Compatible) {
-            $problems = @($compatibility.MissingPaths) + @($compatibility.InvalidPaths)
-            $findings.Add((New-VoidAgentWorkplaceFinding -Code 'member_incompatible' -ProfileId $member.ProfileId `
-                -Message "Profile '$($member.ProfileId)' is incompatible with its repository: $($problems -join ', ')."))
-        }
-    }
-    $packages = Get-VoidAgentWorkplacePackageFindings -Definition $definition -Members $members -PackageRoot $PackageRoot
-    foreach ($finding in @($packages.Findings)) { $findings.Add($finding) }
-    if ($findings.Count -gt 0) {
+    $check = Get-VoidAgentWorkplaceRegistrationCheck -Definition $definition -WorkplacePath $WorkplacePath `
+        -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -PackageRoot $PackageRoot -Force:$Force `
+        -CompatibilityScope $CompatibilityScope
+    if (@($check.Findings).Count -gt 0) {
         return [pscustomobject]@{
             status = 'workplace_misaligned'
             workplaceId = $WorkplaceId
             workplaceRevision = $WorkplaceRevision
             compatibilityScope = $CompatibilityScope.ToLowerInvariant()
-            findings = @($findings)
-            members = @(Get-VoidAgentWorkplaceMemberView -Members $members)
-            packages = $packages.View
+            findings = @($check.Findings)
+            members = @(Get-VoidAgentWorkplaceMemberView -Members $check.Members)
+            packages = $check.Packages
         }
     }
 
-    $projectRegistry = Read-VoidAgentBindings -BindingsPath $BindingsPath
-    $projectBindings = if ($null -ne $projectRegistry) { @($projectRegistry.bindings) } else { @() }
     $conflicts = [Collections.Generic.List[string]]::new()
-    $missingProjectBinding = $false
-    foreach ($member in @($members)) {
-        $current = $false
-        foreach ($remote in @($member.Repository.Remotes)) {
-            foreach ($binding in @($projectBindings | Where-Object {
-                [string]$_.remoteName -ceq [string]$remote.Name -and [string]$_.remoteIdentity -ceq [string]$remote.Identity
-            })) {
-                if ([string]$remote.Name -cne $member.RemoteName) {
-                    $conflicts.Add("Remote '$($remote.Name)' of '$($member.ProfileId)' has its own project binding, which would make resolution ambiguous.")
-                }
-                elseif ([string]$binding.profileId -ceq $member.ProfileId -and
-                    [string]$binding.profileRevision -ceq [string]$definition.profileRevision) {
-                    $current = $true
-                }
-                elseif (-not $Force) {
-                    $conflicts.Add("Remote '$($remote.Name)' of '$($member.ProfileId)' is bound to '$($binding.profileId)' revision '$($binding.profileRevision)'. Use -Force to replace it.")
-                }
-            }
-        }
-        if (-not $current) { $missingProjectBinding = $true }
-    }
-
-    $pins = @($members | ForEach-Object { [pscustomobject]@{ remoteName = $_.RemoteName; remoteIdentity = $_.RemoteIdentity } })
-    $pinKey = Get-VoidAgentWorkplacePinKey $pins
-    $entries = @(Read-VoidAgentCurrentWorkplaceBindings -BindingsPath $BindingsPath)
-    $existing = @($entries | Where-Object { [string]$_.workplaceId -ceq $WorkplaceId })
-    foreach ($other in @($entries | Where-Object { [string]$_.workplaceId -cne $WorkplaceId })) {
-        if ((Get-VoidAgentWorkplacePinKey @($other.members)) -ceq $pinKey) {
-            $conflicts.Add("Workplace '$($other.workplaceId)' is registered with the same members, which would make resolution ambiguous.")
-        }
-    }
+    foreach ($conflict in @($check.Conflicts)) { $conflicts.Add($conflict) }
+    $existing = @($check.Entries | Where-Object { [string]$_.workplaceId -ceq $WorkplaceId })
     if ($existing.Count -gt 1) { throw "Workplace registry contains duplicate entries for '$WorkplaceId'." }
     $unchanged = $existing.Count -eq 1 -and [string]$existing[0].workplaceRevision -ceq $WorkplaceRevision -and
-        (Get-VoidAgentWorkplacePinKey @($existing[0].members)) -ceq $pinKey
+        (Get-VoidAgentWorkplacePinKey @($existing[0].members)) -ceq (Get-VoidAgentWorkplacePinKey $check.Pins)
     if ($existing.Count -eq 1 -and -not $unchanged -and -not $Force) {
         $conflicts.Add("A different binding already exists for workplace '$WorkplaceId'. Use -Force to replace it.")
     }
@@ -531,34 +596,163 @@ function Register-VoidAgentWorkplaceBinding {
         workplaceRevision = $WorkplaceRevision
         compatibilityScope = $CompatibilityScope.ToLowerInvariant()
         workplaceBindingsPath = Get-VoidAgentWorkplaceBindingsPath -BindingsPath $BindingsPath
-        members = @(Get-VoidAgentWorkplaceMemberView -Members $members)
-        packages = $packages.View
+        members = @(Get-VoidAgentWorkplaceMemberView -Members $check.Members)
+        packages = $check.Packages
     }
-    if ($unchanged -and -not $missingProjectBinding) {
+    if ($unchanged -and -not $check.MissingProjectBinding) {
         return New-VoidAgentWorkplaceResult -First ([ordered]@{ status = 'already_bound' }) -Rest $response
     }
 
     $approved = $PSCmdlet.ShouldProcess($response.workplaceBindingsPath, 'Write local workplace binding')
     if ($approved) {
-        # The workplace entry goes last, so an interruption can only leave it unbound.
-        foreach ($member in @($members)) {
-            Register-VoidAgentBinding -RepositoryPath $member.Repository.Root -RemoteName $member.RemoteName `
-                -ProfileId $member.ProfileId -ProfileRevision ([string]$definition.profileRevision) `
-                -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -Force:$Force `
-                -CompatibilityScope $CompatibilityScope -Confirm:$false | Out-Null
-        }
-        $kept = @($entries | Where-Object { [string]$_.workplaceId -cne $WorkplaceId })
-        $added = [pscustomobject]@{ workplaceId = $WorkplaceId; workplaceRevision = $WorkplaceRevision; members = $pins }
-        $registry = [pscustomobject]@{
-            schemaVersion = 1
-            workplaceBindings = @(@($kept) + $added | Sort-Object workplaceId)
-        }
-        Write-VoidAgentJsonFile -Path $response.workplaceBindingsPath -Value $registry -Depth 10 -Confirm:$false | Out-Null
+        Write-VoidAgentWorkplaceRegistration -Definition $definition -Check $check -BindingsPath $BindingsPath `
+            -ProfilesPath $ProfilesPath -Force:$Force -CompatibilityScope $CompatibilityScope
     }
 
     return New-VoidAgentWorkplaceResult -Rest $response -First ([ordered]@{
         status = if ($approved) { 'registered' } else { 'would_register' }
     })
+}
+
+function Invoke-VoidAgentWorkplaceMembershipChange {
+    param(
+        [Parameter(Mandatory = $true)]$Cmdlet,
+        [Parameter(Mandatory = $true)]$Record,
+        [Parameter(Mandatory = $true)]$Members,
+        [Parameter(Mandatory = $true)][ValidateSet('add', 'remove')][string]$Operation,
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [Parameter(Mandatory = $true)][string]$RemoteName,
+        [Parameter(Mandatory = $true)][string]$WorkplacePath,
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)][string]$ProfilesPath,
+        [Parameter(Mandatory = $true)][string]$CompatibilityScope
+    )
+
+    $previousRevision = [string]$Record.Value.revision
+    if ($previousRevision -cnotmatch '^[0-9]+$') {
+        throw "Workplace revision '$previousRevision' is not a number, so it cannot be incremented."
+    }
+    $next = $Record.Value | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $next.revision = ([bigint]$previousRevision + 1).ToString()
+    $next.members = @($Members)
+    Assert-VoidAgentJsonValue -Value $next -SchemaPath (Get-VoidAgentWorkplaceSchemaPath 'workplace') | Out-Null
+
+    $pinned = @(Read-VoidAgentCurrentWorkplaceBindings -BindingsPath $BindingsPath |
+        Where-Object { [string]$_.workplaceId -ceq [string]$next.id })
+    if (@($pinned | Where-Object { [string]$_.workplaceRevision -cne $previousRevision }).Count -gt 0) {
+        throw "This machine has workplace '$($next.id)' pinned at another revision than '$previousRevision'. Resolve that first."
+    }
+
+    $check = Get-VoidAgentWorkplaceRegistrationCheck -Definition $next -WorkplacePath $WorkplacePath `
+        -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope
+    $response = [ordered]@{
+        workplaceId = [string]$next.id
+        profileId = $ProfileId
+        previousRevision = $previousRevision
+        workplaceRevision = [string]$next.revision
+        definitionPath = $Record.Path
+        compatibilityScope = $CompatibilityScope.ToLowerInvariant()
+        workplaceBindingsPath = Get-VoidAgentWorkplaceBindingsPath -BindingsPath $BindingsPath
+        members = @(Get-VoidAgentWorkplaceMemberView -Members $check.Members)
+    }
+    if (@($check.Findings).Count -gt 0) {
+        return New-VoidAgentWorkplaceResult -Rest $response -First ([ordered]@{
+            status = 'workplace_misaligned'
+            findings = @($check.Findings)
+        })
+    }
+    if (@($check.Conflicts).Count -gt 0) { throw (@($check.Conflicts) -join ' ') }
+
+    if (-not $Cmdlet.ShouldProcess($Record.Path, "$Operation workplace member '$ProfileId'")) {
+        $preview = if ($Operation -ceq 'add') { 'would_add_member' } else { 'would_remove_member' }
+        return New-VoidAgentWorkplaceResult -First ([ordered]@{ status = $preview }) -Rest $response
+    }
+
+    # The project binding goes first because removal can be repeated until the definition changes.
+    # The definition precedes the registry, so an interruption fails closed as a revision mismatch.
+    if ($Operation -ceq 'remove') {
+        $projectRegistry = Read-VoidAgentBindings -BindingsPath $BindingsPath
+        $bound = if ($null -ne $projectRegistry) {
+            @($projectRegistry.bindings | Where-Object { [string]$_.profileId -ceq $ProfileId -and [string]$_.remoteName -ceq $RemoteName })
+        } else { @() }
+        $otherEntries = @($check.Entries | Where-Object { [string]$_.workplaceId -cne [string]$next.id })
+        $shared = @($bound | Where-Object {
+            $binding = $_
+            @($otherEntries | Where-Object {
+                @($_.members | Where-Object {
+                    [string]$_.remoteName -ceq [string]$binding.remoteName -and
+                    [string]$_.remoteIdentity -ceq [string]$binding.remoteIdentity
+                }).Count -gt 0
+            }).Count -gt 0
+        })
+        if ($shared.Count -gt 0) { $response.projectBinding = 'kept_for_other_workplace' }
+        elseif ($bound.Count -eq 0) { $response.projectBinding = 'absent' }
+        else {
+            Unregister-VoidAgentBinding -BindingsPath $BindingsPath -ProfileId $ProfileId -RemoteName $RemoteName | Out-Null
+            $response.projectBinding = 'removed'
+        }
+    }
+    Write-VoidAgentJsonFile -Path $Record.Path -Value $next -Depth 10 -Confirm:$false | Out-Null
+    Write-VoidAgentWorkplaceRegistration -Definition $next -Check $check -BindingsPath $BindingsPath `
+        -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope
+
+    $status = if ($Operation -ceq 'add') { 'member_added' } else { 'member_removed' }
+    return New-VoidAgentWorkplaceResult -First ([ordered]@{ status = $status }) -Rest $response
+}
+
+function Add-VoidAgentWorkplaceMember {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true)][string]$WorkplacePath,
+        [Parameter(Mandatory = $true)][string]$WorkplaceId,
+        [Parameter(Mandatory = $true)][string]$ExpectedWorkplaceRevision,
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [Parameter(Mandatory = $true)][string]$RemoteName,
+        [string]$BindingsPath = (Get-VoidAgentDefaultBindingsPath),
+        [string]$ProfilesPath = (Join-Path $script:infrastructureRoot 'profiles'),
+        [string]$WorkplacesPath = (Join-Path $script:infrastructureRoot 'workplaces'),
+        [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
+    )
+
+    $record = Read-VoidAgentWorkplaceDefinition -WorkplacesPath $WorkplacesPath -WorkplaceId $WorkplaceId
+    if ([string]$record.Value.revision -cne $ExpectedWorkplaceRevision) {
+        throw "Workplace '$WorkplaceId' is at revision '$($record.Value.revision)', not expected revision '$ExpectedWorkplaceRevision'."
+    }
+    if (@($record.Value.members | Where-Object { [string]$_.profileId -ceq $ProfileId }).Count -gt 0) {
+        throw "Profile '$ProfileId' is already a member of workplace '$WorkplaceId'."
+    }
+    $members = @($record.Value.members) + [pscustomobject]@{ profileId = $ProfileId; remoteName = $RemoteName }
+
+    return Invoke-VoidAgentWorkplaceMembershipChange -Cmdlet $PSCmdlet -Record $record -Members $members -Operation add `
+        -ProfileId $ProfileId -RemoteName $RemoteName -WorkplacePath $WorkplacePath -BindingsPath $BindingsPath `
+        -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope
+}
+
+function Remove-VoidAgentWorkplaceMember {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true)][string]$WorkplacePath,
+        [Parameter(Mandatory = $true)][string]$WorkplaceId,
+        [Parameter(Mandatory = $true)][string]$ExpectedWorkplaceRevision,
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [string]$BindingsPath = (Get-VoidAgentDefaultBindingsPath),
+        [string]$ProfilesPath = (Join-Path $script:infrastructureRoot 'profiles'),
+        [string]$WorkplacesPath = (Join-Path $script:infrastructureRoot 'workplaces'),
+        [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
+    )
+
+    $record = Read-VoidAgentWorkplaceDefinition -WorkplacesPath $WorkplacesPath -WorkplaceId $WorkplaceId
+    if ([string]$record.Value.revision -cne $ExpectedWorkplaceRevision) {
+        throw "Workplace '$WorkplaceId' is at revision '$($record.Value.revision)', not expected revision '$ExpectedWorkplaceRevision'."
+    }
+    $removed = @($record.Value.members | Where-Object { [string]$_.profileId -ceq $ProfileId })
+    if ($removed.Count -eq 0) { throw "Profile '$ProfileId' is not a member of workplace '$WorkplaceId'." }
+    $members = @($record.Value.members | Where-Object { [string]$_.profileId -cne $ProfileId })
+    if ($members.Count -eq 0) { throw "Profile '$ProfileId' is the only member of workplace '$WorkplaceId', which needs at least one." }
+
+    return Invoke-VoidAgentWorkplaceMembershipChange -Cmdlet $PSCmdlet -Record $record -Members $members -Operation remove `
+        -ProfileId $ProfileId -RemoteName ([string]$removed[0].remoteName) -WorkplacePath $WorkplacePath -BindingsPath $BindingsPath `
+        -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope
 }
 
 function Get-VoidAgentWorkplacePackagePlan {
@@ -593,7 +787,9 @@ function Get-VoidAgentWorkplacePackagePlan {
 }
 
 Export-ModuleMember -Function @(
+    'Add-VoidAgentWorkplaceMember',
     'Get-VoidAgentWorkplacePackagePlan',
     'Register-VoidAgentWorkplaceBinding',
+    'Remove-VoidAgentWorkplaceMember',
     'Resolve-VoidAgentWorkplaceBinding'
 )

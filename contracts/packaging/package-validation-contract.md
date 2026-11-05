@@ -26,3 +26,7 @@ not mutate these derived package files.
 A package installed for a workplace also carries its definition and the other member
 profiles, and records the workplace in its manifest. It still pins and materializes
 skills for one profile. See `void.workplace-binding/1`.
+
+An explicit `-Replace` installs over an existing package for the same agent and profile.
+It replaces only the paths that package's manifest declares and restores them if the
+replacement fails. Without it, installation keeps refusing to overwrite.

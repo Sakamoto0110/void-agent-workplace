@@ -67,6 +67,18 @@ to make a workplace pass, is not. Pass the package root of every member through
 `packages.checked: false` means they were not compared. A workplace does not replace
 the steps below: each member keeps its own routes, authority, and project rules.
 
+Change a workplace's members only when the owner asks for that specific addition or
+removal, from a VAW source checkout. Run `& (Join-Path $vawCommandRoot
+'scripts/add-workplace-member.ps1')` or `& (Join-Path $vawCommandRoot
+'scripts/remove-workplace-member.ps1')` with `-WorkplacePath`, `-WorkplaceId`,
+`-ExpectedWorkplaceRevision`, and `-ProfileId`, plus `-RemoteName` to add. Installed
+packages do not include these scripts: if you only have a package, stop and say so.
+Adding needs the repository already in the folder, and removing needs it already out;
+never move or delete a project folder yourself to satisfy this. Removal also deletes
+that project's binding on this machine. On `workplace_misaligned` or an error, stop
+and report it. Otherwise report the new revision, that the changed definition is not
+committed, and that each member's package needs reinstalling with `-Replace`.
+
 Use the returned authority routes to find the project's common working
 agreements and task-specific sources. Project rules remain applicable even
 when no specialized skill is needed.

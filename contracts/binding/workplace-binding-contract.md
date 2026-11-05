@@ -84,8 +84,40 @@ agent then resolves again and reports that it registered.
 Everything else stays with the owner: `workplace_misaligned`,
 `workplace_binding_ambiguous`, `workplace_revision_mismatch`, a package without a
 workplace, a registration that fails, and anything that needs `-Force`. Agents do not
-create or edit definitions, profiles, registries, or packages to make a workplace pass,
+create definitions, and they change one only through the member scripts below. They
+do not edit definitions, profiles, registries, or packages to make a workplace pass,
 since a definition is what states the alignment being checked.
+
+## Changing members
+
+`scripts/add-workplace-member.ps1` and `scripts/remove-workplace-member.ps1` change a
+workplace's members in a VAW source checkout. Installed packages do not include them,
+because a package's definition is a fixed copy. An agent runs them only when the owner
+asks for that specific addition or removal, never on its own judgment.
+
+Both require `-ExpectedWorkplaceRevision`, so a stale caller is rejected, and both
+increment the definition's numeric revision. They verify the resulting state before
+writing anything, with the same checks as registration. A misalignment returns
+`workplace_misaligned` and a conflict is an error; neither writes. There is no `-Force`.
+A machine that has the workplace pinned at another revision must resolve that first.
+
+- **Adding** requires the repository to be in the folder already and its profile to
+  exist, at the pinned revision and with the same capabilities. It creates the member's
+  project binding.
+- **Removing** requires the repository to have left the folder already, or it blocks as
+  an undeclared repository. VAW never moves or deletes the folder. The removal also
+  deletes the member's project binding on this machine, so the project needs its own
+  binding again. The binding stays when another registered workplace uses that remote,
+  and `projectBinding` reports which happened. The last member cannot be removed.
+
+The project binding of a removed member is deleted first, so a removal can be repeated
+until the definition changes. The definition is written before the registry, so an
+interruption after that leaves `workplace_revision_mismatch`, which registering the new
+revision with `-Force` repairs. The scripts do not commit the changed definition. Other
+machines see `workplace_revision_mismatch` until they register the new revision.
+
+After a change, every member's package is out of date and blocks when compared. Replace
+each one with `-Replace`, and stop passing a removed member's package to `-PackageRoot`.
 
 ## Resolution results
 
@@ -123,6 +155,11 @@ checked out elsewhere as a standalone project.
 the package runtime and records `workplace` in `void-package.json`. A package without
 it cannot resolve the workplace. Installation refuses a misaligned definition or a
 profile that is not a member.
+
+`-Replace` swaps an existing package for a new one at the same destination. It requires
+a valid package for the same agent and profile, and `-WorkplaceId` when that package
+belongs to a workplace. Only paths its manifest declares are replaced, and any other
+path in the way is refused. A failed replacement restores the previous package.
 
 Package roots are given explicitly through `-PackageRoot`, and `packages.checked`
 reports whether any were. Each given `void-package.json` must be valid and match a

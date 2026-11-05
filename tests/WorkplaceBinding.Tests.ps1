@@ -488,6 +488,198 @@ try {
         Assert-True ((Get-FileHash -LiteralPath $conflictRegistry).Hash -ceq $conflictHash) 'A stopped registration changed a project binding.'
     }
 
+    # Changing members: a workplace grows from one member and shrinks back.
+    New-MemberProfile 'delta'
+    New-MemberProfile 'epsilon'
+    New-Workplace 'grow' @('delta')
+    $growFolder = Join-Path $fixture 'grow-folder'
+    New-MemberRepository $growFolder 'delta' | Out-Null
+    $growBindings = Use-Registry 'grow'
+    $grow = @{ BindingsPath = $growBindings; ProfilesPath = $profiles; WorkplacesPath = $workplaces }
+    $growResolve = @{ WorkplacePath = $growFolder } + $grow
+    Assert-True ((Register-VoidAgentWorkplaceBinding @growResolve -WorkplaceId grow -WorkplaceRevision 1).status -ceq 'registered') 'The growing workplace did not register.'
+    $growDefinition = Join-Path $workplaces 'grow/workplace.json'
+    $growRegistry = Get-VoidAgentWorkplaceBindingsPath -BindingsPath $growBindings
+    function Get-GrowState {
+        @($growDefinition, $growRegistry, $growBindings | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ','
+    }
+    $change = @{ WorkplaceId = 'grow' } + $growResolve
+    $add = @{ ExpectedWorkplaceRevision = '1'; ProfileId = 'epsilon'; RemoteName = 'origin' } + $change
+    $state = Get-GrowState
+
+    Assert-Finding (Add-VoidAgentWorkplaceMember @add) 'member_missing' 'epsilon' 'Adding must require the repository in the folder.'
+    Assert-True ((Get-GrowState) -ceq $state) 'A refused addition wrote something.'
+    $epsilon = New-MemberRepository $growFolder 'epsilon'
+    $stale = @{} + $add
+    $stale.ExpectedWorkplaceRevision = '9'
+    Assert-Rejected { Add-VoidAgentWorkplaceMember @stale } '*not expected revision ''9''*'
+    $existingMember = @{} + $add
+    $existingMember.ProfileId = 'delta'
+    Assert-Rejected { Add-VoidAgentWorkplaceMember @existingMember } '*already a member*'
+    $absentProfile = @{} + $add
+    $absentProfile.ProfileId = 'absent'
+    Assert-Finding (Add-VoidAgentWorkplaceMember @absentProfile) 'profile_unavailable' 'absent' 'Adding must require an existing profile.'
+    Set-ProfileRevision 'epsilon' '2'
+    Assert-Finding (Add-VoidAgentWorkplaceMember @add) 'profile_revision_mismatch' 'epsilon' 'Adding must require the pinned revision.'
+    Register-VoidAgentBinding -RepositoryPath $epsilon -RemoteName origin -ProfileId epsilon -ProfileRevision 2 -BindingsPath $growBindings -ProfilesPath $profiles | Out-Null
+    Set-ProfileRevision 'epsilon' '1'
+    $state = Get-GrowState
+    Assert-Rejected { Add-VoidAgentWorkplaceMember @add } '*bound to ''epsilon'' revision ''2''*'
+    Assert-True ((Get-GrowState) -ceq $state) 'A conflicting addition wrote something.'
+    Unregister-VoidAgentBinding -BindingsPath $growBindings -ProfileId epsilon -RemoteName origin | Out-Null
+    $state = Get-GrowState
+    $epsilonComposition = Join-Path $profiles 'epsilon/composition.json'
+    $epsilonText = [IO.File]::ReadAllText($epsilonComposition)
+    $narrower = $epsilonText | ConvertFrom-Json
+    $narrower.capabilities = @($narrower.capabilities | Where-Object { $_.id -cne 'premises' })
+    Write-Json $narrower $epsilonComposition
+    Assert-Finding (Add-VoidAgentWorkplaceMember @add) 'capabilities_mismatch' '' 'Adding must require the same capabilities.'
+    [IO.File]::WriteAllText($epsilonComposition, $epsilonText)
+    $extra = New-MemberRepository $growFolder 'outsider'
+    Assert-Finding (Add-VoidAgentWorkplaceMember @add) 'unexpected_repository' '' 'Adding must not overlook an undeclared repository.'
+    Remove-Item -LiteralPath $extra -Recurse -Force
+    Assert-True ((Add-VoidAgentWorkplaceMember @add -WhatIf).status -ceq 'would_add_member') 'The addition preview failed.'
+    Assert-True ((Get-GrowState) -ceq $state) 'Previews and refusals must not write.'
+
+    $added = Add-VoidAgentWorkplaceMember @add
+    Assert-True ($added.status -ceq 'member_added' -and $added.previousRevision -ceq '1' -and $added.workplaceRevision -ceq '2' -and @($added.members).Count -eq 2) 'The addition failed.'
+    $written = Read-Json $growDefinition
+    Assert-True ($written.revision -ceq '2' -and @($written.members).Count -eq 2 -and @($written.members)[1].profileId -ceq 'epsilon') 'The addition did not update the definition.'
+    Assert-True ((Test-Json -Path $growDefinition -SchemaFile (Join-Path $root 'schemas/platform/workplace.schema.json'))) 'The changed definition must satisfy its schema.'
+    $growBound = Resolve-VoidAgentWorkplaceBinding @growResolve
+    Assert-True ($growBound.status -ceq 'workplace_bound' -and $growBound.workplaceRevision -ceq '2' -and @($growBound.members).Count -eq 2) 'The workplace did not resolve after the addition.'
+    $epsilonProject = Resolve-VoidAgentBinding -RepositoryPath $epsilon -BindingsPath $growBindings -ProfilesPath $profiles
+    Assert-True ($epsilonProject.status -ceq 'bound' -and $epsilonProject.workplaces[0].workplaceRevision -ceq '2') 'The added member must be bound and disclose its workplace.'
+
+    $remove = @{ ExpectedWorkplaceRevision = '2'; ProfileId = 'epsilon' } + $change
+    $state = Get-GrowState
+    Assert-Finding (Remove-VoidAgentWorkplaceMember @remove) 'unexpected_repository' '' 'Removing must require the repository to leave the folder.'
+    Assert-True ((Get-GrowState) -ceq $state) 'A refused removal wrote something.'
+    $parkedEpsilon = Join-Path $fixture 'parked-epsilon'
+    Move-Item -LiteralPath $epsilon -Destination $parkedEpsilon
+    Assert-True ((Remove-VoidAgentWorkplaceMember @remove -WhatIf).status -ceq 'would_remove_member') 'The removal preview failed.'
+    Assert-True ((Get-GrowState) -ceq $state) 'The removal preview wrote something.'
+    $removed = Remove-VoidAgentWorkplaceMember @remove
+    Assert-True ($removed.status -ceq 'member_removed' -and $removed.workplaceRevision -ceq '3' -and $removed.projectBinding -ceq 'removed') 'The removal failed.'
+    Assert-True (@((Read-Json $growDefinition).members).Count -eq 1) 'The removal did not update the definition.'
+    Assert-True ((Resolve-VoidAgentWorkplaceBinding @growResolve).status -ceq 'workplace_bound') 'The workplace did not resolve after the removal.'
+    Assert-True ((Resolve-VoidAgentBinding -RepositoryPath $parkedEpsilon -BindingsPath $growBindings -ProfilesPath $profiles).status -ceq 'binding_required') 'The removed project must need its own binding again.'
+    Assert-True ((Test-Path -LiteralPath $parkedEpsilon) -and (Test-Path -LiteralPath (Join-Path $parkedEpsilon 'PROJECT.md'))) 'Removing must not touch the repository.'
+    Assert-True (@((Read-Json $growBindings).bindings).Count -eq 1 -and @((Read-Json $growBindings).bindings)[0].profileId -ceq 'delta') 'Removing must keep the other project bindings.'
+
+    $notMember = @{} + $remove
+    $notMember.ExpectedWorkplaceRevision = '3'
+    Assert-Rejected { Remove-VoidAgentWorkplaceMember @notMember } '*not a member*'
+    $lastMember = @{} + $notMember
+    $lastMember.ProfileId = 'delta'
+    Assert-Rejected { Remove-VoidAgentWorkplaceMember @lastMember } '*only member*'
+
+    # A binding another workplace still needs stays.
+    Move-Item -LiteralPath $parkedEpsilon -Destination $epsilon
+    $readd = @{} + $add
+    $readd.ExpectedWorkplaceRevision = '3'
+    Assert-True ((Add-VoidAgentWorkplaceMember @readd).workplaceRevision -ceq '4') 'Adding the member back failed.'
+    New-Workplace 'also' @('epsilon')
+    $alsoFolder = Join-Path $fixture 'also-folder'
+    New-MemberRepository $alsoFolder 'epsilon' | Out-Null
+    Assert-True ((Register-VoidAgentWorkplaceBinding -WorkplacePath $alsoFolder -WorkplaceId also -WorkplaceRevision 1 @grow).status -ceq 'registered') 'The second workplace did not register.'
+    Move-Item -LiteralPath $epsilon -Destination $parkedEpsilon
+    $sharedRemoval = @{} + $remove
+    $sharedRemoval.ExpectedWorkplaceRevision = '4'
+    Assert-True ((Remove-VoidAgentWorkplaceMember @sharedRemoval).projectBinding -ceq 'kept_for_other_workplace') 'A binding used by another workplace must stay.'
+    Assert-True ((Resolve-VoidAgentWorkplaceBinding -WorkplacePath $alsoFolder @grow).status -ceq 'workplace_bound') 'Removing must not break the other workplace.'
+    Assert-True ((Resolve-VoidAgentWorkplaceBinding @growResolve).status -ceq 'workplace_bound') 'The workplace must resolve after a shared removal.'
+    Move-Item -LiteralPath $parkedEpsilon -Destination $epsilon
+
+    # A machine pinned elsewhere, and a revision that is not a number, both stop.
+    $pinText = [IO.File]::ReadAllText($growRegistry)
+    $pinRegistry = $pinText | ConvertFrom-Json
+    @($pinRegistry.workplaceBindings | Where-Object workplaceId -ceq 'grow')[0].workplaceRevision = 'other'
+    Write-Json $pinRegistry $growRegistry
+    $pinnedAdd = @{} + $add
+    $pinnedAdd.ExpectedWorkplaceRevision = '5'
+    Assert-Rejected { Add-VoidAgentWorkplaceMember @pinnedAdd } '*pinned at another revision*'
+    [IO.File]::WriteAllText($growRegistry, $pinText)
+    New-Workplace 'lettered' @('solo') -Revision 'a'
+    Assert-Rejected { Add-VoidAgentWorkplaceMember -WorkplacePath $singleFolder -WorkplaceId lettered -ExpectedWorkplaceRevision a -ProfileId delta -RemoteName origin @singleCommon } '*not a number*'
+
+    # Installed packages are replaced, not updated in place, after a change.
+    $deltaProfile = Join-Path $profiles 'delta/profile.json'
+    $deltaPackage = Join-Path $fixture 'packages/grow/delta'
+    Install-VoidAgentProfileAdapter -ProfilePath $deltaProfile -Adapter codex -DestinationRoot $deltaPackage -WorkplaceId grow -WorkplacesPath $workplaces | Out-Null
+    foreach ($script in @('add-workplace-member.ps1', 'remove-workplace-member.ps1')) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $deltaPackage "project-binding/scripts/$script"))) 'Member scripts must not be packaged.'
+    }
+    $staleFile = Join-Path $deltaPackage 'project-binding/stale.txt'
+    [IO.File]::WriteAllText($staleFile, 'from the previous package')
+    $finalAdd = @{} + $add
+    $finalAdd.ExpectedWorkplaceRevision = '5'
+    Assert-True ((Add-VoidAgentWorkplaceMember @finalAdd).workplaceRevision -ceq '6') 'The final addition failed.'
+    $outdated = Resolve-VoidAgentWorkplaceBinding @growResolve -PackageRoot $deltaPackage
+    Assert-Finding $outdated 'package_workplace_mismatch' 'delta' 'An outdated package must block.'
+    Assert-Finding $outdated 'package_missing' 'epsilon' 'A package set without the new member must block.'
+
+    $replace = @{ ProfilePath = $deltaProfile; Adapter = 'codex'; DestinationRoot = $deltaPackage; WorkplaceId = 'grow'; WorkplacesPath = $workplaces }
+    Assert-Rejected { Install-VoidAgentProfileAdapter @replace } '*Refusing to overwrite*'
+    $manifestPath = Join-Path $deltaPackage 'void-package.json'
+    $manifestHash = (Get-FileHash -LiteralPath $manifestPath).Hash
+    Assert-True ((Install-VoidAgentProfileAdapter @replace -Replace -WhatIf).status -ceq 'would_replace') 'The replacement preview failed.'
+    Assert-True ((Get-FileHash -LiteralPath $manifestPath).Hash -ceq $manifestHash -and (Test-Path -LiteralPath $staleFile)) 'The replacement preview changed the package.'
+    Assert-Rejected { Install-VoidAgentProfileAdapter -ProfilePath $deltaProfile -Adapter codex -DestinationRoot $deltaPackage -Replace } '*Specify -WorkplaceId*'
+    Assert-Rejected { Install-VoidAgentProfileAdapter @replace -Adapter claude -Replace } '*Refusing to replace a package for agent*'
+    $otherProfile = @{} + $replace
+    $otherProfile.ProfilePath = Join-Path $profiles 'epsilon/profile.json'
+    Assert-Rejected { Install-VoidAgentProfileAdapter @otherProfile -Replace } '*Refusing to replace a package for agent*'
+    $noPackage = @{} + $replace
+    $noPackage.DestinationRoot = Join-Path $fixture 'packages/grow/none'
+    Assert-Rejected { Install-VoidAgentProfileAdapter @noPackage -Replace } '*has no adapter package*'
+    Assert-True (-not (Test-Path -LiteralPath $noPackage.DestinationRoot)) 'A refused replacement created its destination.'
+
+    # Only what the previous manifest declares may be replaced.
+    $manifestText = [IO.File]::ReadAllText($manifestPath)
+    $narrowManifest = $manifestText | ConvertFrom-Json
+    $narrowManifest.skills = @($narrowManifest.skills | Where-Object { $_ -cne 'sample-review' })
+    Write-Json $narrowManifest $manifestPath
+    Assert-Rejected { Install-VoidAgentProfileAdapter @replace -Replace } '*overwrite existing adapter path*sample-review*'
+    [IO.File]::WriteAllText($manifestPath, $manifestText)
+
+    # A replacement that fails halfway restores the previous package.
+    if ($IsWindows) {
+        $lockedPath = Join-Path $deltaPackage 'sample-review/SKILL.md'
+        $packageFiles = @(Get-ChildItem -LiteralPath $deltaPackage -Recurse -File -Force | ForEach-Object { $_.FullName } | Sort-Object) -join "`n"
+        $lock = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+        try { Assert-Rejected { Install-VoidAgentProfileAdapter @replace -Replace } '*' }
+        finally { $lock.Dispose() }
+        Assert-True ((Get-FileHash -LiteralPath $manifestPath).Hash -ceq $manifestHash -and (Test-Path -LiteralPath $staleFile) -and (Test-Path -LiteralPath $lockedPath)) 'A failed replacement must restore the previous package.'
+        Assert-True ((@(Get-ChildItem -LiteralPath $deltaPackage -Recurse -File -Force | ForEach-Object { $_.FullName } | Sort-Object) -join "`n") -ceq $packageFiles) 'A failed replacement must keep every previous file.'
+    }
+
+    $replaced = Install-VoidAgentProfileAdapter @replace -Replace
+    Assert-True ($replaced.status -ceq 'replaced') 'The replacement failed.'
+    Assert-True (-not (Test-Path -LiteralPath $staleFile)) 'Replacing must discard the previous package files.'
+    Assert-True ((Read-Json $manifestPath).workplace.revision -ceq '6') 'The replacement must record the new revision.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $deltaPackage 'project-binding/scripts/runtime/profiles/epsilon/profile.json')) 'The replacement must bundle the new member.'
+    Assert-True (@(Get-ChildItem -LiteralPath $deltaPackage -Force -Filter '.voidagent-*').Count -eq 0) 'The replacement left temporary folders.'
+    $epsilonPackage = Join-Path $fixture 'packages/grow/epsilon'
+    Install-VoidAgentProfileAdapter -ProfilePath (Join-Path $profiles 'epsilon/profile.json') -Adapter codex -DestinationRoot $epsilonPackage -WorkplaceId grow -WorkplacesPath $workplaces | Out-Null
+    Assert-True ((Resolve-VoidAgentWorkplaceBinding @growResolve -PackageRoot @($deltaPackage, $epsilonPackage)).status -ceq 'workplace_bound') 'Replaced packages must align again.'
+    $replacedResolver = Join-Path $deltaPackage 'project-binding/scripts/resolve-workplace-binding.ps1'
+    Assert-True ((Invoke-JsonCli $replacedResolver @('-WorkplacePath', $growFolder, '-BindingsPath', $growBindings)).workplaceRevision -ceq '6') 'The replaced package must resolve the new revision.'
+
+    # Command line for member changes and replacement.
+    $cliGrow = @('-WorkplacePath', $growFolder, '-WorkplaceId', 'grow', '-BindingsPath', $growBindings, '-ProfilesPath', $profiles, '-WorkplacesPath', $workplaces)
+    $cliAdd = Join-Path $root 'scripts/add-workplace-member.ps1'
+    $cliRemove = Join-Path $root 'scripts/remove-workplace-member.ps1'
+    $cliFailure = Invoke-JsonCli $cliRemove ($cliGrow + @('-ExpectedWorkplaceRevision', '6', '-ProfileId', 'epsilon')) 9
+    Assert-True (@($cliFailure.findings | Where-Object code -ceq 'unexpected_repository').Count -eq 1) 'The removal script must exit 9 when misaligned.'
+    Assert-True ((Invoke-JsonCli $cliRemove ($cliGrow + @('-ExpectedWorkplaceRevision', '5', '-ProfileId', 'epsilon')) 1).status -ceq 'error') 'The removal script must exit 1 on a stale revision.'
+    Move-Item -LiteralPath $epsilon -Destination $parkedEpsilon
+    Assert-True ((Invoke-JsonCli $cliRemove ($cliGrow + @('-ExpectedWorkplaceRevision', '6', '-ProfileId', 'epsilon'))).status -ceq 'member_removed') 'The removal script failed.'
+    Move-Item -LiteralPath $parkedEpsilon -Destination $epsilon
+    Assert-True ((Invoke-JsonCli $cliAdd ($cliGrow + @('-ExpectedWorkplaceRevision', '7', '-ProfileId', 'epsilon', '-RemoteName', 'origin'))).status -ceq 'member_added') 'The addition script failed.'
+    $cliReplace = Invoke-JsonCli (Join-Path $root 'scripts/install-profile-adapter.ps1') @('-RepositoryPath', (Join-Path $growFolder 'delta'), '-Adapter', 'codex', '-DestinationRoot', $deltaPackage, '-BindingsPath', $growBindings, '-ProfilesPath', $profiles, '-WorkplaceId', 'grow', '-WorkplacesPath', $workplaces, '-Replace')
+    Assert-True ($cliReplace.status -ceq 'replaced') 'The installation script did not replace the package.'
+
     # A source checkout has no pin, so it never guesses.
     Assert-True ((Invoke-JsonCli $registrar @('-WorkplacePath', $folder, '-BindingsPath', $bindings) 1).message -like '*specify -WorkplaceId*') 'A source registration must require an explicit workplace.'
 
@@ -498,6 +690,9 @@ try {
             'On `workplace_binding_required`, register the folder yourself',
             "'scripts/register-workplace-binding.ps1') -WorkplacePath <folder>`` without ``-Force``",
             'Running the registration script is allowed',
+            'only when the owner asks for that specific addition or removal',
+            "'scripts/add-workplace-member.ps1')",
+            "'scripts/remove-workplace-member.ps1')",
             'workplace_misaligned`, `workplace_binding_ambiguous`, `workplace_revision_mismatch`'
         )) {
             Assert-True ($skill.Contains($expected)) "The $agent skill omits: $expected"

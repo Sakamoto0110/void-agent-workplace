@@ -146,7 +146,25 @@ branches, product versions, and dependencies are not compared.
 To include installed packages in the check, install one per member with
 `-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
 an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
-takes the workplace and revision from the package's pin. See the
+takes the workplace and revision from the package's pin.
+
+To change the members of a workplace from a source checkout, put the repository in the
+folder, or take it out, and then run one of these:
+
+```powershell
+.\scripts\add-workplace-member.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -ExpectedWorkplaceRevision 1 `
+    -ProfileId third-project -RemoteName origin
+
+.\scripts\remove-workplace-member.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -ExpectedWorkplaceRevision 2 `
+    -ProfileId third-project
+```
+
+Each one increments the revision and refuses to write if the result would be
+misaligned. Removing also deletes that project's binding on this machine. VAW never
+moves or deletes the folder, and it does not commit the changed definition. Afterwards,
+replace each member's package by adding `-Replace` to the installation command. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
 
 ## Skill catalog and on-demand instructions

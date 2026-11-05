@@ -625,6 +625,27 @@ function Register-VoidAgentBinding {
     }
 }
 
+function Unregister-VoidAgentBinding {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$BindingsPath,
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [Parameter(Mandatory = $true)][string]$RemoteName
+    )
+
+    $config = Read-VoidAgentBindings -BindingsPath $BindingsPath
+    if ($null -eq $config) { return 0 }
+    $bindings = @($config.bindings)
+    $kept = @($bindings | Where-Object { [string]$_.profileId -cne $ProfileId -or [string]$_.remoteName -cne $RemoteName })
+    if ($kept.Count -eq $bindings.Count) { return 0 }
+    $newConfig = [pscustomobject]@{
+        schemaVersion = 1
+        bindings = @($kept | Sort-Object remoteIdentity, remoteName, profileId)
+    }
+    Write-VoidAgentJsonFile -Path ([IO.Path]::GetFullPath($BindingsPath)) -Value $newConfig -Depth 10 -Confirm:$false | Out-Null
+    return $bindings.Count - $kept.Count
+}
+
 Export-ModuleMember -Function @(
     'ConvertTo-VoidAgentRemoteIdentity',
     'Get-VoidAgentDefaultBindingsPath',
@@ -635,5 +656,6 @@ Export-ModuleMember -Function @(
     'Read-VoidAgentProfile',
     'Register-VoidAgentBinding',
     'Resolve-VoidAgentBinding',
-    'Test-VoidAgentProfileCompatibility'
+    'Test-VoidAgentProfileCompatibility',
+    'Unregister-VoidAgentBinding'
 )

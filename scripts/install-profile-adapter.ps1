@@ -16,7 +16,9 @@ param(
 
     [string]$WorkplaceId,
 
-    [string]$WorkplacesPath
+    [string]$WorkplacesPath,
+
+    [switch]$Replace
 )
 
 $bindingModulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Binding\VoidAgent.Binding.psm1'
@@ -48,6 +50,9 @@ try {
     }
     if ($WorkplacesPath) {
         $installParameters.WorkplacesPath = $WorkplacesPath
+    }
+    if ($Replace) {
+        $installParameters.Replace = $true
     }
     if ($WhatIfPreference) {
         $installParameters.WhatIf = $true
