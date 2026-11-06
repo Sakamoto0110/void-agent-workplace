@@ -22,6 +22,35 @@ A workplace is declared by a versioned definition at
 
 Member profiles remain separate. A definition names no folder or checkout path.
 
+## Hierarchical governance
+
+A definition can declare governance for the whole workplace:
+
+```json
+"governance": {
+  "authority": {
+    "policy": "governance/POLICY.md",
+    "integration": "governance/INTEGRATION.md"
+  },
+  "blockedOperations": ["publish"]
+}
+```
+
+Authority paths are relative to the bound workplace folder and identify files
+outside its member repositories. Missing files, directories, and paths through
+symbolic links or junctions block alignment as `workspace_authority_invalid`.
+Registration checks this before writing either registry. A successful
+resolution returns the workspace authority paths, the blocked operation IDs
+and the definition hash in `governance`. Definitions without governance retain
+their existing binding behavior.
+
+The workplace owns common constraints and cross-project coordination. A
+project profile still owns its repository authority and routes. The same role
+name can appear at both levels, and both remain separate inputs. Project
+authority cannot remove a workspace prerequisite or override a workspace block.
+The [execution controller](../execution/controller-contract.md#workplace-governance)
+enforces this hierarchy for sessions started with a workplace selection.
+
 ## Alignment
 
 Alignment covers exactly the following, and each check compares current files:
@@ -38,7 +67,8 @@ Alignment covers exactly the following, and each check compares current files:
    pairs. Project-specific skills may differ.
 5. **Project bindings.** Every member resolves through project binding with the
    declared profile and pinned revision.
-6. **Installed packages, when given.** See below.
+6. **Workspace authority, when declared.** Every shared authority file passes the checks above.
+7. **Installed packages, when given.** See below.
 
 Alignment does not cover Git commits, branches, working tree state, product
 versions, or dependencies between members. Each repository keeps its own history.

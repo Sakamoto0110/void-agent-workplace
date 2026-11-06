@@ -167,6 +167,11 @@ moves or deletes the folder, and it does not commit the changed definition. Afte
 replace each member's package by adding `-Replace` to the installation command. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
 
+Workplaces can declare [shared governance](contracts/binding/workplace-binding-contract.md#hierarchical-governance)
+while keeping every member profile. A [governed controller session](contracts/execution/controller-contract.md#workplace-governance)
+requires workspace authority before project authority and applies shared
+operation blocks to the selected controller policy.
+
 ## Skill catalog and on-demand instructions
 
 From the source checkout, specify the agent and the bound target repository:

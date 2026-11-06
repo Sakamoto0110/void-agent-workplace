@@ -1,11 +1,15 @@
 #requires -Version 7.5
 Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Workplace/VoidAgent.Workplace.psm1')
+Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Binding/VoidAgent.Binding.psm1')
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Filesystem/VoidAgent.Filesystem.psm1')
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Contracts/VoidAgent.Contracts.psm1')
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Versioning/VoidAgent.Versioning.psm1')
 $script:sessions = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $script:runtimeRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+
+. (Join-Path $PSScriptRoot 'WorkplaceGovernance.ps1')
 
 function ConvertFrom-VoidAgentControllerJson {
     [CmdletBinding()]
@@ -89,7 +93,9 @@ function Get-ControllerNextActions {
         if ($Session.completed.Contains($node.id)) { continue }
         if (@($node.requires | Where-Object { -not $Session.completed.Contains($_) }).Count) { continue }
         if ($node.kind -ceq 'resource') {
-            @{ operation = 'controller_read'; arguments = @{ resourceId = $node.id; offset = $node.offset } }
+            $action = @{ operation = 'controller_read'; arguments = @{ resourceId = $node.id; offset = $node.offset } }
+            if ($node.Contains('authority')) { $action['authority'] = $node.authority }
+            $action
         }
         else { @{ operation = $node.id; inputSchema = $node.inputSchema } }
     }
@@ -170,7 +176,10 @@ function New-VoidAgentController {
             Add-ControllerPin $session $file.FullName | Out-Null
         }
     }
-    foreach ($resource in $policy.resources) {
+    $governance = if ($policy.Contains('workplace')) { Get-ControllerWorkplaceGovernance $session }
+    $governanceResources = @()
+    if ($null -ne $governance) { $governanceResources = @($governance.resources) }
+    foreach ($resource in @($policy.resources) + $governanceResources) {
         Assert-ControllerFile $resource.path
         Add-ControllerPin $session $resource.path $resource.sha256 | Out-Null
         $bytes = [IO.File]::ReadAllBytes($resource.path)
@@ -189,6 +198,9 @@ function New-VoidAgentController {
             throw "Duplicate or reserved node ID '$($operation.id)'."
         }
         if ($operation.inputSchema.type -cne 'object') { throw 'Operation arguments must be a closed object.' }
+        if ($null -ne $governance) {
+            $operation.requires = @((@($operation.requires) + @($governanceResources | ForEach-Object id)) | Select-Object -Unique)
+        }
         $handler = Resolve-VoidAgentContainedPath -Root (Split-Path $policyPathFull) -RelativePath $operation.handlerPath
         Add-ControllerPin $session $handler | Out-Null
         $operation['kind'] = 'operation'; $operation['sourceHandler'] = $handler
@@ -242,12 +254,19 @@ function New-VoidAgentController {
         $session.writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($false))
         Assert-ControllerPins $session
         $version = Read-VoidAgentVersion -Path (Join-Path $script:runtimeRoot 'version.json')
-        Write-ControllerEvent $session @{
+        $started = @{
             event = 'session_started'; controllerId = $policy.controllerId; agentId = $policy.agentId
             platformVersion = $version.version; policyPath = $policyPathFull; policySha256 = $policyHash
             inputs = @($session.pins.GetEnumerator() | ForEach-Object { @{path = $_.Key; sha256 = $_.Value} })
             acceptanceStatus = 'pending_independent_review'
         }
+        if ($null -ne $governance) {
+            $started['workplaceGovernance'] = @{
+                workplaceId = $governance.workplaceId; workplaceRevision = $governance.workplaceRevision
+                authority = @($governanceResources | ForEach-Object { @{ id = $_.id; path = $_.path; origin = $_.authority } })
+            }
+        }
+        Write-ControllerEvent $session $started
         Write-VoidAgentJsonFile (Join-Path $session.root 'state.json') (New-ControllerResponse $session 'ready' 'success' 'Controller initialized.') -Depth 100 -WarningAction Stop | Out-Null
         $sessionId = [Guid]::NewGuid().ToString('N')
         $script:sessions.Add($sessionId, $session)
