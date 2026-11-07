@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "NekoLib documentation coordination record",
-  "allOf": [{ "$ref": "../../../schemas/records/documentation-record.schema.json" }],
+  "title": "Sample documentation coordination record",
+  "allOf": [{ "$ref": "../../schemas/records/documentation-record.schema.json" }],
   "properties": {
-    "scope": { "properties": { "profileId": { "const": "nekolib" }, "profileRevision": { "type": "string", "minLength": 1 }, "projectIdentity": { "type": "string", "minLength": 1 } } },
+    "scope": { "properties": { "profileId": { "const": "sample" }, "profileRevision": { "type": "string", "minLength": 1 }, "projectIdentity": { "type": "string", "minLength": 1 } } },
     "payload": {
       "properties": {
-        "authoringContract": { "const": "nekolib.documentation-authoring/1" },
+        "authoringContract": { "const": "sample.documentation-authoring/1" },
         "mode": { "enum": ["inventory/design", "migrate-structure", "populate-module", "validate-module"] }
       },
       "if": { "properties": { "mode": { "enum": ["populate-module", "validate-module"] } } },
