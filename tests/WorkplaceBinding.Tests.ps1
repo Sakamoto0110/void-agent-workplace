@@ -711,15 +711,14 @@ try {
         Assert-True ($source.IndexOf($name, [StringComparison]::OrdinalIgnoreCase) -lt 0) "The workplace module names '$name'."
     }
 
-    # A stale pin blocks a whole workplace only when someone resolves it, so a bump must fail here first.
-    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $root 'workplaces') -Filter workplace.json -Recurse -File)) {
-        $definition = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json
-        Assert-True ([string]$definition.id -ceq $file.Directory.Name) "Workplace '$($file.FullName)' must live in a folder named after its ID."
-        Assert-True ([string]$definition.platformVersion -ceq $platformVersion) "Workplace '$($definition.id)' pins '$($definition.platformVersion)', but the platform is '$platformVersion'."
-        foreach ($member in @($definition.members)) {
-            $memberProfile = Get-Content -Raw -LiteralPath (Join-Path $root "profiles/$($member.profileId)/profile.json") | ConvertFrom-Json
-            Assert-True ([string]$memberProfile.revision -ceq [string]$definition.profileRevision) "Workplace '$($definition.id)' pins revision '$($definition.profileRevision)', but '$($member.profileId)' is at '$($memberProfile.revision)'."
-        }
+    # Concrete consumer definitions belong to external workspace configuration.
+    foreach ($directory in @('profiles', 'workplaces')) {
+        $sourceDirectory = Join-Path $root $directory
+        # An empty result from 'if' assigns $null, so the array is built around it.
+        $consumerFiles = @(if (Test-Path -LiteralPath $sourceDirectory) {
+            Get-ChildItem -LiteralPath $sourceDirectory -Filter '*.json' -Recurse -File
+        })
+        Assert-True ($consumerFiles.Count -eq 0) "Consumer definitions remain in the platform: $directory"
     }
 
     Write-Output "PASS: $script:assertions workplace binding assertions"

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sample documentation coordination record",
+  "allOf": [{ "$ref": "../../schemas/records/documentation-record.schema.json" }],
+  "properties": {
+    "scope": { "properties": { "profileId": { "const": "sample" }, "profileRevision": { "type": "string", "minLength": 1 }, "projectIdentity": { "type": "string", "minLength": 1 } } },
+    "payload": {
+      "properties": {
+        "authoringContract": { "const": "sample.documentation-authoring/1" },
+        "mode": { "enum": ["inventory/design", "migrate-structure", "populate-module", "validate-module"] }
+      },
+      "if": { "properties": { "mode": { "enum": ["populate-module", "validate-module"] } } },
+      "then": { "properties": { "boundary": { "type": "string", "minLength": 1 } } }
+    }
+  }
+}

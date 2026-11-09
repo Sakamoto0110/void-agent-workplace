@@ -51,6 +51,45 @@ are policy nodes. VAW does not hardcode a first native `Skill` invocation.
 A host must actually include its required authority route; graph consistency
 alone cannot establish that the host chose the right route.
 
+## Workplace governance
+
+To start a governed session, the trusted host supplies the optional `workplace`
+object in its controller policy. It names the absolute workplace and project
+bindings paths and lists the member profiles and routes affected by the session.
+
+```json
+"workplace": {
+  "path": "C:/work/example",
+  "bindingsPath": "C:/state/bindings.json",
+  "projects": [
+    { "profileId": "engine", "routeIds": ["build"] },
+    { "profileId": "editor", "routeIds": [] }
+  ]
+}
+```
+
+An empty `routeIds` array checks every route of that project. An empty
+`projects` array is for a workplace-only session. The host selects all affected
+members. The controller verifies workplace alignment and requires the selected
+project checks, refusing unknown or repeated members and missing authority.
+Source and installed controllers use their own definitions and profiles.
+
+Every operation in the session requires complete delivery of the workspace
+authority and the selected projects' common and route authority. Project reads
+depend on workspace reads. The controller injects these prerequisites even
+when an operation has an empty `requires` array. If the workspace blocks an
+operation ID present in the policy, initialization fails before creating
+evidence or running handlers. An operation's project authority cannot remove
+these constraints. Other declared prerequisites still apply.
+
+Generated resource IDs begin with `vaw_governance_`. Available reads report
+the level, owner and role or route. Session evidence records that origin along
+with pinned hashes. The controller pins the definition, registries, selected
+profiles and authority inputs. A change to a pinned input stops the session.
+The controller checks delivery and configured operation IDs. The host remains
+responsible for the operation catalog, the semantics of prose rules, and
+effect paths outside the controller.
+
 ## Requests, recovery, and effects
 
 `controller_status` reports progress and concrete available next actions.

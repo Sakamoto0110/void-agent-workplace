@@ -9,6 +9,30 @@
     "schemaVersion": {"const": 1},
     "controllerId": {"$ref": "#/$defs/id"},
     "agentId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+    "workplace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bindingsPath", "projects"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "bindingsPath": {"type": "string", "minLength": 1},
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["profileId", "routeIds"],
+            "properties": {
+              "profileId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+              "routeIds": {
+                "type": "array", "uniqueItems": true,
+                "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$"}
+              }
+            }
+          }
+        }
+      }
+    },
     "limits": {
       "type": "object", "additionalProperties": false,
       "required": ["maxRequests", "maxCorrections", "maxSeconds", "maxOperationSeconds", "maxResourceChars"],

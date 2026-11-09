@@ -43,8 +43,10 @@ function Read-VoidAgentWorkplaceDefinition {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Workplace '$WorkplaceId' was not found at '$path'."
     }
+    $hash = Get-VoidAgentFileHash -Path $path
     Assert-VoidAgentJsonDocument -Path $path -SchemaPath (Get-VoidAgentWorkplaceSchemaPath 'workplace') | Out-Null
     $definition = (Read-VoidAgentJsonFile -Path $path).Value
+    if ((Get-VoidAgentFileHash -Path $path) -cne $hash) { throw "Workplace '$WorkplaceId' changed while being read." }
     if ([string]$definition.id -cne $WorkplaceId) {
         throw "Workplace path '$WorkplaceId' contains workplace ID '$($definition.id)'."
     }
@@ -53,7 +55,45 @@ function Read-VoidAgentWorkplaceDefinition {
         throw "Workplace '$WorkplaceId' declares a member profile more than once."
     }
 
-    return [pscustomobject]@{ Path = [IO.Path]::GetFullPath($path); Value = $definition }
+    return [pscustomobject]@{ Path = [IO.Path]::GetFullPath($path); Sha256 = $hash; Value = $definition }
+}
+
+function Get-VoidAgentWorkplaceGovernance {
+    param($Definition, [string]$WorkplacePath, $Repositories)
+
+    $declaration = $Definition.PSObject.Properties['governance']
+    if ($null -eq $declaration) { return }
+    $findings = [Collections.Generic.List[object]]::new()
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $authority = @(foreach ($entry in $declaration.Value.authority.PSObject.Properties | Sort-Object Name -CaseSensitive) {
+        try {
+            $path = Resolve-VoidAgentContainedPath -Root $WorkplacePath -RelativePath ([string]$entry.Value)
+            foreach ($repository in $Repositories) {
+                $prefix = $repository.Root.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+                if ($path.StartsWith($prefix, $comparison)) {
+                    throw "Workspace authority belongs outside member repositories: '$($entry.Value)'."
+                }
+            }
+            $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            if ($file.PSIsContainer) { throw "Expected an authority file: '$path'." }
+            for ($item = $file; $null -ne $item; $item = if ($item -is [IO.FileInfo]) { $item.Directory } else { $item.Parent }) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "Authority must not cross a symbolic link or junction: '$path'."
+                }
+            }
+            [pscustomobject]@{ role = $entry.Name; relativePath = [string]$entry.Value; path = $path }
+        }
+        catch {
+            $findings.Add((New-VoidAgentWorkplaceFinding -Code 'workspace_authority_invalid' `
+                -Message "Workspace authority '$($entry.Name)' failed: $($_.Exception.Message)"))
+        }
+    })
+    $blocked = $declaration.Value.PSObject.Properties['blockedOperations']
+    return [pscustomobject]@{
+        Authority = $authority
+        BlockedOperations = @(if ($null -ne $blocked) { $blocked.Value })
+        Findings = @($findings)
+    }
 }
 
 # Checks what the definition and member profiles say, independent of any folder.
@@ -384,6 +424,11 @@ function Resolve-VoidAgentWorkplaceBinding {
     foreach ($finding in @($alignment.Findings)) { $findings.Add($finding) }
     foreach ($finding in @(Get-VoidAgentWorkplaceMembershipFindings -Members $members -Repositories $repositories)) { $findings.Add($finding) }
 
+    $governance = Get-VoidAgentWorkplaceGovernance -Definition $definition -WorkplacePath $WorkplacePath -Repositories $repositories
+    if ($null -ne $governance) {
+        foreach ($finding in $governance.Findings) { $findings.Add($finding) }
+    }
+
     $expectedStatus = if ($CompatibilityScope -eq 'All') { 'bound' } else { 'bound_scoped' }
     foreach ($member in @($members | Where-Object { $null -ne $_.Repository })) {
         try {
@@ -430,6 +475,13 @@ function Resolve-VoidAgentWorkplaceBinding {
     if ($findings.Count -gt 0) {
         return New-VoidAgentWorkplaceResult -First ([ordered]@{ status = 'workplace_misaligned'; findings = @($findings) }) -Rest $common
     }
+    if ($null -ne $governance) {
+        $common['governance'] = [pscustomobject]@{
+            authority = $governance.Authority
+            blockedOperations = $governance.BlockedOperations
+            definitionSha256 = $definitionRecord.Sha256
+        }
+    }
     return New-VoidAgentWorkplaceResult -Rest $common -First ([ordered]@{
         status = if ($CompatibilityScope -eq 'All') { 'workplace_bound' } else { 'workplace_bound_scoped' }
         platformVersion = [string]$definition.platformVersion
@@ -457,6 +509,10 @@ function Get-VoidAgentWorkplaceRegistrationCheck {
     $findings = [Collections.Generic.List[object]]::new()
     foreach ($finding in @($alignment.Findings)) { $findings.Add($finding) }
     foreach ($finding in @(Get-VoidAgentWorkplaceMembershipFindings -Members $members -Repositories $repositories)) { $findings.Add($finding) }
+    $governance = Get-VoidAgentWorkplaceGovernance -Definition $Definition -WorkplacePath $WorkplacePath -Repositories $repositories
+    if ($null -ne $governance) {
+        foreach ($finding in $governance.Findings) { $findings.Add($finding) }
+    }
     foreach ($member in @($members | Where-Object { $null -ne $_.Repository })) {
         $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $member.Repository.Root `
             -Profile $member.Record.Value -CompatibilityScope $CompatibilityScope
