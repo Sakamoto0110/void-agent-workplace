@@ -126,6 +126,14 @@
         "schemas/platform/shared-store-attempt.schema.json"
       ],
       "agentSkillRequired": true
+    },
+    {
+      "id": "workspace-cleanup",
+      "version": "1",
+      "contractIds": ["void.workspace-cleanup/1"],
+      "contractPaths": ["contracts/cleanup/workspace-cleanup-contract.md"],
+      "schemaPaths": ["schemas/platform/cleanup-policy.schema.json"],
+      "agentSkillRequired": true
     }
   ]
 }

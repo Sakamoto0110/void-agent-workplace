@@ -50,6 +50,14 @@ retry does not change. A new build tree needs its own reason: a different
 configuration, a changed input, or evidence about the build itself. Convenience
 is not a reason, and neither is the name of a new attempt.
 
+A build tree created outside the attempt folder is registered before its first
+output is written: `shared-store.ps1 -Action register-build -Path <tree>
+-AttemptId <id>` adds it to the attempt's ledger with the `build` operation, and a
+retry that reuses a tree registers it again under its own attempt ID. Use the
+attempt folder's name as its attempt ID, so cleanup can match the ledger to the
+folder. Registration records a fact and validates nothing; `void.workspace-cleanup/1`
+decides what it makes reachable.
+
 ## Materialization
 
 Mounting creates real directories at a destination that must not yet exist and
@@ -97,7 +105,7 @@ was meaningful, or that a pass in one outcome scope extends to another.
 ## Limits
 
 This contract establishes neither retention nor removal. Nothing here deletes an
-attempt, an entry, or a blob, and an unreferenced blob stays in the store until a
-separate cleanup contract exists. Using the store is a procedure: it cannot prevent
+attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/1`, which so
+far only plans it. Using the store is a procedure: it cannot prevent
 a tool or an agent from creating a copy without it. Mounting or adopting grants no
 authority over a project, its Git state, or any remote.

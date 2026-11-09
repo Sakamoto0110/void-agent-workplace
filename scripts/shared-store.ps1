@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('lookup', 'snapshot', 'import', 'mount', 'verify', 'unlock', 'adopt')]
+    [ValidateSet('lookup', 'snapshot', 'import', 'mount', 'verify', 'unlock', 'adopt', 'register-build')]
     [string]$Action,
     [string]$Key,
     [string]$RepositoryPath,
@@ -65,6 +65,10 @@ $result = switch ($Action) {
         Assert-Arguments @('Path', 'AttemptId')
         Invoke-VoidAgentSharedAdoption -AttemptPath $Path -AttemptId $AttemptId -MinimumBytes $MinimumBytes `
             -WhatIf:$WhatIfPreference @store
+    }
+    'register-build' {
+        Assert-Arguments @('Path', 'AttemptId')
+        Register-VoidAgentSharedBuildTree -Path $Path -AttemptId $AttemptId @store
     }
 }
 $result | ConvertTo-Json -Depth 6

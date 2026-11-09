@@ -48,12 +48,14 @@ The shared validation store is machine-local state under the platform data root,
 shared-store/
 |-- blobs/<xx>/<sha256>   one read-only file per unique content
 |-- entries/<hash>.json   sealed manifests, addressed by the hash of their key
-`-- attempts/<id>.json    which attempt mounted or adopted what, and where
+`-- attempts/<id>.json    which attempt mounted, adopted, or registered a build tree, and where
 ```
 
 A blob's hard link count shows whether anything outside the store still uses it.
-Removal is not defined yet; see the
-[validation workspace contract](../contracts/validation-workspace/shared-input-contract.md).
+Removal is governed by the
+[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md), of
+which only the read-only plan exists. The plan reads the owner's
+`cleanup-policy.json` under the data root and writes nothing.
 
 No `.docs/` storage or SQLite indexing contract is established here. That
 future AI-oriented documentation topology remains a separate design subject.
