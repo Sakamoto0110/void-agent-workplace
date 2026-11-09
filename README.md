@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.5.0.0`; its usual public projection is
-`0.5.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.6.0.0`; its usual public projection is
+`0.6.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -50,6 +50,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - a machine-local shared store so validation attempts reuse sealed immutable
   inputs instead of copying them
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
+- a read-only cleanup plan for residual attempts, registered build trees, and store
+  leftovers; quarantine and removal are not implemented
+  ([workspace cleanup contract](contracts/cleanup/workspace-cleanup-contract.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.

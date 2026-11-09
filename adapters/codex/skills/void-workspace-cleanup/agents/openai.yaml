@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Workspace Cleanup"
+  short_description: "Plan the cleanup of residual attempts and build trees"
+  default_prompt: "Plan the workspace cleanup and report what could be removed and why, without removing anything."

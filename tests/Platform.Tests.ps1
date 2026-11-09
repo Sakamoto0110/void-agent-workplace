@@ -10,7 +10,7 @@ $result = Test-VoidAgentPlatform `
     -ProfileIds @('sample') `
     -AgentIds @('codex', 'claude')
 if (-not $result.Valid) { throw "Platform validation failed: $($result.Errors -join ' | ')" }
-if ($result.CapabilityCount -ne 12) { throw 'Expected twelve platform capabilities.' }
+if ($result.CapabilityCount -ne 13) { throw 'Expected thirteen platform capabilities.' }
 if ($result.AgentCount -ne 2) { throw 'Expected two native agent adapters.' }
 if ($result.ProfileSkillCount -ne 1) { throw 'Synthetic profile must contain one logical project skill.' }
 Import-Module (Join-Path $root 'src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force
