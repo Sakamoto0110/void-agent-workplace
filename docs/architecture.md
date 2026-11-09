@@ -243,6 +243,20 @@ tree.
 Profiles opt in through their composition. Selecting the capability is a profile
 change, and it requires a profile revision and an explicit binding update.
 
+## Workspace cleanup
+
+The `workspace-cleanup` capability decides what may leave a machine, under
+`void.workspace-cleanup/1`. Only its first stage exists: `workspace-cleanup.ps1 plan`
+reads the owner's machine-local policy and reports each candidate with a verdict,
+reasons, and bytes, and it writes nothing. Old attempts, store leftovers, unused
+blobs, and build trees that an attempt registered in its ledger can be eligible on
+their own; a cited attempt, a sealed entry, a declared build tree, and an orphan
+worktree folder only when named. Worktrees are reported, never removed. Reclaimable
+bytes count a file only when every one of its links is in the removal set.
+
+Quarantine, restore, and purge will each need their own authorization. Until they
+exist, a plan is a report and grants nothing.
+
 ## Packaging and validation
 
 Installation validates schemas, capability versions, agent coverage,

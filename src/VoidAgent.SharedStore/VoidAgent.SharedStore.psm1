@@ -535,6 +535,36 @@ function Unlock-VoidAgentSharedFile {
     return [pscustomobject]@{ status = 'unlocked'; path = $resolved; previousSha256 = $sha256 }
 }
 
+function Register-VoidAgentSharedBuildTree {
+    # Records a build tree before its first output, so cleanup can match it to its attempt.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$AttemptId,
+        [string]$StoreRoot
+    )
+    $ErrorActionPreference = 'Stop'
+    Assert-AttemptId $AttemptId
+    $store = Resolve-StoreRoot $StoreRoot
+    $target = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+    if ([IO.Path]::GetPathRoot($target).TrimEnd('\', '/') -eq $target) { throw "A volume root cannot be a build tree." }
+    Assert-SeparatePaths $store $target
+    if (Test-Path -LiteralPath $target -PathType Leaf) { throw "'$target' is a file, not a build tree." }
+
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $ledgerPath = Join-Path (Join-Path $store 'attempts') "$AttemptId.json"
+    if (Test-Path -LiteralPath $ledgerPath -PathType Leaf) {
+        Assert-VoidAgentJsonDocument -Path $ledgerPath -SchemaPath $script:AttemptSchema | Out-Null
+        foreach ($use in @((Read-VoidAgentJsonFile -Path $ledgerPath).Value.uses)) {
+            if ([string]$use.operation -ceq 'build' -and ([string]$use.path).Equals($target, $comparison)) {
+                return [pscustomobject]@{ status = 'already_registered'; path = $target; attemptId = $AttemptId }
+            }
+        }
+    }
+    Add-AttemptUse $store $AttemptId 'build' $target $null
+    return [pscustomobject]@{ status = 'registered'; path = $target; attemptId = $AttemptId }
+}
+
 function Invoke-VoidAgentSharedAdoption {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -648,6 +678,7 @@ Export-ModuleMember -Function @(
     'Import-VoidAgentSharedTree',
     'Invoke-VoidAgentSharedAdoption',
     'Mount-VoidAgentSharedEntry',
+    'Register-VoidAgentSharedBuildTree',
     'Save-VoidAgentGitSnapshot',
     'Test-VoidAgentSharedEntry',
     'Unlock-VoidAgentSharedFile'

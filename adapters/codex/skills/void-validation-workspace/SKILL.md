@@ -20,7 +20,10 @@ Resolve each input in this order:
    full clone.
 
 Retries on an unchanged input reuse the same entry and any unchanged build output.
-A new attempt name does not justify a new build tree. Treat a read-only failure as
+A new attempt name does not justify a new build tree. Register a build tree outside
+the attempt folder before its first output with `register-build -Path <tree>
+-AttemptId <id>`, using the attempt folder's name as the ID, and register a reused
+tree again under the retry's ID. Treat a read-only failure as
 a finding; never copy the tree to get past it. For a deliberate change to one file,
 use `unlock -Path <file>` and report it.
 

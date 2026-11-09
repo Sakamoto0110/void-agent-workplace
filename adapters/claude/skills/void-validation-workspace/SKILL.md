@@ -25,7 +25,10 @@ folder, beside the mounted view rather than copied from it.
 
 A retry on an unchanged input mounts the same entry and reuses unchanged build
 outputs. Create a full clone, worktree, copied tree, or new build tree only for a
-reason the contract accepts, and state that reason in the attempt's evidence. Do
+reason the contract accepts, and state that reason in the attempt's evidence. A
+build tree outside the attempt folder is registered before its first output with
+`register-build -Path <tree> -AttemptId <id>`, using the attempt folder's name as
+the ID; a retry that reuses the tree registers it under its own ID. Do
 not bypass a read-only failure by copying the tree. To change one file on purpose,
 run `unlock -Path <file>` and report it, because the view then differs from its
 entry.

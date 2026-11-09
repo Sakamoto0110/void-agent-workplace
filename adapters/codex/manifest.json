@@ -68,6 +68,14 @@
       "capabilities": [{ "id": "validation-workspace", "version": "1" }],
       "readContracts": ["void.validation-workspace/1", "void.multi-agent-record/1"],
       "writeContracts": []
+    },
+    {
+      "id": "void-workspace-cleanup",
+      "path": "skills/void-workspace-cleanup",
+      "declaredName": "void-workspace-cleanup",
+      "capabilities": [{ "id": "workspace-cleanup", "version": "1" }],
+      "readContracts": ["void.workspace-cleanup/1", "void.validation-workspace/1"],
+      "writeContracts": []
     }
   ]
 }

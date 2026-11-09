@@ -17,7 +17,7 @@
         "additionalProperties": false,
         "required": ["operation", "path", "contentId", "recordedAt"],
         "properties": {
-          "operation": { "enum": ["mount", "adopt"] },
+          "operation": { "enum": ["mount", "adopt", "build"] },
           "path": { "type": "string", "minLength": 1 },
           "contentId": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
           "recordedAt": { "type": "string", "minLength": 1 }
