@@ -34,9 +34,10 @@ so a repository nested below an ordinary folder is not detected.
 
 ## Platform storage
 
-Versioned contracts, schemas, capabilities, adapters, profiles, workplace
-definitions, modules, scripts, tests, and human documentation remain in Void Agent
-Workplace. Installed packages are derived artifacts at an explicit destination.
+Versioned generic contracts, schemas, capabilities, reusable adapters, modules,
+scripts, synthetic tests and human documentation remain in Void Agent Workplace.
+Concrete consumer profiles and workplace definitions belong to external workspace
+configuration; see [external profiles](external-profiles.md). Installed packages are derived artifacts at an explicit destination.
 Binding registries and operational records remain machine-local. The workplace
 registry, `workplace-bindings.json`, sits beside `bindings.json`.
 

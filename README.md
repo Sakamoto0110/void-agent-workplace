@@ -5,11 +5,12 @@ work. It binds a Git repository to a pinned project profile, composes shared
 capabilities, and installs native Codex or Claude skills without placing agent
 infrastructure in the target project.
 
-NekoLib is one consumer of the platform. Generic behavior is validated against
-a synthetic profile and does not depend on NekoLib names, paths, or policy.
+Consumer profiles belong to their workspace, outside this repository. Generic
+behavior is validated with synthetic profiles and does not depend on consumer
+names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.6.0.0`; its usual public projection is
-`0.6.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.7.0.0`; its usual public projection is
+`0.7.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -88,10 +89,12 @@ revision; resolution is local and never creates or changes a remote.
 .\scripts\register-project-binding.ps1 `
     -RepositoryPath C:\path\to\project `
     -RemoteName origin `
-    -ProfileId nekolib `
-    -ProfileRevision 7
+    -ProfileId example `
+    -ProfileRevision 1 `
+    -ProfilesPath C:\workspace\.governance\profiles
 
-.\scripts\resolve-project-binding.ps1 -RepositoryPath C:\path\to\project
+.\scripts\resolve-project-binding.ps1 -RepositoryPath C:\path\to\project `
+    -ProfilesPath C:\workspace\.governance\profiles
 ```
 
 Install a self-contained native package only into an explicit destination:
@@ -100,7 +103,8 @@ Install a self-contained native package only into an explicit destination:
 .\scripts\install-profile-adapter.ps1 `
     -RepositoryPath C:\path\to\project `
     -Adapter codex `
-    -DestinationRoot C:\path\to\isolated-skills
+    -DestinationRoot C:\path\to\isolated-skills `
+    -ProfilesPath C:\workspace\.governance\profiles
 ```
 
 The package contains native global and project skills, exact capability and
@@ -111,7 +115,7 @@ personal Codex or Claude roots by default.
 ## Workplace binding
 
 A workplace is a folder holding one or more project repositories that must stay
-aligned. Declare it in `workplaces/<id>/workplace.json`, pinning the platform version
+aligned. Declare it in the workspace configuration `workplaces/<id>/workplace.json`, pinning the platform version
 and the profile revision its members share:
 
 ```json
@@ -151,6 +155,21 @@ To include installed packages in the check, install one per member with
 an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
 takes the workplace and revision from the package's pin.
 
+From a source checkout, one command does all of it: it registers the folder, installs
+one package per member and agent, and resolves the folder with those packages.
+`{repository}`, `{profile}`, and `{agent}` place each package, and every destination
+must differ. A matching package is kept, a different one is replaced only with
+`-Replace`, and `-WhatIf` writes nothing. It never passes `-Force`, so a conflicting
+binding stops for the owner.
+
+```powershell
+.\scripts\bind-workplace.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -WorkplaceRevision 1 -Adapter codex, claude `
+    -ProfilesPath C:\path\to\configuration\profiles `
+    -WorkplacesPath C:\path\to\configuration\workplaces `
+    -DestinationTemplate 'C:\path\to\packages\{profile}\{agent}'
+```
+
 To change the members of a workplace from a source checkout, put the repository in the
 folder, or take it out, and then run one of these:
 
@@ -169,6 +188,11 @@ misaligned. Removing also deletes that project's binding on this machine. VAW ne
 moves or deletes the folder, and it does not commit the changed definition. Afterwards,
 replace each member's package by adding `-Replace` to the installation command. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
+
+Workplaces can declare [shared governance](contracts/binding/workplace-binding-contract.md#hierarchical-governance)
+while keeping every member profile. A [governed controller session](contracts/execution/controller-contract.md#workplace-governance)
+requires workspace authority before project authority and applies shared
+operation blocks to the selected controller policy.
 
 ## Skill catalog and on-demand instructions
 
@@ -214,6 +238,7 @@ route do not prevent discovery. Before work, check every applicable route:
 
 ```powershell
 .\scripts\resolve-project-binding.ps1 -RepositoryPath C:\path\to\project `
+    -ProfilesPath C:\workspace\.governance\profiles `
     -CompatibilityScope Routes -RouteId inspection
 ```
 
@@ -274,9 +299,16 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\ValidationWorkspace.Tests.ps1
 ```
 
-The NekoLib integration boundary remains separately testable:
+Documentation records are tested with synthetic profiles:
 
 ```powershell
-.\tests\DocumentationRecord.Tests.ps1 # Profile schemas; synthetic records, no NekoLib checkout
-.\tests\NekoLibDecoupling.Tests.ps1 -RepositoryPath C:\path\to\NekoLib
+.\tests\DocumentationRecord.Tests.ps1 # Synthetic profile schemas
+ # Consumer integration tests live with the external workspace profiles.
 ```
+
+## Documentation planning and verification
+
+Use the [planning and closure contract](contracts/documentation/planning-and-closure.md).
+Consumer profiles are [workspace-owned](docs/external-profiles.md). Run
+`pwsh -File scripts/checkdocs.ps1 -RepositoryPath <repository> -ConfigPath <config>`
+for structural checks. `tests/CheckDocs.Tests.ps1` covers negative cases.
