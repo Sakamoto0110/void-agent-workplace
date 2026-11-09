@@ -8,8 +8,8 @@ infrastructure in the target project.
 NekoLib is one consumer of the platform. Generic behavior is validated against
 a synthetic profile and does not depend on NekoLib names, paths, or policy.
 
-The current canonical VAW version is `0.6.0.0`; its usual public projection is
-`0.6.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.7.0.0`; its usual public projection is
+`0.7.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -150,6 +150,19 @@ To include installed packages in the check, install one per member with
 `-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
 an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
 takes the workplace and revision from the package's pin.
+
+From a source checkout, one command does all of it: it registers the folder, installs
+one package per member and agent, and resolves the folder with those packages.
+`{repository}`, `{profile}`, and `{agent}` place each package, and every destination
+must differ. A matching package is kept, a different one is replaced only with
+`-Replace`, and `-WhatIf` writes nothing. It never passes `-Force`, so a conflicting
+binding stops for the owner.
+
+```powershell
+.\scripts\bind-workplace.ps1 -WorkplacePath C:\path\to\folder `
+    -WorkplaceId example -WorkplaceRevision 1 -Adapter codex, claude `
+    -DestinationTemplate 'C:\path\to\packages\{profile}\{agent}'
+```
 
 To change the members of a workplace from a source checkout, put the repository in the
 folder, or take it out, and then run one of these:

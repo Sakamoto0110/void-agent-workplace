@@ -4,7 +4,7 @@
   "id": "void-workplace",
   "revision": "1",
   "displayName": "Void Workplace",
-  "platformVersion": "0.6.0.0",
+  "platformVersion": "0.7.0.0",
   "profileRevision": "3",
   "members": [
     { "profileId": "pixieengine", "remoteName": "origin" },
