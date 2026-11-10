@@ -49,3 +49,7 @@ relationships. Do not encode particular product names, agent identities, task
 prose, archive ordering or a mandatory TASKLIST into the generic mechanism.
 Respect Git repository boundaries, ignored state and generated/vendor trees.
 Structural validity does not establish semantic consistency or acceptance.
+
+Explicit [scoped documentation checks](scoped-documentation.md) may validate
+cross-repository navigation and qualified identities. This opt-in configuration
+does not change product ownership or runtime workplace membership.

@@ -1,7 +1,8 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $checker = Join-Path $PSScriptRoot '../scripts/checkdocs.ps1'
-$base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$base = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.local/documentation-pilot/fixtures'))
+[IO.Directory]::CreateDirectory($base) | Out-Null
 $fixture = Join-Path $base ('vaw-docs-' + [Guid]::NewGuid().ToString('N'))
 if (-not ([IO.Path]::GetFullPath($fixture)).StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture path.' }
 New-Item -ItemType Directory -Path $fixture | Out-Null
