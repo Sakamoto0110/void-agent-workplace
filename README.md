@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.7.0.0`; its usual public projection is
-`0.7.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.8.0.0`; its usual public projection is
+`0.8.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -184,7 +184,7 @@ folder, or take it out, and then run one of these:
 ```
 
 Each one increments the revision and refuses to write if the result would be
-misaligned. Removing also deletes that project's binding on this machine. VAW never
+misaligned. Removing retains that project's independent binding on this machine. VAW never
 moves or deletes the folder, and it does not commit the changed definition. Afterwards,
 replace each member's package by adding `-Replace` to the installation command. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
@@ -312,3 +312,12 @@ Use the [planning and closure contract](contracts/documentation/planning-and-clo
 Consumer profiles are [workspace-owned](docs/external-profiles.md). Run
 `pwsh -File scripts/checkdocs.ps1 -RepositoryPath <repository> -ConfigPath <config>`
 for structural checks. `tests/CheckDocs.Tests.ps1` covers negative cases.
+
+The opt-in [tracking record contract](contracts/documentation/tracking-records.md)
+distinguishes FINDINGS, ISSUES, CHANGELOG and HISTORY. Select
+`documentation-tracking/1` to discover the native `void-documentation` skill.
+The [complete example](examples/documentation/tracking/README.md) includes a
+hierarchical roadmap, six TODOs, optional tasklists, consolidated reports and
+preserved legacy entries. `tests/DocumentationTracking.Tests.ps1` checks the
+relationships and historical boundaries. See the [0.8 adoption procedure](docs/upgrade-0.8.md)
+before changing a consumer's profiles, bindings or packages.

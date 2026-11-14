@@ -107,6 +107,8 @@ so the folder can move.
 Misalignment is fail-closed for all members and has no override. Scoped resolution
 narrows only route authority, never alignment. Member scripts add or remove a
 project by incrementing the definition's revision after verifying the resulting state.
+Removing a member preserves its independent project binding, whether or not another
+workplace uses it. Registration still creates a project binding for every member.
 See the [workplace binding contract](../contracts/binding/workplace-binding-contract.md).
 
 The contract is part of the `project-binding` capability rather than a new one. Any

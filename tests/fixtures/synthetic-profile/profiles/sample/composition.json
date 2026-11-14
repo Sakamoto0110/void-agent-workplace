@@ -3,7 +3,8 @@
   "profileId": "sample",
   "profileRevision": "1",
   "capabilities": [
-    { "id": "project-binding", "version": "1" },
+    { "id": "documentation-tracking", "version": "1" },
+    { "id": "project-binding", "version": "2" },
     { "id": "skill-discovery", "version": "1" },
     { "id": "workflow-state", "version": "1" },
     { "id": "continuity", "version": "1" },

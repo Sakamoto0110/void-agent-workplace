@@ -13,7 +13,9 @@ param(
     [string[]]$Pending = @(),
     [string[]]$Evidence = @(),
     [string[]]$Blockers = @(),
-    [string]$DefinitionPath
+    [string]$DefinitionPath,
+    [string]$ProfileId,
+    [string]$ProfileRevision
 )
 
 $runtimeRoot = Join-Path $PSScriptRoot 'runtime'
@@ -39,8 +41,8 @@ $checkpoint = New-VoidAgentContinuityCheckpoint `
     -NextAction $NextAction `
     -Evidence $Evidence `
     -Blockers $Blockers `
-    -StateMachineDefinitionPath $DefinitionPath
-$saveParameters = @{ Checkpoint = $checkpoint }
+    -StateMachineDefinitionPath $DefinitionPath -ProfileId $ProfileId -ProfileRevision $ProfileRevision
+$saveParameters = @{ Checkpoint = $checkpoint; ProfileId = $ProfileId; ProfileRevision = $ProfileRevision }
 if ($OutputPath) { $saveParameters.Path = $OutputPath }
 $savedPath = Save-VoidAgentContinuityCheckpoint @saveParameters
 [pscustomobject]@{ path = $savedPath; checkpoint = $checkpoint } | ConvertTo-Json -Depth 30

@@ -4,14 +4,22 @@
   "agentId": "claude",
   "skills": [
     {
+      "id": "void-documentation",
+      "path": "skills/void-documentation",
+      "declaredName": "void-documentation",
+      "capabilities": [{ "id": "documentation-tracking", "version": "1" }],
+      "readContracts": ["void.planning/1", "void.documentation-records/1"],
+      "writeContracts": ["void.planning/1", "void.documentation-records/1"]
+    },
+    {
       "id": "project-binding",
       "path": "skills/project-binding",
       "declaredName": "project-binding",
       "capabilities": [
-        { "id": "project-binding", "version": "1" },
+        { "id": "project-binding", "version": "2" },
         { "id": "skill-discovery", "version": "1" }
       ],
-      "readContracts": ["void.project-binding/1", "void.workplace-binding/1", "void.skill-discovery/1"],
+      "readContracts": ["void.project-binding/1", "void.workplace-binding/2", "void.skill-discovery/1"],
       "writeContracts": []
     },
     {

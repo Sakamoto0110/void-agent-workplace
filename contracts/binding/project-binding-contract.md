@@ -50,7 +50,7 @@ the task scope or relevant project files change. No installed historical package
 is migrated by a source edit.
 
 A successful resolution also reports `workplaces`, the registered workplaces whose
-members include the bound remote. See `void.workplace-binding/1`.
+members include the bound remote. See `void.workplace-binding/2`.
 
 Binding establishes identity, compatibility, and routing only. It grants no
 authority to edit source, commit, push, publish, deploy, change visibility, or

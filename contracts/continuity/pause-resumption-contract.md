@@ -2,6 +2,23 @@
 
 Contract ID: `void.continuity-checkpoint/1`
 
+## Current continuation context
+
+Runtime 0.8 enforces the existing incompatible-version stop rule at the API and
+CLI boundary. A checkpoint must match the running platform's exact four-part
+version. A scoped checkpoint also requires explicit current `ProfileId` and
+`ProfileRevision` parameters; partial, missing or mismatching context fails.
+Obtain these pins from the trusted current binding/profile, never from the
+checkpoint being evaluated. Unscoped checkpoints permit an unscoped context.
+
+Workflow transitions, workflow saves and checkpoint creation/saves apply the
+same rule. Existing workflow provenance is checked before an update, preventing
+a rewritten incoming version from laundering old persisted state. A saved
+checkpoint is immutable; use a new record identity/path for a later pause.
+Readers remain available for old records without rewriting bytes or pins.
+These guards do not authorize continuation, infer current acceptance, migrate a
+record, or provide concurrent-writer exclusion. No cross-version override ships.
+
 This capability preserves work across an ordinary, deliberate pause. Before
 yielding, the active adapter writes a validated checkpoint that identifies the
 workflow state, repository identity, profile revision, baseline, owned and

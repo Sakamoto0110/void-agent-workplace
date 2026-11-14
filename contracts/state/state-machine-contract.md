@@ -16,6 +16,13 @@ terminal state, stale expected revisions, and unsupported definition versions.
 Profiles may select a state machine and supply scope, but may not redefine its
 shared states or transition meaning.
 
+Transitions and persistence enforce the exact running platform version and,
+for scoped records, explicit current profile ID/revision. Obtain these values
+from trusted current context, never by copying the record's historical pins.
+The [continuation contract](../continuity/pause-resumption-contract.md#current-continuation-context)
+defines this boundary. Historical readers remain available. No pin rewriting,
+cross-version override, or automatic record migration is provided.
+
 ## Structural and semantic validation
 
 JSON Schema remains the structural layer. Shared record readers and constructors,

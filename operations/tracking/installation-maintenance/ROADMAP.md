@@ -1,0 +1,28 @@
+# VAW installation maintenance roadmap
+
+<!-- vaw-tracking:1 -->
+
+## VAW-OPS-R001
+
+**Work ID:** VAW-OPS-R001
+**Parent:** none
+**Status:** completed
+**Evidence:** [Executed preparation and selection](EVIDENCE.md#validation).
+**Acceptance:** C1-C3 in the [accepted baseline](BASELINE.md).
+**Child report:** VAW-OPS-REPORT-R001-1
+
+Prepare production tracking while correcting the six selected documentation skills.
+The only child group is [VAW-OPS-T001 and VAW-OPS-T002](TODO.md).
+
+## VAW-OPS-R002
+
+**Work ID:** VAW-OPS-R002
+**Parent:** none
+**Status:** completed
+**Evidence:** [Native qualification and resumed sweep](EVIDENCE.md#native-validation).
+**Acceptance:** Native discovery reaches this scope through its own profile and private binding for both agents; the adoption guide describes production accurately; qualification and resumed sweep preserve old records, Pixie state and recovery.
+**Child report:** VAW-OPS-REPORT-R002-1
+
+Owner-authorized correction after the discovery sweep. The child group is
+VAW-OPS-T003, VAW-OPS-T004 and VAW-OPS-T005. This is new bounded correction work;
+it does not rewrite VAW-OPS-R001 or imply product adoption.

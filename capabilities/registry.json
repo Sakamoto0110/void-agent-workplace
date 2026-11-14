@@ -3,9 +3,20 @@
   "schemaVersion": 1,
   "capabilities": [
     {
-      "id": "project-binding",
+      "id": "documentation-tracking",
       "version": "1",
-      "contractIds": ["void.project-binding/1", "void.workplace-binding/1"],
+      "contractIds": ["void.planning/1", "void.documentation-records/1"],
+      "contractPaths": [
+        "contracts/documentation/planning-and-closure.md",
+        "contracts/documentation/tracking-records.md"
+      ],
+      "schemaPaths": [],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "project-binding",
+      "version": "2",
+      "contractIds": ["void.project-binding/1", "void.workplace-binding/2"],
       "contractPaths": [
         "contracts/binding/project-binding-contract.md",
         "contracts/binding/workplace-binding-contract.md"

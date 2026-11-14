@@ -1,0 +1,61 @@
+# Installation maintenance history
+
+<!-- vaw-tracking:1 -->
+
+## VAW-OPS-H001
+
+**Record ID:** VAW-OPS-H001
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C001
+**Date:** 14/11/2026 02:38 -03:00
+**Work:** [VAW-OPS-R001](ROADMAP.md#vaw-ops-r001)
+**Outcome:** completed
+**Summary:** Corrected production wording and prepared the first real installation-maintenance tracking scope.
+**Reason:** The owner requested correction of evaluation-era wording and bounded adoption preparation after the post-cutover sweep.
+**Evidence:** [Executed validation](EVIDENCE.md#validation).
+**Limitations:** No product/module legacy conversion, product acceptance, old-workflow resumption, or external publication. Structural checks cannot prove future authorship or evidence truth.
+**Planning baseline:** [Original intent, criteria and two-child membership](BASELINE.md).
+**Acceptance:** C1 passed exact editorial delta, native discovery and selected package resolution; C2 passed the configured real-scope checkers; C3 passed protected bytes, old package inventories and private recovery resolution.
+
+VAW-OPS-T001 and VAW-OPS-T002 form the complete declared TODO group. Report
+VAW-OPS-REPORT-R001-1 records that group once. Parent acceptance is limited to the
+technical preparation criteria C1-C3; it does not approve any Pixie outcome.
+
+## VAW-OPS-H002
+
+**Record ID:** VAW-OPS-H002
+**Scope:** vaw-installation-maintenance
+**Entry kind:** correction
+**Date:** 14/11/2026 02:58 -03:00
+**Work:** [VAW-OPS-R002](ROADMAP.md#vaw-ops-r002)
+**Corrects:** [Earlier preparation closure](HISTORY.md#vaw-ops-h001)
+**Summary:** Bound the earlier C2 claim to explicit configuration checks; native discovery was not established by that preparation.
+**Reason:** The subsequent sweep received binding_required at the actual maintenance repository.
+**Evidence:** [Native-discovery failure and guide confirmation](EVIDENCE.md#native-discovery-confirmation).
+**Limitations:** This correction preserves the earlier successful structural checks, closure date, report and two-child membership. It does not claim that earlier native discovery passed.
+
+The earlier VAW-OPS-REPORT-R001-1 continues to describe the historical preparation
+group VAW-OPS-T001/VAW-OPS-T002 under its preserved baseline. New correction work
+has its own owner and acceptance; no earlier report is reused or retrospectively dated.
+
+## VAW-OPS-H003
+
+**Record ID:** VAW-OPS-H003
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C002
+**Date:** 14/11/2026 03:02 -03:00
+**Work:** [VAW-OPS-R002](ROADMAP.md#vaw-ops-r002)
+**Outcome:** completed
+**Summary:** Added genuine native maintenance discovery and corrected the adoption guide after the post-editorial sweep.
+**Reason:** The owner authorized resolving the missing native route and stale production guidance before any Pixie adoption expansion.
+**Evidence:** [Installed qualification and resumed sweep](EVIDENCE.md#native-validation).
+**Limitations:** Maintenance uses its own explicit entrypoint and private registry; generic unqualified CLI calls still require their normal profile/binding context. No Pixie tracking adoption, product acceptance or old-checkpoint resume occurred.
+**Planning baseline:** The original VAW-OPS-R002 acceptance and child texts are preserved in the native1 preparation evidence; [declared correction scope](ROADMAP.md#vaw-ops-r002).
+**Acceptance:** Both agents passed native binding, catalog, skill discovery, profile-derived checker routing and installed positive/negative tracking qualification; the guide reflects the real cutover; the resumed sweep preserved records, old recovery and Pixie packages/bindings.
+
+The completed TODO group is VAW-OPS-T003/T004/T005, reported once as
+VAW-OPS-REPORT-R002-1. The earlier closure/report remains unchanged, and H002
+records its narrower evidence boundary. This closure accepts technical maintenance
+criteria only. Product/module adoption remains outside this work.

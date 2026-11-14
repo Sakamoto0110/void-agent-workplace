@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "profileId": "vaw-maintenance",
+  "profileRevision": "1",
+  "capabilities": [
+    {
+      "id": "documentation-tracking",
+      "version": "1"
+    },
+    {
+      "id": "project-binding",
+      "version": "2"
+    },
+    {
+      "id": "skill-discovery",
+      "version": "1"
+    }
+  ]
+}

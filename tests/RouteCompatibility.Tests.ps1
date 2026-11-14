@@ -120,7 +120,7 @@ try {
     foreach ($agent in @('codex','claude')) {
         $catalogArgs = $sourceArgs + @('-Agent',$agent,'-Json')
         $catalog = Invoke-JsonCli (Join-Path $root 'vaw.ps1') (@('skills','list') + $catalogArgs)
-        Assert-True ($catalog.status -ceq 'catalog' -and $catalog.skills.Count -eq 8 -and $catalog.bindingCompatibility.scope -ceq 'common') 'Source discovery blocked on an unrelated route or hid binding scope.'
+        Assert-True ($catalog.status -ceq 'catalog' -and $catalog.skills.Count -eq 9 -and $catalog.bindingCompatibility.scope -ceq 'common') 'Source discovery blocked on an unrelated route or hid binding scope.'
         $shown = Invoke-JsonCli (Join-Path $root 'vaw.ps1') (@('skills','show','sample-review') + $catalogArgs)
         Assert-True ($shown.skills[0].name -ceq 'sample-review' -and $shown.bindingCompatibility.uncheckedRouteIds -ccontains 'optional') 'Source inspection hid unchecked authority.'
         # Direct packaging has no project claim; the project-aware CLI above stays strict.
@@ -135,7 +135,7 @@ try {
         Assert-True ($installedFull.status -ceq 'profile_incompatible') 'Installed default lost full compatibility.'
         $entry = Join-Path $destination 'project-binding/vaw.ps1'
         $installedCatalog = Invoke-JsonCli $entry (@('skills','list') + $commonArgs + @('-Json'))
-        Assert-True ($installedCatalog.skills.Count -eq 8 -and $installedCatalog.bindingCompatibility.scope -ceq 'common') 'Installed catalog did not use common binding.'
+        Assert-True ($installedCatalog.skills.Count -eq 9 -and $installedCatalog.bindingCompatibility.scope -ceq 'common') 'Installed catalog did not use common binding.'
         $textArgs = @('skills','list') + $commonArgs
         $text = @(& pwsh -NoProfile -NonInteractive -File $entry @textArgs) -join "`n"
         Assert-True ($LASTEXITCODE -eq 0 -and $text -like '*common requirements only*') 'Text catalog concealed the limited binding check.'

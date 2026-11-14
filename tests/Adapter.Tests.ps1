@@ -34,10 +34,10 @@ try {
     Assert-Equal 'sample' $verification.ProfileId 'Profile ID mismatch.'
     Assert-Equal '1' $verification.ProfileRevision 'Profile revision mismatch.'
     Assert-Equal 2 $verification.AgentCount 'Agent count mismatch.'
-    Assert-Equal 13 $verification.CapabilityCount 'Capability count mismatch.'
-    Assert-Equal 16 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
+    Assert-Equal 14 $verification.CapabilityCount 'Capability count mismatch.'
+    Assert-Equal 18 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
-    Assert-Equal '0.7.0.0' $verification.PlatformVersion 'Platform version mismatch.'
+    Assert-Equal '0.8.0.0' $verification.PlatformVersion 'Platform version mismatch.'
 
     $whatIfRoot = Join-Path $resolvedTestRoot 'what-if'
     $whatIfInstall = Install-VoidAgentProfileAdapter `
@@ -49,13 +49,13 @@ try {
     $codexInstall = Install-VoidAgentProfileAdapter `
         -ProfilePath $profilePath -Adapter codex -DestinationRoot $codexRoot
     Assert-Equal 'installed' $codexInstall.status 'Codex installation failed.'
-    Assert-Equal 8 $codexInstall.installedSkillCount 'Codex installed skill count mismatch.'
-    Assert-Equal 8 @(Get-ChildItem -Directory -LiteralPath $codexRoot).Count 'Codex destination count mismatch.'
+    Assert-Equal 9 $codexInstall.installedSkillCount 'Codex installed skill count mismatch.'
+    Assert-Equal 9 @(Get-ChildItem -Directory -LiteralPath $codexRoot).Count 'Codex destination count mismatch.'
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'void-package.json') -PathType Leaf) 'Package manifest is missing.'
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'project-binding\scripts\runtime\schemas\platform\project-profile.schema.json') -PathType Leaf) 'Installed schema runtime is missing.'
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'sample-review\SKILL.md') -PathType Leaf) 'Installed sample skill is missing.'
     $packageManifest = Get-Content -Raw -LiteralPath (Join-Path $codexRoot 'void-package.json') | ConvertFrom-Json
-    Assert-Equal '0.7.0.0' $packageManifest.platformVersion 'Package platform version mismatch.'
+    Assert-Equal '0.8.0.0' $packageManifest.platformVersion 'Package platform version mismatch.'
     $installedVerifier = Join-Path $codexRoot 'project-binding\scripts\verify-platform.ps1'
     $verifyOutput = @(& $installedVerifier)
     $installedVerification = ($verifyOutput -join [Environment]::NewLine) | ConvertFrom-Json
@@ -63,8 +63,8 @@ try {
     $installedVersionScript = Join-Path $codexRoot 'project-binding\scripts\get-version.ps1'
     $versionOutput = @(& $installedVersionScript)
     $installedVersion = ($versionOutput -join [Environment]::NewLine) | ConvertFrom-Json
-    Assert-Equal '0.7.0.0' $installedVersion.version 'Installed runtime version mismatch.'
-    Assert-Equal '0.7.0' $installedVersion.publicVersion 'Installed public version mismatch.'
+    Assert-Equal '0.8.0.0' $installedVersion.version 'Installed runtime version mismatch.'
+    Assert-Equal '0.8.0' $installedVersion.publicVersion 'Installed public version mismatch.'
     $installedWorkflowScript = Join-Path $codexRoot 'project-binding\scripts\new-workflow-state.ps1'
     $workflowOutput = @(& $installedWorkflowScript `
         -RecordId installed-workflow `
@@ -96,8 +96,8 @@ try {
     $claudeInstall = Install-VoidAgentProfileAdapter `
         -ProfilePath $profilePath -Adapter claude -DestinationRoot $claudeRoot
     Assert-Equal 'installed' $claudeInstall.status 'Claude installation failed.'
-    Assert-Equal 8 $claudeInstall.installedSkillCount 'Claude installed skill count mismatch.'
-    Assert-Equal 8 @(Get-ChildItem -Directory -LiteralPath $claudeRoot).Count 'Claude destination count mismatch.'
+    Assert-Equal 9 $claudeInstall.installedSkillCount 'Claude installed skill count mismatch.'
+    Assert-Equal 9 @(Get-ChildItem -Directory -LiteralPath $claudeRoot).Count 'Claude destination count mismatch.'
 
     foreach ($installedRoot in @($codexRoot, $claudeRoot)) {
         $controller = Join-Path $installedRoot 'project-binding/scripts/start-controller.ps1'
@@ -108,6 +108,11 @@ try {
         $transportOutput = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'ControllerTransport.Tests.ps1') -ControllerScript $controller 2>&1)
         Assert-Equal 0 $LASTEXITCODE "Installed controller transport author tests failed: $($transportOutput -join ' ')"
         $installedScripts = Join-Path $installedRoot 'project-binding\scripts'
+        $trackingTests = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'DocumentationTracking.Tests.ps1') `
+            -InfrastructureRoot (Join-Path $installedScripts 'runtime') `
+            -CheckerScript (Join-Path $installedScripts 'checkdocs.ps1') 2>&1)
+        Assert-Equal 0 $LASTEXITCODE "Installed tracking suite failed: $($trackingTests -join ' ')"
+        $trackingTests | Write-Output
         $recordTests = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Records.Tests.ps1') `
             -InfrastructureRoot (Join-Path $installedScripts 'runtime') `
             -ProfilesPath (Join-Path $installedScripts 'runtime\profiles') `
@@ -167,14 +172,14 @@ try {
     $sourceVersionHash = (Get-FileHash -LiteralPath $sourceVersionPath).Hash
     $runtimeVersionHash = (Get-FileHash -LiteralPath $installedVersionPath).Hash
     $missingTargetOutput = @(& pwsh -NoProfile -NonInteractive -File $installedUpdater `
-        -Component revision -ExpectedVersion '0.7.0.0' 2>&1)
+        -Component revision -ExpectedVersion '0.8.0.0' 2>&1)
     Assert-True ($LASTEXITCODE -ne 0) 'Installed updater must require an explicit product version path.'
     Assert-True (($missingTargetOutput -join ' ') -like '*VersionPath*') 'Missing target was not identified.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Missing target changed the installed version.'
 
     foreach ($updater in @($installedUpdater, (Join-Path $PSScriptRoot '..\scripts\update-version.ps1'))) {
         $blockedOutput = @(& pwsh -NoProfile -NonInteractive -File $updater `
-            -VersionPath $installedVersionPath -Component revision -ExpectedVersion '0.7.0.0' 2>&1)
+            -VersionPath $installedVersionPath -Component revision -ExpectedVersion '0.8.0.0' 2>&1)
         Assert-True ($LASTEXITCODE -ne 0) 'A derived package version must not be writable through either updater.'
         Assert-True (($blockedOutput -join ' ') -like '*installed adapter package*') 'Derived package rejection was not identified.'
     }
@@ -183,9 +188,9 @@ try {
     $productVersionPath = Join-Path $resolvedTestRoot 'product-version.json'
     Copy-Item -LiteralPath $sourceVersionPath -Destination $productVersionPath
     $updatedProduct = (& $installedUpdater -VersionPath $productVersionPath `
-        -Component revision -ExpectedVersion '0.7.0.0' | Out-String) | ConvertFrom-Json
-    Assert-Equal '0.7.0.1' $updatedProduct.version 'Installed updater did not update the selected product.'
-    Assert-Equal '0.7.0.1' (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
+        -Component revision -ExpectedVersion '0.8.0.0' | Out-String) | ConvertFrom-Json
+    Assert-Equal '0.8.0.1' $updatedProduct.version 'Installed updater did not update the selected product.'
+    Assert-Equal '0.8.0.1' (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Product update changed package provenance.'
     Assert-Equal $sourceVersionHash (Get-FileHash -LiteralPath $sourceVersionPath).Hash 'Product update changed the VAW source version.'
 

@@ -458,6 +458,10 @@ function Install-VoidAgentProfileAdapter {
             Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot $directory) `
                 -Destination (Join-Path $runtimeRoot $directory) -Recurse
         }
+        $runtimeExamples = Join-Path $runtimeRoot 'examples'
+        New-Item -ItemType Directory -Path $runtimeExamples | Out-Null
+        Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot 'examples/documentation') `
+            -Destination (Join-Path $runtimeExamples 'documentation') -Recurse
         Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot 'version.json') `
             -Destination (Join-Path $runtimeRoot 'version.json')
         $runtimeProfiles = Join-Path $runtimeRoot 'profiles'
@@ -492,6 +496,7 @@ function Install-VoidAgentProfileAdapter {
             'skills.ps1'
             'shared-store.ps1'
             'workspace-cleanup.ps1'
+            'checkdocs.ps1'
             'register-workplace-binding.ps1'
             'resolve-workplace-binding.ps1'
         )) {

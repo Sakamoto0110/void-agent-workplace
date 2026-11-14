@@ -6,6 +6,11 @@ $continuityModule = Join-Path $PSScriptRoot '..\src\VoidAgent.Continuity\VoidAge
 $definitionPath = Join-Path $PSScriptRoot '..\capabilities\workflow-state\state-machine.json'
 Import-Module $stateModule -Force
 Import-Module $continuityModule -Force
+$PSDefaultParameterValues = @{}
+foreach ($command in @('Move-VoidAgentWorkflowRecord','Save-VoidAgentWorkflowRecord','New-VoidAgentContinuityCheckpoint','Save-VoidAgentContinuityCheckpoint')) {
+    $PSDefaultParameterValues[$command + ':ProfileId'] = 'sample'
+    $PSDefaultParameterValues[$command + ':ProfileRevision'] = '1'
+}
 
 $script:assertions = 0
 function Assert-True { param([bool]$Value, [string]$Message) $script:assertions++; if (-not $Value) { throw $Message } }
@@ -39,7 +44,7 @@ try {
         -ProfileId sample `
         -ProfileRevision 1
     Assert-Equal 'ready' $record.payload.state 'New workflow state mismatch.'
-    Assert-Equal '0.7.0.0' $record.platformVersion 'Workflow platform version mismatch.'
+    Assert-Equal '0.8.0.0' $record.platformVersion 'Workflow platform version mismatch.'
     $record = Move-VoidAgentWorkflowRecord `
         -Record $record -DefinitionPath $definitionPath -Event start `
         -AgentId codex -AdapterId void-workflow -Reason 'Start test.' -ExpectedRevision 0

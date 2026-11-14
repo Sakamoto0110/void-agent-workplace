@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "id": "vaw-maintenance",
+  "revision": "1",
+  "displayName": "VAW Installation Maintenance",
+  "composition": "composition.json",
+  "adapterRegistry": "adapter-registry.json",
+  "acceptedRemoteIdentities": [
+    "remote:github.com/Sakamoto0110/void-agent-workplace"
+  ],
+  "authority": {
+    "overview": "operations/tracking/installation-maintenance/README.md",
+    "productDirection": "operations/tracking/installation-maintenance/ROADMAP.md",
+    "promotedWork": "operations/tracking/installation-maintenance/TODO.md",
+    "documentationTrackingConfiguration": "operations/tracking/installation-maintenance/checkdocs.json",
+    "documentationTrackingGuide": "operations/tracking/installation-maintenance/NATIVE-GUIDE.md",
+    "adoptionGuide": "docs/upgrade-0.8.md"
+  },
+  "compatibility": {
+    "requiredPaths": [
+      "operations/tracking/installation-maintenance/README.md",
+      "operations/tracking/installation-maintenance/ROADMAP.md",
+      "operations/tracking/installation-maintenance/TODO.md",
+      "operations/tracking/installation-maintenance/checkdocs.json",
+      "operations/tracking/installation-maintenance/NATIVE-GUIDE.md",
+      "docs/upgrade-0.8.md"
+    ]
+  },
+  "routes": [
+    {
+      "id": "installation-maintenance",
+      "match": [
+        "operations/tracking/installation-maintenance/**",
+        "docs/upgrade-0.8.md"
+      ],
+      "authority": [
+        "operations/tracking/installation-maintenance/README.md",
+        "operations/tracking/installation-maintenance/ROADMAP.md",
+        "operations/tracking/installation-maintenance/TODO.md",
+        "operations/tracking/installation-maintenance/checkdocs.json",
+        "operations/tracking/installation-maintenance/NATIVE-GUIDE.md",
+        "docs/upgrade-0.8.md"
+      ]
+    }
+  ],
+  "validation": [
+    "Use operations/maintenance.ps1 -Action check-docs for the selected maintenance scope."
+  ]
+}

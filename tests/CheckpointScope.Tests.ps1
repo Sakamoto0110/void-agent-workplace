@@ -8,6 +8,11 @@ Import-Module (Join-Path $InfrastructureRoot 'src\VoidAgent.State\VoidAgent.Stat
 Import-Module (Join-Path $InfrastructureRoot 'src\VoidAgent.Continuity\VoidAgent.Continuity.psm1') -Force
 Import-Module (Join-Path $InfrastructureRoot 'src\VoidAgent.Contracts\VoidAgent.Contracts.psm1') -Force
 Import-Module (Join-Path $InfrastructureRoot 'src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force
+$PSDefaultParameterValues = @{}
+foreach ($command in @('Move-VoidAgentWorkflowRecord','Save-VoidAgentWorkflowRecord','New-VoidAgentContinuityCheckpoint','Save-VoidAgentContinuityCheckpoint')) {
+    $PSDefaultParameterValues[$command + ':ProfileId'] = 'sample'
+    $PSDefaultParameterValues[$command + ':ProfileRevision'] = '1'
+}
 $definition = Join-Path $InfrastructureRoot 'capabilities\workflow-state\state-machine.json'
 $script:assertions = 0
 function Assert-True { param([bool]$Value, [string]$Message) $script:assertions++; if (-not $Value) { throw $Message } }
@@ -45,7 +50,7 @@ try {
     $cliPath = Join-Path $testRoot 'cli-checkpoint.json'
     $cliSaved = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'save-continuity-checkpoint.ps1') `
         -WorkflowRecordPath $workflowPath -RecordId cli-checkpoint -RepositoryPath $repository `
-        -AgentId codex -AdapterId test -NextAction 'Stop.' -OwnedPaths owned -OutputPath $cliPath)
+        -AgentId codex -AdapterId test -NextAction 'Stop.' -OwnedPaths owned -OutputPath $cliPath -ProfileId sample -ProfileRevision 1)
     Assert-True ($LASTEXITCODE -eq 0) 'Checkpoint creation CLI failed.'
     Assert-True ((Read-VoidAgentContinuityCheckpoint -Path $cliPath).payload.pathSnapshotVersion -eq 1) 'Checkpoint CLI omitted scoped snapshots.'
     Assert-True (Test-Resume).Compatible 'Dirty content at pause must remain compatible with itself.'
@@ -109,7 +114,7 @@ try {
     Move-Item -LiteralPath (Join-Path $repository 'future-parent/nested') -Destination (Join-Path $testRoot 'saved-ancestor-directory')
     Write-TestText 'future-parent/nested' 'replaces the ancestor directory'
     Assert-True (-not (Test-Resume $directoryCheckpoint).Compatible) 'An ancestor directory becoming a file must invalidate resumption even when the selected leaf stays absent.'
-    $nestedOutput = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $nestedCheckpointPath -RepositoryPath $repository)
+    $nestedOutput = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $nestedCheckpointPath -RepositoryPath $repository -ProfileId sample -ProfileRevision 1)
     Assert-True ($LASTEXITCODE -ne 0 -and -not (($nestedOutput -join "`n") | ConvertFrom-Json).Compatible) 'Checkpoint CLI must reject a file ancestor.'
     Assert-True (Test-Resume).Compatible 'A blocked path outside this checkpoint scope must not invalidate unrelated continuation.'
 
@@ -137,10 +142,10 @@ try {
         # Remove only the link itself, not the target directory.
         [IO.Directory]::Delete($linkPath)
     }
-    $output = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $checkpointPath -RepositoryPath $repository)
+    $output = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $checkpointPath -RepositoryPath $repository -ProfileId sample -ProfileRevision 1)
     Assert-True ($LASTEXITCODE -eq 0 -and (($output -join "`n") | ConvertFrom-Json).Compatible) 'Packaged checkpoint CLI must accept unchanged scoped content.'
     Write-TestText 'owned/input.txt' 'CLI drift'
-    $output = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $checkpointPath -RepositoryPath $repository)
+    $output = @(& pwsh -NoProfile -File (Join-Path $ScriptsPath 'test-continuity-checkpoint.ps1') -CheckpointPath $checkpointPath -RepositoryPath $repository -ProfileId sample -ProfileRevision 1)
     Assert-True ($LASTEXITCODE -ne 0 -and -not (($output -join "`n") | ConvertFrom-Json).Compatible) 'CLI must reject scoped drift.'
     Write-Output "PASS: $script:assertions checkpoint scope assertions"
 }

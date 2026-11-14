@@ -17,6 +17,25 @@ retained for compatibility and inspection, not as evidence of availability.
 This freeze overrides the preserved design below. Previously installed copies
 are not automatically updated; packages built from this source include it.
 
+## Owner rationale clarified on 2026-11-13
+
+The freeze was preventive. The owner identified a hypothesis that an agent
+could create nested campaigns and thereby introduce planning and records
+parallel to ROADMAP -> TODO -> TASKLIST. Automatic nesting was not established
+as an observed incident or a demonstrated runner behavior. Its perceived risk
+was sufficient to stop use, particularly because confused scopes and records
+could lead to incorrect finalizer activation.
+
+Campaigns had been useful in only two or three exceptional runs, each taking
+roughly eight to twelve hours, such as stress tests, process recovery after
+fault injection and memory-leak detection. That limited need did not justify
+keeping the risk active. The implementation was retained for a possible future
+redesign with explicit safeguards and a concrete long-running use case.
+
+This rationale does not reopen campaigns, establish that hypothetical failures
+occurred, or resolve any independently documented implementation findings.
+Ordinary hierarchical planning and documentation tracking do not use campaigns.
+
 ## Preserved design (inactive)
 
 A campaign is a reusable execution envelope for two or more already-authorized
