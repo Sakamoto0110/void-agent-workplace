@@ -52,7 +52,8 @@
 
 **Work ID:** VAW-OPS-T006
 **Parent:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
-**Status:** active
+**Status:** completed
+**Evidence:** [Transfer qualification](EVIDENCE.md#canonical-root-acceptance).
 **Acceptance:** Prepare committed source, explicit discovery, aligned packages and a successful isolated recovery rehearsal.
 **Child report:** none
 
@@ -62,6 +63,7 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 
 **Work ID:** VAW-OPS-T007
 **Parent:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
-**Status:** planned
+**Status:** completed
+**Evidence:** [Actual-root acceptance](EVIDENCE.md#canonical-root-acceptance).
 **Acceptance:** Apply only qualified changes under writer blocks, verify actual roots and preserved records, and accept C1-C5 before release.
 **Child report:** none

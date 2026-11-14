@@ -31,9 +31,10 @@ it does not rewrite VAW-OPS-R001 or imply product adoption.
 
 **Work ID:** VAW-OPS-R003
 **Parent:** none
-**Status:** active
+**Status:** completed
+**Evidence:** [Accepted criteria](EVIDENCE.md#canonical-root-acceptance).
 **Acceptance:** C1-C5 in the [canonical-root baseline](BASELINE.md#canonical-root-transition).
-**Child report:** none
+**Child report:** VAW-OPS-REPORT-R003-1
 
 Commit and adopt VAW 0.8 at the original root with understandable discovery,
 bounded Events adoption and preserved recovery. The child group is T006/T007.

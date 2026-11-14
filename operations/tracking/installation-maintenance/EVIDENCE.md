@@ -69,3 +69,36 @@ The owner requested a committed 0.8 source before transferring to the original
 root. A separate generation prepares explicit installation discovery and the
 location-specific configuration. Qualification and real activation are pending;
 no earlier receipt is rewritten to claim the new paths were already tested.
+
+## Canonical root acceptance
+
+At 14/11/2026 07:19 -03:00, the separately authorized canonical-root transition passed its
+actual-path checks. The runtime is 0.8.0.0 at the original VAW root. The Pixie
+workplace and all four project profiles select revision 8 and eight exact packages;
+maintenance retains its separate revision-1 profile, registry and two packages.
+Both registry mirrors, installed project/workplace discovery, both maintenance and
+Events adapters, complete four-project/shared-governance documentation, and
+preservation checks passed. The canonical launcher resolves the same selection.
+
+C1 passed committed source transfer with exact qualified working bytes and clean
+Git trees. C2 passed active, retained, paused, unconfigured and incompatible native
+routing scenarios, including the former copy's bounded exit 12. C3 passed the
+eight product/two maintenance packages and their declared scopes. C4 passed a
+disposable transfer using the same writer, deliberate interruption and recovery,
+unknown-drift refusal and retention of new evidence and unrelated bindings. The
+prior active 0.8/revision-7 selection is recoverable without deleting newer records.
+The clean D-drive 0.7 source remains unchanged; its native recovery resolution was
+checked with retained definitions/packages. C5 passed the actual selection and
+original-record comparison before releasing writer blocks.
+
+The generation's commands, logs, exact preimages, Git references, package/source
+inventories and recovery instructions are retained under the local deployment
+canonical-root-r8 and its referenced transfer generation. A separate current-state
+checkpoint on D preserves current records; it is distinct from the full clean 0.7
+backup. Historical receipts retain their tested paths and are not rewritten.
+
+Limits: no product-code behavior, build, release, remote push, old-checkpoint
+resumption or unconstrained-agent behavior is accepted here. Writer leases cover
+selected existing files, not arbitrary new files or power loss; final membership
+checks supplement them. The entire 0.7 disk restore was not performed. Campaigns
+remain frozen for the documented preventive nesting/finalizer risk.

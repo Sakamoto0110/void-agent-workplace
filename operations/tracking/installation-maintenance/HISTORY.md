@@ -59,3 +59,24 @@ The completed TODO group is VAW-OPS-T003/T004/T005, reported once as
 VAW-OPS-REPORT-R002-1. The earlier closure/report remains unchanged, and H002
 records its narrower evidence boundary. This closure accepts technical maintenance
 criteria only. Product/module adoption remains outside this work.
+
+## VAW-OPS-H004
+
+**Record ID:** VAW-OPS-H004
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C003
+**Date:** 14/11/2026 07:19 -03:00
+**Work:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
+**Outcome:** completed
+**Summary:** Adopted committed VAW 0.8 at the original root with coherent bindings, packages, native transition discovery and retained recovery.
+**Reason:** The owner requested autonomous installation at the original path after committing source, with existing records and the clean 0.7 backup preserved.
+**Evidence:** [Canonical-root acceptance](EVIDENCE.md#canonical-root-acceptance).
+**Limitations:** The stated evidence covers native routing and documentation/binding compatibility; it does not guarantee every future agent decision, perform product releases, resume old checkpoints or test a full-disk restore.
+**Planning baseline:** [Original C1-C5 and T006/T007 membership](BASELINE.md#canonical-root-transition).
+**Acceptance:** C1-C5 passed with the distinct outcomes and limits recorded in the evidence.
+
+The complete child group VAW-OPS-T006/T007 reported once as
+VAW-OPS-REPORT-R003-1. Parent acceptance was checked separately. Earlier entries,
+corrections, dates, reports and evidence remain unchanged. Events adoption has its
+own project owner and closure; this record does not duplicate its scheduler.

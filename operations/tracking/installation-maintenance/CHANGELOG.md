@@ -21,3 +21,13 @@
 **Work:** [VAW-OPS-R002](ROADMAP.md#vaw-ops-r002)
 **Summary:** Native maintenance discovery now uses its own private binding and packages; the adoption guide describes the active production installation.
 **History:** [Native maintenance closure](HISTORY.md#vaw-ops-h003)
+
+## VAW-OPS-L003
+
+**Record ID:** VAW-OPS-L003
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C003
+**Date:** 14/11/2026 07:19 -03:00
+**Work:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
+**Summary:** VAW 0.8 now occupies the original installation folder, with revision-8 Pixie bindings/packages, clear retained-copy discovery and preserved recovery.
+**History:** [Canonical-root closure](HISTORY.md#vaw-ops-h004)
