@@ -99,3 +99,25 @@ own project owner and closure; this record does not duplicate its scheduler.
 
 The T008 group reports once as VAW-OPS-REPORT-R004-1. Earlier R003 closure,
 membership, timestamps and evidence remain unchanged.
+
+## VAW-OPS-H006
+
+**Record ID:** VAW-OPS-H006
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C005
+**Date:** 14/11/2026 18:35 -03:00
+**Work:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
+**Outcome:** completed
+**Summary:** Reconciled upstream scoped documentation with 0.8 tracking and selected the qualified 0.8.1.0 generation.
+**Reason:** The upstream commits were absent from the integration; their checker needed to preserve the new hierarchy and record semantics.
+**Evidence:** [Executed acceptance](EVIDENCE.md#reconciliation-acceptance).
+**Limitations:** Local Windows qualification and commits only; no push, release, new Linux run or full-disk restore.
+**Planning baseline:** [S1-S3 and T009-T011](BASELINE.md#scoped-documentation-reconciliation).
+**Acceptance:** S1 retained original ancestry and passed scoped/tracking composition; S2 qualified source and ten packages; S3 passed actual-root resolution, preserved records and exact-map recovery rehearsal.
+
+T009-T011 report once as VAW-OPS-REPORT-R005-1. Project bindings remain at
+revision 8; only the workplace definition/binding advances to revision 9 for the
+exact 0.8.1.0 platform pin. Prior closures and checkpoint identities remain intact.
+Campaigns remain preventively frozen because possible nesting and finalizer
+ambiguity could confuse records; this does not claim nesting was observed.

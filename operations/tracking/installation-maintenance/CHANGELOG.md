@@ -41,3 +41,13 @@
 **Work:** [VAW-OPS-R004](ROADMAP.md#vaw-ops-r004)
 **Summary:** Legacy activation now preserves the qualified installation through a clear refusal; current guidance and policy follow the active selection.
 **History:** [Activation hardening closure](HISTORY.md#vaw-ops-h005)
+
+## VAW-OPS-L005
+
+**Record ID:** VAW-OPS-L005
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C005
+**Date:** 14/11/2026 18:35 -03:00
+**Work:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
+**Summary:** Restored scoped documentation checks while preserving the 0.8 hierarchy, records and project bindings. The qualified installation is now 0.8.1.0.
+**History:** [Reconciliation closure](HISTORY.md#vaw-ops-h006)

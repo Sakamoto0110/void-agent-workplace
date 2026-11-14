@@ -81,7 +81,7 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 
 **Work ID:** VAW-OPS-T009
 **Parent:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
-**Status:** active
+**Status:** completed
 **Acceptance:** Merge original ancestry and preserve scoped/tracking ownership and record semantics.
 **Child report:** none
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
@@ -90,7 +90,7 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 
 **Work ID:** VAW-OPS-T010
 **Parent:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
-**Status:** active
+**Status:** completed
 **Acceptance:** Qualify all source suites and eight product/two maintenance packages.
 **Child report:** none
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
@@ -99,7 +99,7 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 
 **Work ID:** VAW-OPS-T011
 **Parent:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
-**Status:** active
+**Status:** completed
 **Acceptance:** Select the qualified generation, verify preservation and recovery, then accept S1-S3.
 **Child report:** none
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).

@@ -128,3 +128,21 @@ The isolated reconciliation worktree is on codex/reconcile-scoped-docs. The merg
 retains a3755ec and its original bf9c553 merge. Preparation, source/package tests,
 recovery preimages and executed command logs are retained locally in generation
 scoped-docs-20261114. Completion is recorded only after actual-root acceptance.
+
+### Reconciliation acceptance
+
+At 14/11/2026 18:35 -03:00, all 26 source suites and installed tracking/scoped/composition
+suites passed across eight product and two maintenance packages. Actual-root
+discovery and checks passed for both adapters, full workspace qualification had
+no omitted scope, and both registry mirrors resolved workplace revision 9 with
+profile revision 8. The stale workplace package refused revision 9; retained
+installation routing and the legacy activator guard remained effective.
+
+The original a3755ec and bf9c553 commits are ancestors of merge 03953b2. The
+workplace definition has its own commit. No product source, project binding, old
+record, checkpoint pin or campaign freeze changed. The clean D: 0.7 backup and
+previous package generation remain intact. Exact preimages and recovery tests
+cover partial apply/recovery, retries and unknown-drift refusal. Qualification
+receipts and command hashes belong to local deployment scoped-docs-0.8.1-r8.
+No push or release was performed. This is Windows qualification; no new Linux
+execution or full-disk restoration is claimed.

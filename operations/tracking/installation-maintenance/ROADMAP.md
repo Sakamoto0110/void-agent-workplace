@@ -55,9 +55,9 @@ discovery guidance. The complete child group is T008.
 
 **Work ID:** VAW-OPS-R005
 **Parent:** none
-**Status:** active
+**Status:** completed
 **Acceptance:** S1-S3 in the [reconciliation baseline](BASELINE.md#scoped-documentation-reconciliation).
-**Child report:** none
+**Child report:** VAW-OPS-REPORT-R005-1
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
 
 Reconcile the scoped documentation commits with the installed 0.8 line. The
