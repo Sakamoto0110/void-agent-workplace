@@ -50,3 +50,15 @@ bounded Events adoption and preserved recovery. The child group is T006/T007.
 
 Prevent legacy activation from discarding qualified metadata and reconcile current
 discovery guidance. The complete child group is T008.
+
+## VAW-OPS-R005
+
+**Work ID:** VAW-OPS-R005
+**Parent:** none
+**Status:** active
+**Acceptance:** S1-S3 in the [reconciliation baseline](BASELINE.md#scoped-documentation-reconciliation).
+**Child report:** none
+**Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
+
+Reconcile the scoped documentation commits with the installed 0.8 line. The
+complete child group is T009, T010 and T011.

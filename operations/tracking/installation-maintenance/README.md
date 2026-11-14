@@ -16,7 +16,7 @@ Record suspicions in [FINDINGS](FINDINGS.md), confirmed problems in
 an optional paired human [CHANGELOG](CHANGELOG.md). Empty findings are intentional;
 do not invent a suspicion for a directly confirmed problem.
 
-Use the checker from an actively selected package, PowerShell 7, the VAW-0.8.0
+Use the checker from an actively selected package, PowerShell 7, the selected VAW
 repository root, this checkdocs.json and -TrackingOnly. The full absolute scope
 and configuration paths are exposed in the machine's active selection receipt.
 Each selected package is qualified against this scope before publication.

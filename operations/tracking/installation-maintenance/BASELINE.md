@@ -51,3 +51,16 @@ D1: refuse unsafe legacy replacement before any write while retaining the 0.7
 algorithm. D2: current discovery instructions and authored/projected policy agree
 with the actual selection. D3: full documentation, original records, package pins
 and recovery remain valid; the new policy has exact recovery preimages.
+
+## Scoped documentation reconciliation
+
+On 14/11/2026 the owner authorized reconciling the two upstream commits, including
+their Git history, with the installed 0.8 line. R005 owns T009-T011; campaigns
+remain frozen and this work grants no product implementation or publication.
+
+S1: retain a3755ec and bf9c553 as ancestors and restore scoped validation without
+losing local hierarchy, entry records or read-only behavior. S2: qualify source
+and all eight product/two maintenance packages with project/profile pins unchanged and workplace revision 9 for the new platform pin.
+S3: select a coherent actual-root generation, preserve earlier record bytes,
+bindings and 0.7 recovery, and retain an exact bounded recovery map. A patch
+version records restoration of behavior omitted from the 0.8 integration.

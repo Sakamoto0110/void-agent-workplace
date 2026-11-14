@@ -5,6 +5,10 @@ $adapterModulePath = Join-Path $PSScriptRoot '..\src\VoidAgent.Adapters\VoidAgen
 $profilePath = Join-Path $PSScriptRoot 'fixtures\synthetic-profile\profiles\sample\profile.json'
 Import-Module $adapterModulePath -Force
 
+$platformVersion = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../version.json') -Raw | ConvertFrom-Json).version
+$publicVersion = ($platformVersion.Split('.')[0..2] -join '.')
+$components = $platformVersion.Split('.')
+$nextRevision = $publicVersion + '.' + ([int]$components[3] + 1)
 $script:assertions = 0
 
 function Assert-Equal {
@@ -37,7 +41,7 @@ try {
     Assert-Equal 14 $verification.CapabilityCount 'Capability count mismatch.'
     Assert-Equal 18 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
-    Assert-Equal '0.8.0.0' $verification.PlatformVersion 'Platform version mismatch.'
+    Assert-Equal $platformVersion $verification.PlatformVersion 'Platform version mismatch.'
 
     $whatIfRoot = Join-Path $resolvedTestRoot 'what-if'
     $whatIfInstall = Install-VoidAgentProfileAdapter `
@@ -55,7 +59,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'project-binding\scripts\runtime\schemas\platform\project-profile.schema.json') -PathType Leaf) 'Installed schema runtime is missing.'
     Assert-True (Test-Path -LiteralPath (Join-Path $codexRoot 'sample-review\SKILL.md') -PathType Leaf) 'Installed sample skill is missing.'
     $packageManifest = Get-Content -Raw -LiteralPath (Join-Path $codexRoot 'void-package.json') | ConvertFrom-Json
-    Assert-Equal '0.8.0.0' $packageManifest.platformVersion 'Package platform version mismatch.'
+    Assert-Equal $platformVersion $packageManifest.platformVersion 'Package platform version mismatch.'
     $installedVerifier = Join-Path $codexRoot 'project-binding\scripts\verify-platform.ps1'
     $verifyOutput = @(& $installedVerifier)
     $installedVerification = ($verifyOutput -join [Environment]::NewLine) | ConvertFrom-Json
@@ -63,8 +67,8 @@ try {
     $installedVersionScript = Join-Path $codexRoot 'project-binding\scripts\get-version.ps1'
     $versionOutput = @(& $installedVersionScript)
     $installedVersion = ($versionOutput -join [Environment]::NewLine) | ConvertFrom-Json
-    Assert-Equal '0.8.0.0' $installedVersion.version 'Installed runtime version mismatch.'
-    Assert-Equal '0.8.0' $installedVersion.publicVersion 'Installed public version mismatch.'
+    Assert-Equal $platformVersion $installedVersion.version 'Installed runtime version mismatch.'
+    Assert-Equal $publicVersion $installedVersion.publicVersion 'Installed public version mismatch.'
     $installedWorkflowScript = Join-Path $codexRoot 'project-binding\scripts\new-workflow-state.ps1'
     $workflowOutput = @(& $installedWorkflowScript `
         -RecordId installed-workflow `
@@ -172,14 +176,14 @@ try {
     $sourceVersionHash = (Get-FileHash -LiteralPath $sourceVersionPath).Hash
     $runtimeVersionHash = (Get-FileHash -LiteralPath $installedVersionPath).Hash
     $missingTargetOutput = @(& pwsh -NoProfile -NonInteractive -File $installedUpdater `
-        -Component revision -ExpectedVersion '0.8.0.0' 2>&1)
+        -Component revision -ExpectedVersion $platformVersion 2>&1)
     Assert-True ($LASTEXITCODE -ne 0) 'Installed updater must require an explicit product version path.'
     Assert-True (($missingTargetOutput -join ' ') -like '*VersionPath*') 'Missing target was not identified.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Missing target changed the installed version.'
 
     foreach ($updater in @($installedUpdater, (Join-Path $PSScriptRoot '..\scripts\update-version.ps1'))) {
         $blockedOutput = @(& pwsh -NoProfile -NonInteractive -File $updater `
-            -VersionPath $installedVersionPath -Component revision -ExpectedVersion '0.8.0.0' 2>&1)
+            -VersionPath $installedVersionPath -Component revision -ExpectedVersion $platformVersion 2>&1)
         Assert-True ($LASTEXITCODE -ne 0) 'A derived package version must not be writable through either updater.'
         Assert-True (($blockedOutput -join ' ') -like '*installed adapter package*') 'Derived package rejection was not identified.'
     }
@@ -188,9 +192,9 @@ try {
     $productVersionPath = Join-Path $resolvedTestRoot 'product-version.json'
     Copy-Item -LiteralPath $sourceVersionPath -Destination $productVersionPath
     $updatedProduct = (& $installedUpdater -VersionPath $productVersionPath `
-        -Component revision -ExpectedVersion '0.8.0.0' | Out-String) | ConvertFrom-Json
-    Assert-Equal '0.8.0.1' $updatedProduct.version 'Installed updater did not update the selected product.'
-    Assert-Equal '0.8.0.1' (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
+        -Component revision -ExpectedVersion $platformVersion | Out-String) | ConvertFrom-Json
+    Assert-Equal $nextRevision $updatedProduct.version 'Installed updater did not update the selected product.'
+    Assert-Equal $nextRevision (Get-Content -Raw -LiteralPath $productVersionPath | ConvertFrom-Json).version 'Selected product version was not persisted.'
     Assert-Equal $runtimeVersionHash (Get-FileHash -LiteralPath $installedVersionPath).Hash 'Product update changed package provenance.'
     Assert-Equal $sourceVersionHash (Get-FileHash -LiteralPath $sourceVersionPath).Hash 'Product update changed the VAW source version.'
 

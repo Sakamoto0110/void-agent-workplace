@@ -121,3 +121,10 @@ its runtime projection are byte-identical, with the new hash in activation and
 exact prior preimages in the finalized recovery mapping. Runtime docs and the
 complete workspace passed after these changes. This is a separate follow-up to
 R003's already recorded native acceptance; its earlier history is not rewritten.
+
+## Scoped documentation reconciliation
+
+The isolated reconciliation worktree is on codex/reconcile-scoped-docs. The merge
+retains a3755ec and its original bf9c553 merge. Preparation, source/package tests,
+recovery preimages and executed command logs are retained locally in generation
+scoped-docs-20261114. Completion is recorded only after actual-root acceptance.

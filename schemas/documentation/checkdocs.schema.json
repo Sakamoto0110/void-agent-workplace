@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Documentation checker configuration",
+  "type": "object",
+  "properties": {
+    "exclude": {"type":"array","items":{"type":"string"}},
+    "requiredDocuments": {"type":"array","items":{"type":"string"}},
+    "metadataSchema": {"type":"string"},
+    "closureDirectory": {"type":"string"},
+    "closureIndex": {"type":"string"},
+    "scopeId": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},
+    "scopes": {
+      "type":"array",
+      "items": {
+        "type":"object","additionalProperties":false,"required":["id","path","optional"],
+        "properties": {
+          "id":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},
+          "path":{"type":"string","minLength":1},
+          "optional":{"type":"boolean"}
+        }
+      }
+    },
+    "identityManifest":{"type":"string","minLength":1},
+    "identityBaseline":{"type":"string","minLength":1}
+  },
+  "dependentRequired": {
+    "scopes":["scopeId"],
+    "identityManifest":["scopeId"],
+    "identityBaseline":["scopeId","identityManifest"]
+  }
+}
