@@ -26,3 +26,14 @@ The only child group is [VAW-OPS-T001 and VAW-OPS-T002](TODO.md).
 Owner-authorized correction after the discovery sweep. The child group is
 VAW-OPS-T003, VAW-OPS-T004 and VAW-OPS-T005. This is new bounded correction work;
 it does not rewrite VAW-OPS-R001 or imply product adoption.
+
+## VAW-OPS-R003
+
+**Work ID:** VAW-OPS-R003
+**Parent:** none
+**Status:** active
+**Acceptance:** C1-C5 in the [canonical-root baseline](BASELINE.md#canonical-root-transition).
+**Child report:** none
+
+Commit and adopt VAW 0.8 at the original root with understandable discovery,
+bounded Events adoption and preserved recovery. The child group is T006/T007.

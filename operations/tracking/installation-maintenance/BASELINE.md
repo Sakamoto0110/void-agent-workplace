@@ -19,3 +19,22 @@ All three criteria concern this maintenance preparation, not acceptance of Pixie
 products or a blanket adoption of the model across projects. No commit or publication
 to an external service is requested. The maintenance evidence directory stores exact
 source preimages and a manifest of allowed editorial/selector changes.
+
+## Canonical root transition
+
+Owner-authorized on 14/11/2026: commit 0.8 before installing it in the original
+VAW folder, conduct validation autonomously, retain the clean 0.7 backup on D,
+and keep agent discovery understandable. The existing Events adoption remains
+bounded to PixieLib Events. No push, release or campaign activation is authorized.
+
+C1: The 0.8 source is committed and the target Git checkout matches the selected
+source; real projects are preserved in place. C2: fresh and prior-context routing
+produces a coherent active selection or an actionable bounded refusal, never an
+automatic rebind. C3: all eight Pixie packages, both maintenance adapters, both
+registry mirrors, native Events and full workspace documentation pass. C4: clean
+0.7 recovery and the prior selection remain inspectable; interruption/recovery
+retains new evidence and unrelated bindings. C5: actual post-cutover checks,
+record preservation and original campaign freezes pass before writers resume.
+
+The complete group is VAW-OPS-T006 (prepare/qualify) and VAW-OPS-T007 (apply/accept).
+Prior outcomes and their acceptance claims remain unchanged.

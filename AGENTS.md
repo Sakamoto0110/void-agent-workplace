@@ -13,3 +13,13 @@ checkouts share that remote identity. Product work keeps its existing owners.
 
 Preserve previous records and campaign freezes. A native binding or successful
 structural check does not authorize product implementation, resume or publication.
+
+## Installation transitions
+
+When `.local/installation.json` exists, run `./operations/installation.ps1` with
+PowerShell 7 before installation work. It reports the selected root and revisions.
+A retained copy or paused transition is an expected state, not a reason to repair
+bindings. Read [the transition guide](docs/agent-transition.md), preserve pending
+work and reconcile the active instructions. Never rewrite checkpoint pins, run an
+automatic force bind or resume a campaign to make an old context appear current.
+Product work resolves its own project profile through the selected workplace.

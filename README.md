@@ -321,3 +321,9 @@ hierarchical roadmap, six TODOs, optional tasklists, consolidated reports and
 preserved legacy entries. `tests/DocumentationTracking.Tests.ps1` checks the
 relationships and historical boundaries. See the [0.8 adoption procedure](docs/upgrade-0.8.md)
 before changing a consumer's profiles, bindings or packages.
+
+## Local installation transitions
+
+A configured installation exposes `operations/installation.ps1` for read-only
+selection discovery. See [agent transition guidance](docs/agent-transition.md)
+for fresh sessions, prior contexts, maintenance windows and retained copies.

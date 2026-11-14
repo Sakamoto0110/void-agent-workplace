@@ -7,16 +7,21 @@ does not activate it or prove that it is qualified for the new runtime.
 
 ## Current production selection
 
-The authorized real cutover completed on 14/11/2026. The active runtime is
-`C:\Users\Nekovih\dev\VAW-0.8.0`, platform 0.8.0.0. Void Workplace and its four
-Pixie projects use revision 7 and the eight editorial1 packages. The canonical
-launcher remains in the original governance tree; its activation receipt selects
-the current runtime. Product repositories remain at their original locations.
+Resolve the actual selection with `operations/installation.ps1` when a local
+installation context is configured. The canonical workplace activation owns
+the selected runtime root, profile/workplace revision, package set and receipts.
+A version quoted in an old guide or evidence file is not the current selector.
 
-The original VAW runtime, prior packages, private recovery configuration and full
-backup are retained for recovery. They are not the current production selection.
-The initial isolated evaluation preceded the separately authorized real cutover;
-old evaluation receipts retain their original scope and are not live instructions.
+The earlier 14/11/2026 cutover selected platform 0.8.0.0 at VAW-0.8.0 with
+revision 7 and editorial1 packages. Canonical-root adoption is separately
+authorized work tracked by VAW-OPS-R003. Its real completion is recorded only
+after the actual-root checks pass. Product repositories remain at their original
+locations. The clean 0.7 installation on the D drive is retained for recovery.
+
+The [transition guide](agent-transition.md) explains retained copies, paused
+writers, old session contexts and explicit scope adoption. Qualification receipts
+describe the paths and content actually tested. Preserve their original evidence;
+new locations receive new receipts rather than rewritten old provenance.
 
 ## Native installation maintenance
 

@@ -62,3 +62,10 @@ and completion receipt are retained at:
 
 Any STOP receipt overrides a claim of complete execution. The final appended
 record set is validated separately before the final completion receipt.
+
+## Canonical root preparation
+
+The owner requested a committed 0.8 source before transferring to the original
+root. A separate generation prepares explicit installation discovery and the
+location-specific configuration. Qualification and real activation are pending;
+no earlier receipt is rewritten to claim the new paths were already tested.

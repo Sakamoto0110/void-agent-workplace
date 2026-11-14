@@ -11,6 +11,13 @@ Set-StrictMode -Version Latest
 try {
     $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('/','\')
     $prefix = $root + [IO.Path]::DirectorySeparatorChar
+    # A local context identifies one active installation; retained copies stay inspectable.
+    if (Test-Path -LiteralPath (Join-Path $root '.local/installation.json') -PathType Leaf) {
+        $contextOutput = & (Join-Path $PSScriptRoot 'installation.ps1')
+        $contextExit = $LASTEXITCODE
+        if ($contextExit -ne 0) { $contextOutput | Write-Output; exit $contextExit }
+    }
+
     function LocalPath([string]$value) {
         $path = [IO.Path]::GetFullPath($value)
         if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Maintenance paths must remain inside this installation.' }

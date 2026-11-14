@@ -1,6 +1,6 @@
 # Native maintenance route
 
-This guide belongs only to the VAW-0.8.0 installation-maintenance scope.
+This guide belongs to the selected VAW installation-maintenance scope.
 Use `operations/maintenance.ps1` from that repository root with PowerShell 7.
 The entrypoint resolves the dedicated vaw-maintenance profile and private registry,
 then invokes native package discovery or the checker selected by the profile.
@@ -31,3 +31,11 @@ SelectionPath is a qualification override for a reviewed selection inside this
 installation. Ordinary operation uses the default .local/maintenance/active.json.
 The wrapper rejects foreign repository selections, altered packages/registry or
 configuration pins. It exposes read/check actions only; it grants no write authority.
+
+## Selection changes
+
+When `.local/installation.json` exists, the maintenance entry first checks
+installation discovery. A retained installation returns the selected active root
+and refuses normal maintenance there. Preserve pending work and follow
+[transition guidance](../../../docs/agent-transition.md). Inspection of historical
+records does not authorize cross-version continuation or new writes in a retained copy.

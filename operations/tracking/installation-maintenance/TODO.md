@@ -47,3 +47,21 @@
 **Acceptance:** Validate installed behavior and failure boundaries, resume the critical sweep, and preserve records, old recovery and unchanged Pixie bindings/packages.
 **Child report:** none
 
+
+## VAW-OPS-T006
+
+**Work ID:** VAW-OPS-T006
+**Parent:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
+**Status:** active
+**Acceptance:** Prepare committed source, explicit discovery, aligned packages and a successful isolated recovery rehearsal.
+**Child report:** none
+
+Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
+
+## VAW-OPS-T007
+
+**Work ID:** VAW-OPS-T007
+**Parent:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
+**Status:** planned
+**Acceptance:** Apply only qualified changes under writer blocks, verify actual roots and preserved records, and accept C1-C5 before release.
+**Child report:** none
