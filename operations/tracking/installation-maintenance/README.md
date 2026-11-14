@@ -5,8 +5,8 @@ installation. It records the owner's actual editorial correction and adoption
 preparation request; it is not a laboratory, a product migration or imported test data.
 
 The single canonical hierarchy is [ROADMAP](ROADMAP.md) -> [TODO](TODO.md).
-The two small TODO items need no TASKLIST. Future large TODOs may acquire a
-selected tasklist whose tasks point to their TODO, without another scheduler.
+Small TODO items need no TASKLIST. A large TODO may acquire a selected
+tasklist whose tasks point to that TODO, without another scheduler.
 The scope owns installation maintenance only. The existing Pixie workspace and
 project planners retain every product work item, status, identity and gate.
 There is no duplicated Pixie objective or new parent for an existing product task.
