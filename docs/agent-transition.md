@@ -51,7 +51,8 @@ The original 0.7 backup remains separate from the 0.8 candidate. Recovery restor
 a coherent set of runtime/configuration/bindings while retaining newer records
 and evidence. A previous project snapshot must not overwrite more recent work.
 
-Tool launch errors can be corrected with diagnostics retained. Genuine VAW,
-binding, record or preservation failures stop the affected transition with its
-writer blocks retained. Report the concrete failure; do not silently switch to
-another checkout or relax the validation rule that failed.
+On a tooling, VAW, binding, record or preservation failure, retain diagnostics
+and pause the affected writes while investigating. Continue corrective work only
+within the current owner authorization, preserve recovery and rerun the failed
+checks. Never silently switch checkouts or relax a failed validation rule.
+Unresolved ambiguity is deferred explicitly; it is not fabricated acceptance.
