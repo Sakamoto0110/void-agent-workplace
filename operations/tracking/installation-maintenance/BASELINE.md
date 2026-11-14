@@ -38,3 +38,16 @@ record preservation and original campaign freezes pass before writers resume.
 
 The complete group is VAW-OPS-T006 (prepare/qualify) and VAW-OPS-T007 (apply/accept).
 Prior outcomes and their acceptance claims remain unchanged.
+
+## Post-transfer activation hardening
+
+The owner's 14/11/2026 instruction authorizes investigation and correction of
+VAW failures while completing the original-root transition. The critical review
+identified the legacy installer replacing qualified activation metadata and three
+current guides retaining preparation wording. R004 owns the bounded follow-up;
+its single TODO is T008. Earlier R003 membership and acceptance remain historical.
+
+D1: refuse unsafe legacy replacement before any write while retaining the 0.7
+algorithm. D2: current discovery instructions and authored/projected policy agree
+with the actual selection. D3: full documentation, original records, package pins
+and recovery remain valid; the new policy has exact recovery preimages.

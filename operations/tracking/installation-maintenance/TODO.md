@@ -67,3 +67,12 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Evidence:** [Actual-root acceptance](EVIDENCE.md#canonical-root-acceptance).
 **Acceptance:** Apply only qualified changes under writer blocks, verify actual roots and preserved records, and accept C1-C5 before release.
 **Child report:** none
+
+## VAW-OPS-T008
+
+**Work ID:** VAW-OPS-T008
+**Parent:** [VAW-OPS-R004](ROADMAP.md#vaw-ops-r004)
+**Status:** completed
+**Acceptance:** Qualify/apply the read-only legacy guard and current guidance, preserve records/policy recovery and validate D1-D3.
+**Child report:** none
+**Evidence:** [Qualified hardening](EVIDENCE.md#post-transfer-activation-hardening).

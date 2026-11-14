@@ -38,3 +38,15 @@ it does not rewrite VAW-OPS-R001 or imply product adoption.
 
 Commit and adopt VAW 0.8 at the original root with understandable discovery,
 bounded Events adoption and preserved recovery. The child group is T006/T007.
+
+## VAW-OPS-R004
+
+**Work ID:** VAW-OPS-R004
+**Parent:** none
+**Status:** completed
+**Acceptance:** D1-D3 in the [hardening baseline](BASELINE.md#post-transfer-activation-hardening).
+**Child report:** VAW-OPS-REPORT-R004-1
+**Evidence:** [Qualified hardening](EVIDENCE.md#post-transfer-activation-hardening).
+
+Prevent legacy activation from discarding qualified metadata and reconcile current
+discovery guidance. The complete child group is T008.

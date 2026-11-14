@@ -31,3 +31,13 @@
 **Work:** [VAW-OPS-R003](ROADMAP.md#vaw-ops-r003)
 **Summary:** VAW 0.8 now occupies the original installation folder, with revision-8 Pixie bindings/packages, clear retained-copy discovery and preserved recovery.
 **History:** [Canonical-root closure](HISTORY.md#vaw-ops-h004)
+
+## VAW-OPS-L004
+
+**Record ID:** VAW-OPS-L004
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C004
+**Date:** 14/11/2026 07:26 -03:00
+**Work:** [VAW-OPS-R004](ROADMAP.md#vaw-ops-r004)
+**Summary:** Legacy activation now preserves the qualified installation through a clear refusal; current guidance and policy follow the active selection.
+**History:** [Activation hardening closure](HISTORY.md#vaw-ops-h005)

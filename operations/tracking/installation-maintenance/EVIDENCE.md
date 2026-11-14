@@ -102,3 +102,22 @@ resumption or unconstrained-agent behavior is accepted here. Writer leases cover
 selected existing files, not arbitrary new files or power loss; final membership
 checks supplement them. The entire 0.7 disk restore was not performed. Campaigns
 remain frozen for the documented preventive nesting/finalizer risk.
+
+## Post-transfer activation hardening
+
+At 14/11/2026 07:26 -03:00, direct code inspection confirmed that the pre-0.8 Activate.ps1
+replaced activation metadata without package inventories, source qualification or
+Events selection and projected the legacy policy. No harmful production invocation
+was performed. An isolated guard qualification proved zero writes for requested
+0.8 initialization, replacement of a selected 0.8 generation and an unqualified
+downgrade. The unchanged 0.7 algorithm still reached its private test stub. The
+actual guarded command returned qualified_activation_required (exit 14), created
+no activation artifact and preserved bindings. Selected binding/resolution uses
+vaw.ps1; qualified cutover/recovery remains the installation path.
+
+The adoption guide now names the selected root. The governance README describes
+selected revision ownership and the legacy refusal. The authored 0.8 policy and
+its runtime projection are byte-identical, with the new hash in activation and
+exact prior preimages in the finalized recovery mapping. Runtime docs and the
+complete workspace passed after these changes. This is a separate follow-up to
+R003's already recorded native acceptance; its earlier history is not rewritten.

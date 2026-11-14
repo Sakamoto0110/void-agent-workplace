@@ -32,7 +32,7 @@ the default machine registry: the retained old checkout has the same identity.
 The maintenance entrypoint pins this installation and verifies its selected package,
 private binding and profile-derived tracking configuration before native discovery.
 
-From the VAW-0.8.0 repository root, use PowerShell 7:
+From the selected VAW repository root, use PowerShell 7:
 
 ```powershell
 ./operations/maintenance.ps1 -Action resolve -Agent codex
@@ -47,7 +47,8 @@ guide are exposed through the resolved profile's authority routes. The maintenan
 selection lives at `.local/maintenance/active.json`; the canonical workplace
 activation receipt links to it without changing Pixie membership or registry pins.
 The scope is `operations/tracking/installation-maintenance`. Existing product
-planning remains legacy; expansion requires its own explicit scope and validation.
+planning keeps its existing owners. Events has a separately selected scope; further
+expansion requires its own explicit scope and validation.
 
 The following stages describe the general qualified transition procedure. A future
 transition still needs its own authorization; the completed cutover is not blanket

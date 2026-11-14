@@ -80,3 +80,22 @@ The complete child group VAW-OPS-T006/T007 reported once as
 VAW-OPS-REPORT-R003-1. Parent acceptance was checked separately. Earlier entries,
 corrections, dates, reports and evidence remain unchanged. Events adoption has its
 own project owner and closure; this record does not duplicate its scheduler.
+
+## VAW-OPS-H005
+
+**Record ID:** VAW-OPS-H005
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C004
+**Date:** 14/11/2026 07:26 -03:00
+**Work:** [VAW-OPS-R004](ROADMAP.md#vaw-ops-r004)
+**Outcome:** completed
+**Summary:** Protected qualified activation from the legacy installer and corrected current discovery/policy wording.
+**Reason:** The critical review found a legacy replacement path and stale preparation guidance during final canonical-root acceptance.
+**Evidence:** [Hardening tests and actual refusal](EVIDENCE.md#post-transfer-activation-hardening).
+**Limitations:** The old installer intentionally refuses 0.8 activation; selected resolution/binding and qualified cutover/recovery are supported. The unchanged 0.7 dispatch was probed, not a new full 0.7 installation.
+**Planning baseline:** [D1-D3 and the single T008 child](BASELINE.md#post-transfer-activation-hardening).
+**Acceptance:** D1 passed isolated zero-write refusals and preserved 0.7 dispatch; D2 passed current guide/policy reconciliation; D3 passed full documentation, retained bindings/records and exact policy recovery preimages.
+
+The T008 group reports once as VAW-OPS-REPORT-R004-1. Earlier R003 closure,
+membership, timestamps and evidence remain unchanged.
