@@ -51,3 +51,23 @@
 **Work:** [VAW-OPS-R005](ROADMAP.md#vaw-ops-r005)
 **Summary:** Restored scoped documentation checks while preserving the 0.8 hierarchy, records and project bindings. The qualified installation is now 0.8.1.0.
 **History:** [Reconciliation closure](HISTORY.md#vaw-ops-h006)
+
+## VAW-OPS-L006
+
+**Record ID:** VAW-OPS-L006
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C006
+**Date:** 15/11/2026 13:28 -03:00
+**Work:** [VAW-OPS-R006](ROADMAP.md#vaw-ops-r006)
+**Summary:** Selected VAW 0.9.0.0, profile revision 9 and workplace revision 10 with generic baseline lifecycle, explicit workspace SDK checks and retained prior installation evidence.
+**History:** [Baseline deployment closure](HISTORY.md#vaw-ops-h007)
+
+## VAW-OPS-L007
+
+**Record ID:** VAW-OPS-L007
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C007
+**Date:** 15/11/2026 14:52 -03:00
+**Work:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
+**Summary:** Selected VAW0.10.1.0, profiles10 and workplace12 with manual baseline propagation, snapshot output slots and qualified same-notice retry.
+**History:** [Manual propagation closure](HISTORY.md#vaw-ops-h008)

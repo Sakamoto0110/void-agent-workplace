@@ -62,3 +62,33 @@ discovery guidance. The complete child group is T008.
 
 Reconcile the scoped documentation commits with the installed 0.8 line. The
 complete child group is T009, T010 and T011.
+
+## VAW-OPS-R006
+
+**Work ID:** VAW-OPS-R006
+**Parent:** none
+**Status:** completed
+**Acceptance:** B1-B4 in the [baseline management criteria](BASELINE.md#baseline-management-and-workspace-admission).
+**Child report:** VAW-OPS-REPORT-R006-1
+
+Owner-authorized implementation and workspace deployment on 15 November 2026.
+The child group is T012, T013 and T014. The capability must stay independent of
+Pixie; project-specific SDK interpretation remains in consumer governance.
+Existing product work, comparison SDKs, old packages and historical records
+remain preserved. Direct unintegrated tool paths are not claimed contained.
+**Evidence:** [Baseline deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+
+## VAW-OPS-R007
+
+**Work ID:** VAW-OPS-R007
+**Parent:** none
+**Status:** completed
+**Acceptance:** P1-P4 in the [manual propagation criteria](BASELINE.md#manual-baseline-propagation).
+**Child report:** VAW-OPS-REPORT-R007-1
+
+Complete the operational propagation missing from the initial baseline authority:
+one explicit owner notice must coordinate eligible workspaces, prepare and verify
+their inputs, and report partial completion honestly. T015-T017 form the group.
+The owner authorized implementation on 15 November 2026. A future watcher can
+invoke this same command; no background watcher or heartbeat is introduced here.
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).

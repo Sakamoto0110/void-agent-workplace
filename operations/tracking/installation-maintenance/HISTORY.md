@@ -121,3 +121,42 @@ revision 8; only the workplace definition/binding advances to revision 9 for the
 exact 0.8.1.0 platform pin. Prior closures and checkpoint identities remain intact.
 Campaigns remain preventively frozen because possible nesting and finalizer
 ambiguity could confuse records; this does not claim nesting was observed.
+
+## VAW-OPS-H007
+
+**Record ID:** VAW-OPS-H007
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C006
+**Date:** 15/11/2026 13:28 -03:00
+**Work:** [VAW-OPS-R006](ROADMAP.md#vaw-ops-r006)
+**Outcome:** completed
+**Summary:** Implemented generic baseline ownership and deployed the qualified 0.9.0.0 workspace generation with explicit SDK consumption checks.
+**Reason:** The owner required VAW to propagate and enforce an approved baseline across execution workspaces while remaining independent of Pixie.
+**Evidence:** [Actual deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+**Limitations:** Local governed CLI paths; source-anchor/catalog-only coverage for three producer contexts; no GUI acceptance, automatic watcher/heartbeat/report queue, fresh producer release, publication or unrestricted-shell containment.
+**Planning baseline:** [B1-B4 and T012-T014](BASELINE.md#baseline-management-and-workspace-admission).
+**Acceptance:** B1 qualified generic lifecycle and adapter parity; B2 proved native/managed SDK use within declared routes; B3 verified the actual selected generation and retained recovery; B4 preserved explicit coverage and follow-up boundaries.
+
+The complete child group reports once as VAW-OPS-REPORT-R006-1. Source remains a
+local implementation branch with exact content receipts; no commit or remote
+release is implied. Existing product work and historical closures are preserved.
+
+## VAW-OPS-H008
+
+**Record ID:** VAW-OPS-H008
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C007
+**Date:** 15/11/2026 14:52 -03:00
+**Work:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
+**Outcome:** completed
+**Summary:** Implemented and deployed the manual baseline coordinator with pinned project recipes, guarded workspace reconciliation, preserved output slots and explicit partial results.
+**Reason:** The owner authorized one explicit notification to drive propagation; a later watcher should automate that same entrypoint.
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).
+**Limitations:** Local Windows governed CLI; context-only producer sync; no watcher, heartbeat, GUI acceptance, publication, unrestricted-shell containment or general manual-effect disposition.
+**Planning baseline:** [P1-P4 and T015-T017](BASELINE.md#manual-baseline-propagation).
+**Acceptance:** P1 qualified coordination and partial outcomes; P2 preserved identity/cache boundaries and safe retry; P3 proved a real two-SDK transition and native adapter parity; P4 verified actual selected routes, repeated notice, recovery and preserved bytes.
+
+The complete child group reports once as VAW-OPS-REPORT-R007-1. Existing
+campaign freezes, historical closures and unrelated product work are preserved.

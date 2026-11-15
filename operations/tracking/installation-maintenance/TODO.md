@@ -86,6 +86,65 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Child report:** none
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
 
+## VAW-OPS-T012
+
+**Work ID:** VAW-OPS-T012
+**Parent:** [VAW-OPS-R006](ROADMAP.md#vaw-ops-r006)
+**Status:** completed
+**Acceptance:** Implement and qualify generic baseline capture, approval, serialized activation, rollback, workspace/cache admission, trusted operation inspection and exact receipts without changing shared record v1 semantics.
+**Child report:** none
+**Evidence:** [Baseline deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+
+## VAW-OPS-T015
+
+**Work ID:** VAW-OPS-T015
+**Parent:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
+**Status:** completed
+**Acceptance:** Implement the generic notice/propagation coordinator, pinned recipes, generation guards, safe output slots and resumable per-workspace receipts with qualified negative cases.
+**Child report:** none
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).
+
+
+## VAW-OPS-T016
+
+**Work ID:** VAW-OPS-T016
+**Parent:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
+**Status:** completed
+**Acceptance:** Qualify installed native parity and a real transition between different SDK payloads in the same registered workspace while preserving its earlier cache and source.
+**Child report:** none
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).
+
+
+## VAW-OPS-T017
+
+**Work ID:** VAW-OPS-T017
+**Parent:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
+**Status:** completed
+**Acceptance:** Select the qualified new installation and recipe, invoke the coordinator through the actual workspace launcher, and verify progress, repeat behavior, preservation and documentation.
+**Child report:** none
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).
+
+
+## VAW-OPS-T013
+
+**Work ID:** VAW-OPS-T013
+**Parent:** [VAW-OPS-R006](ROADMAP.md#vaw-ops-r006)
+**Status:** completed
+**Acceptance:** Qualify matching native Codex/Claude packages and project-owned SDK integrations, including actual consumer use and rejection of stale effective configuration, while preserving unrelated source/settings.
+**Child report:** none
+**Evidence:** [Baseline deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+
+
+## VAW-OPS-T014
+
+**Work ID:** VAW-OPS-T014
+**Parent:** [VAW-OPS-R006](ROADMAP.md#vaw-ops-r006)
+**Status:** completed
+**Acceptance:** Stage and qualify the new profile/workplace generation, rehearse coherent recovery, activate through the owned transition, and verify live discovery/adoption and preserved prior evidence. Report enforcement coverage separately from general product acceptance.
+**Child report:** none
+**Evidence:** [Baseline deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+
+
 ## VAW-OPS-T010
 
 **Work ID:** VAW-OPS-T010

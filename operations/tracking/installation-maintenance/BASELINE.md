@@ -64,3 +64,54 @@ and all eight product/two maintenance packages with project/profile pins unchang
 S3: select a coherent actual-root generation, preserve earlier record bytes,
 bindings and 0.7 recovery, and retain an exact bounded recovery map. A patch
 version records restoration of behavior omitted from the 0.8 integration.
+
+## Baseline management and workspace admission
+
+On 15/11/2026 the owner authorized implementing and deploying generic VAW
+baseline ownership, explicitly including SDK selection in execution workspaces.
+R006 owns T012-T014. Product source fixes, cleanup, publication and campaign
+resumption are outside this scope. The exact implementation and retained
+evidence are under `.local/baseline-implementation-20261115`.
+
+B1: qualify capture, required-evidence approval, serialized activation/rollback,
+isolated contexts, source/artifact drift and workspace/cache ownership, with
+equal installed Codex/Claude semantics. Keep shared record v1 unchanged.
+
+B2: verify an actual native SDK consumer's compiled and loaded identities and
+an isolated Editor build's effective SDK/package inputs. Source-anchor/catalog
+inspection of Engine/Inspector/Lib is explicitly narrower than build or process
+acceptance. Preserve existing product edits, settings and comparison exports.
+
+B3: qualify ten installed packages, select the coherent profile9/workplace10
+generation, verify actual-root native discovery and baseline operation, retain
+old packages and execute bounded control and retained-runtime recovery checks.
+
+B4: document operation-boundary enforcement and unintegrated path limits.
+Record the owner's watcher/heartbeat/durable-delivery direction as follow-up
+design; do not claim an installed daemon, automatic propagation or report queue.
+
+## Manual baseline propagation
+
+On 15/11/2026 the owner authorized the coordinator after clarifying that a watcher
+would merely automate the explicit notification. R007 owns T015-T017; prior R006
+acceptance remains the initial command-driven authority and does not imply that
+the missing coordinator existed then.
+
+P1: a single explicit call accepts an already approved target or reconciles the
+current generation, follows pinned project recipes, preserves isolated contexts,
+and records every eligible workspace's outcome. Cycles, missing required inputs,
+busy workspaces, failed steps and concurrent changes cannot become full success.
+
+P2: preserve existing policy/snapshot/registration identity and old output bytes.
+Snapshot-specific output slots and expected-generation guards remain effective
+for subsequent direct calls. Retry verifies current evidence and respects each
+operation's retry contract; interruption never invents a completed step.
+
+P3: prove native Codex/Claude parity and a real SDK43dd-to-SDK7115 transition in
+one isolated registered consumer, including compiled/loaded identity and retained
+earlier cache. Keep the live approved product set unchanged during qualification.
+
+P4: deploy a qualified installation and pinned project recipe, execute current
+baseline propagation through the live launcher, and verify repeated notice,
+documentation and preserved product/history/comparison bytes. Source-only
+inspection, build consumption and running application adoption remain separate.

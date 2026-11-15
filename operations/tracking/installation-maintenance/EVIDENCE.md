@@ -146,3 +146,96 @@ cover partial apply/recovery, retries and unknown-drift refusal. Qualification
 receipts and command hashes belong to local deployment scoped-docs-0.8.1-r8.
 No push or release was performed. This is Windows qualification; no new Linux
 execution or full-disk restoration is claimed.
+
+## Baseline deployment acceptance
+
+At 15/11/2026 13:28 -03:00, the actual canonical installation selected VAW 0.9.0.0,
+product profile revision 9 and workplace revision 10. Eight product and two maintenance packages
+resolve through the qualified r2 inventory. Both native adapters discover the
+same baseline contract. Nineteen actual-selection checks passed, including the
+old-package/new-binding refusal and retained-runtime routing.
+
+B1 passed 26 existing source regression suites, 61 focused core assertions,
+7 real path/reparse negatives and 75 final installed adapter assertions. Exact
+source/package hashes and original failed/interrupted attempts are retained in
+`.local/deployments/baseline-0.9.0-r9/package-qualification-r2.json` and
+`.local/baseline-implementation-20261115`. The shared record v1 contract is unchanged.
+
+B2 passed 17 installed-baseline qualification steps: canonical enrollment,
+explicit Editor preparation/build, actual native consumer configure/compile/run,
+and final snapshot verification. The Editor built with zero warnings/errors in an
+owned output slot. The native consumer observed header/native identities and
+the loaded DLL SHA-256. Baseline generation 1 selects snapshot
+`d954b93350159047136faf6b03925f9b05e867605317b5d081270de79d9097de`:
+SDK7115 product 0.3.1.0, paired Editor0b0 product 0.3.0.0 and exact managed dependencies.
+Engine/Inspector/Lib adoption is source-anchor/catalog context only, not an
+ordinary build-cache or running-process claim. Dirty producer export is refused;
+no fresh producer release was certified from the current source edits.
+
+B3 passed the exact 19-control migration/recovery rehearsal and six actual
+retained 0.8 runtime/maintenance checks. Old packages, original metadata and
+failed attempts remain available. The retained checkout now follows the one
+canonical selector. Product HEAD/status matches the initial ledger; 27 dirty or
+untracked product-file hashes match the implementation checkpoint. All 758
+protected comparison files match the prior audit and membership is unchanged.
+No product source/settings changes, existing-artifact deletion, commit or push
+were performed by this deployment.
+
+B4 records operation-boundary coverage in DEPLOYMENT.md. Direct IDE/shell and
+original GUI paths remain outside enforcement. Recorded adoption is not a
+continuous process observation. Watcher, heartbeat, durable report delivery and
+explicit existing-workspace output-slot transition are follow-up design, not
+installed functionality. Future runtime/diagnostic/dev SDK profiles remain plans.
+
+T012-T014 report once as VAW-OPS-REPORT-R006-1. Parent acceptance was separately
+checked against B1-B4. Prior records, dates and campaign freezes keep their
+meaning. Qualification is local Windows evidence, not publication, Linux, GUI
+opening or full-disk recovery acceptance.
+
+## Manual propagation acceptance
+
+At 15/11/2026 14:52 -03:00, the canonical workspace selected VAW0.10.1.0, product
+profiles10 and workplace12. The original baseline policy, approved snapshot
+and generation1 remain selected. The additional pinned propagation plan is an
+explicit project recipe; it does not authorize arbitrary dropped SDK payloads.
+
+P1-P2: source and installed Codex/Claude qualification covers ordered consumer
+recipes, current-workspace membership, guards, partial failures, retry policy,
+stale notices and retained evidence. Exact source/package hashes and focused
+results are in `.local/deployments/baseline-propagation-0.10.1-r10/package-qualification.json`.
+Idempotent uncertain steps are reexecuted and verified; manual effects stay
+blocked without a general disposition API. No journal editing is recommended.
+
+P3: `.local/baseline-propagation-r2-20261115/workspace/QUALIFICATION.json` records
+an actual SDK43dd-to-SDK7115 transition through one registered native consumer,
+compiled/loaded identities and preservation of the earlier output slot.
+This is separate SDK-only qualification, not a live product baseline promotion.
+
+P4: 26 actual-root checks passed. A single installed notice
+completed all five registered current workspace recipes. Repeating that notice
+kept the generation and completed-step attempt counts unchanged. Subsequent
+direct native operations used the adopted snapshot slot; historical evidence
+copies remained intact. Editor qualification is an isolated managed build;
+Engine/Inspector/Lib are source-anchor/catalog context only. No running Editor
+or GUI opening acceptance is implied.
+
+The deployment preserved 355 legacy cache files,
+27 preexisting dirty/untracked product-file hashes, product HEAD/status and all
+758 protected comparison files. The correction
+qualification links the prior unchanged eight launcher and six retained0.9 runtime
+checks, plus its fresh exact control recovery rehearsal. Evidence is rooted at
+`.local/baseline-propagation-r2-20261115`, with explicit links to the first attempt.
+Old packages, selectors, source preimages and previous records remain available.
+
+Initial0.10.0 live qualification blocked a legitimate shared-output sequence:
+Editor prepare and build both declare editor-selection.json. Patch0.10.1 accepts
+the earlier output only through a later passed writer with a fully fresh proof.
+The original failed aggregate and operation receipts were preserved, then the
+same notice resumed under the corrected selected runtime. Isolated real Editor
+prepare/build and repeat checks qualified this correction before cutover.
+
+T015-T017 report once as VAW-OPS-REPORT-R007-1; parent acceptance is P1-P4.
+The watcher can call this coordinator later but is not installed. Heartbeat,
+durable transport, producer publication, direct IDE/shell enforcement and GUI
+reopening are not part of this acceptance. Source is local and uncommitted;
+no remote release is implied. Earlier R006 closure retains its original scope.
