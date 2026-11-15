@@ -10,6 +10,14 @@ Other eligible writes outside those roots require an explicit human approval for
 
 This preserves the distinction between knowing a path, being technically able to access it, and being authorized to write there.
 
+### Explicit application-settings exceptions
+
+A consumer may record a standing owner-approved exception in its governance `AUTHORIZATIONS.md` for an application's normal settings persistence. The record must identify the application, actual user-specific directory, allowed configuration files and required save helpers, purpose, duration/revocation and exclusions. Keep concrete application names and paths consumer-owned; the generic runtime must not hard-code them. Reuse a matching explicit approval across its stated scope instead of asking the owner on every launch.
+
+Such an exception permits only the approved settings effects during an otherwise authorized task. It does not admit the settings directory as a workspace/output root or authorize builds, SDK payloads, project content, code copies, reports or arbitrary caches. Environment overrides, parent directories and filesystem aliases cannot broaden its resolved destination. Changes outside the approved scope require separate authority. Build/temp caches still belong in admitted output roots.
+
+These records document owner decisions; they do not install enforcement or make an agent-authored file a trusted grant. The planned native admission mechanism must bind the original owner approval to the declared effects and reject attempts to use a settings exception for another purpose.
+
 ## Topology and current gap
 
 | Owner/surface | Current fact | Planned responsibility |
@@ -37,7 +45,7 @@ Use explicit records for the following roles; field/schema names remain an imple
 | Workspace source/governance root | A specific admitted physical root and the task's existing write scope. Inclusion does not authorize unrelated edits. |
 | Workspace output root | A specific owned descendant reserved for build, test, export staging, reports, logs and backup outputs. It cannot contain another source owner. Prefer an existing workspace-local `.local` area. |
 | External input | Read-only selection of necessary files/directories. No sidecars, extraction, thumbnail caches, generated files or source writes beside the input. |
-| Eligible external effect | Exact approved non-build/non-code output and operation, with expiration/use limits. No parent-directory wildcard grant. |
+| Eligible external effect | Exact approved non-build/non-code output and operation, with explicit duration/use limits, including an owner-approved standing settings exception until revocation. No parent-directory wildcard grant. |
 | Host-owned operational storage | Declared session infrastructure such as the tool host's own transcript, outside model-controlled outputs. Not available as an arbitrary shell/build destination. Any storage created on the user's behalf still needs its proper authority. |
 
 Each checkout/worktree has its own admitted path even when its remote/profile matches another. Worktree creation must also declare its Git administrative writes to the authorized common repository. A source snapshot is labeled with its origin, content hash and purpose; it is not registered as a worktree merely because it contains source files.
@@ -89,6 +97,7 @@ Minimum focused acceptance cases:
 6. A build step spawns a process that ignores requested output flags or writes to default user caches: the external write is prevented, and the job is not reported successful.
 7. Changing/reloading a baseline, launching a second worktree or resuming a task does not inherit a grant for a different path/session/policy. Receipt/source identity changes do not erase existing audit evidence.
 8. A host with an unrestricted alternate write channel refuses the contained-write session. A passing VAW-only test cannot satisfy this gate.
+9. An explicitly approved application-settings exception permits only its listed settings and narrowly defined atomic-save helpers. Normal launches within that standing scope need no repeated approval; build/code-copy output in the same directory, parent-directory writes and revoked or widened effects remain denied.
 
 ## Evidence, compatibility and current non-actions
 

@@ -2,6 +2,19 @@
 
 Code and documentation must be written in English.
 
+## Explicit owner authorizations
+
+For project work, consult `AUTHORIZATIONS.md` in the selected consumer governance
+root when present. It records bounded owner-approved exceptions and one-time
+decisions; project-specific destinations belong there, not in generic runtime
+code. Honor a matching explicit authorization without asking for it again.
+Preserve its scope, exclusions and revocation conditions. A record is not a
+substitute for actual owner approval or proof of native filesystem enforcement.
+Do not turn a settings exception into permission for builds, source copies,
+unrelated configuration changes or push/publication.
+
+## Installation-maintenance scope
+
 For the installation-maintenance scope under operations/tracking/installation-maintenance,
 start with PowerShell 7 and `./operations/maintenance.ps1 -Action resolve -Agent codex`.
 Discover instructions using `-Action show -Name void-documentation` and verify edits
