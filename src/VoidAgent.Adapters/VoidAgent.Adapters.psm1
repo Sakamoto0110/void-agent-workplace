@@ -96,6 +96,10 @@ function Read-VoidAgentAdapterPlan {
         }
         $selectionKeys[[string]$selection.id] = [string]$selection.version
     }
+    if ($selectionKeys.ContainsKey('baseline-propagation') -and
+        (-not $selectionKeys.ContainsKey('baseline-management') -or $selectionKeys['baseline-management'] -cne '1')) {
+        throw "Profile '$($profile.id)': baseline-propagation/1 requires baseline-management/1."
+    }
 
     $globalSkills = @()
     foreach ($skill in @($agentManifest.skills)) {

@@ -279,6 +279,11 @@ function Test-VoidAgentPlatform {
             Add-VoidAgentValidationError -Errors $errors `
                 -Message "Profile '$profileId' selects duplicate capabilities."
         }
+        if ($selectedCapabilityIds -ccontains 'baseline-propagation' -and
+            @($composition.capabilities | Where-Object { $_.id -ceq 'baseline-management' -and $_.version -ceq '1' }).Count -ne 1) {
+            Add-VoidAgentValidationError -Errors $errors `
+                -Message "Profile '$profileId': baseline-propagation/1 requires baseline-management/1."
+        }
         foreach ($selection in @($composition.capabilities)) {
             $capabilityId = [string]$selection.id
             if (-not $capabilityById.ContainsKey($capabilityId)) {

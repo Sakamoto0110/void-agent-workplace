@@ -3,6 +3,19 @@
   "schemaVersion": 1,
   "capabilities": [
     {
+      "id": "baseline-propagation",
+      "version": "1",
+      "contractIds": ["void.baseline-propagation/1"],
+      "contractPaths": ["contracts/baseline/propagation-contract.md"],
+      "schemaPaths": [
+        "schemas/baseline/propagation-plan.schema.json",
+        "schemas/baseline/propagation-receipt.schema.json",
+        "schemas/baseline/output-layout.schema.json",
+        "schemas/baseline/output-slot.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
       "id": "baseline-management",
       "version": "1",
       "contractIds": ["void.baseline/1"],

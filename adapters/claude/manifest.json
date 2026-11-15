@@ -4,6 +4,16 @@
   "agentId": "claude",
   "skills": [
     {
+      "id": "void-baseline-propagation",
+      "path": "skills/void-baseline-propagation",
+      "declaredName": "void-baseline-propagation",
+      "capabilities": [
+        { "id": "baseline-propagation", "version": "1" }
+      ],
+      "readContracts": ["void.baseline/1", "void.baseline-propagation/1"],
+      "writeContracts": ["void.baseline/1", "void.baseline-propagation/1"]
+    },
+    {
       "id": "void-baseline",
       "path": "skills/void-baseline",
       "declaredName": "void-baseline",

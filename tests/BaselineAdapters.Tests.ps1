@@ -60,6 +60,7 @@ try {
         $manifest = Get-Content -LiteralPath (Join-Path $destination 'void-package.json') -Raw | ConvertFrom-Json
         Assert-True (@($manifest.capabilities | Where-Object { $_.id -eq 'baseline-management' -and $_.version -eq '1' }).Count -eq 1) 'Installed capability must be exact and unique.'
         Assert-True ($manifest.skills -contains 'void-baseline') 'Native baseline skill was not materialized.'
+        Assert-True ($manifest.skills -notcontains 'void-baseline-propagation') 'A baseline-only profile received the propagation skill.'
         Assert-True ($manifest.contracts -contains 'void.baseline/1') 'Baseline contract was not selected.'
         foreach ($relative in @('void-baseline/SKILL.md', 'project-binding/scripts/baseline.ps1',
             'project-binding/scripts/runtime/src/VoidAgent.Baseline/VoidAgent.Baseline.psm1',
@@ -69,7 +70,12 @@ try {
         }
         $sharedInputs = @('contracts/baseline/baseline-contract.md') + @(
             'policy', 'candidate', 'snapshot', 'workspace', 'observation', 'operation-result', 'state', 'locations' |
-                ForEach-Object { "schemas/baseline/$_.schema.json" })
+                ForEach-Object { "schemas/baseline/$_.schema.json" }) + @(
+            'src/VoidAgent.Baseline/Propagation.ps1',
+            'schemas/baseline/propagation-plan.schema.json',
+            'schemas/baseline/propagation-receipt.schema.json',
+            'schemas/baseline/output-layout.schema.json',
+            'schemas/baseline/output-slot.schema.json')
         foreach ($relative in $sharedInputs) {
             $sourceHash = (Get-FileHash -LiteralPath (Join-Path $infrastructureRoot $relative) -Algorithm SHA256).Hash
             $installedHash = (Get-FileHash -LiteralPath (Join-Path $destination "project-binding/scripts/runtime/$relative") -Algorithm SHA256).Hash
@@ -174,6 +180,8 @@ $output = Join-Path $request.workspace.outputRoots[0] 'consumed.json'
     $codex = Join-Path $packages.codex 'project-binding/vaw.ps1'
     $claude = Join-Path $packages.claude 'project-binding/vaw.ps1'
     $common = @('-PolicyPath', $policyPath, '-LocationsPath', $locationsPath)
+    $propagationRejected = Invoke-FixtureCli $codex (@('baseline', 'propagate', '-ExpectedGeneration', '0', '-PlanPath', $candidatePath, '-PlanSha256', ('0' * 64)) + $common) -ExpectFailure
+    Assert-True ($propagationRejected -like '*baseline-propagation*') 'A baseline-only installed package did not reject propagation enrollment.'
     $invalidCandidatePath = Join-Path $runRoot 'invalid-candidate.json'
     $invalidCandidate = Get-Content -LiteralPath $candidatePath -Raw | ConvertFrom-Json -AsHashtable
     $invalidCandidate.unrecognizedBaseline = 'must reject'
@@ -191,6 +199,8 @@ $output = Join-Path $request.workspace.outputRoots[0] 'consumed.json'
     Assert-True ($result.status -eq 'passed') 'Installed cross-agent operation did not pass.'
     $consumed = Get-Content -LiteralPath (Join-Path $outputRoot 'consumed.json') -Raw | ConvertFrom-Json
     Assert-True ($consumed.consumedPayload -like '*content one*') 'The fixture did not consume the approved payload.'
+    $status = Invoke-FixtureCli $codex (@('baseline', 'status') + $common)
+    Assert-True ($status.status -eq 'active' -and $status.generation -eq 1) 'Baseline-only installed status lost its internal propagation dependency.'
     $null = Invoke-FixtureCli (Join-Path $infrastructureRoot 'vaw.ps1') (@('baseline', 'verify', '-SnapshotId', $snapshotId) + $common)
 
     $beforeOutput = (Get-FileHash -LiteralPath (Join-Path $outputRoot 'consumed.json') -Algorithm SHA256).Hash

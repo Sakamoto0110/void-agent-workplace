@@ -44,7 +44,7 @@ try {
         -ProfileId sample `
         -ProfileRevision 1
     Assert-Equal 'ready' $record.payload.state 'New workflow state mismatch.'
-    Assert-Equal '0.9.0.0' $record.platformVersion 'Workflow platform version mismatch.'
+    Assert-Equal '0.10.1.0' $record.platformVersion 'Workflow platform version mismatch.'
     $record = Move-VoidAgentWorkflowRecord `
         -Record $record -DefinitionPath $definitionPath -Event start `
         -AgentId codex -AdapterId void-workflow -Reason 'Start test.' -ExpectedRevision 0

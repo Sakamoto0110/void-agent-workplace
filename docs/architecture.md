@@ -24,6 +24,15 @@ live authority rather than embedding a competing product default. Source and
 installed usage, operation boundaries and limitations are described in
 [baseline management](baseline.md).
 
+The separate `baseline-propagation/1` capability composes those operations into
+an explicit activation/reconciliation call. Its closed plan, receipt and output
+layout schemas belong to `void.baseline-propagation/1`; existing baseline policy,
+snapshot and registration shapes keep their meanings. Consumer recipes cover
+every enrolled current workspace, validate declared dependencies and preserve
+step outcomes across bounded retries. Snapshot output layouts retain the original
+parent ownership and source exclusions. The coordinator starts no watcher or
+daemon and cannot introduce operations outside the pinned project policy.
+
 ## Execution control
 
 The optional `execution-control/1` capability provides a shared PowerShell

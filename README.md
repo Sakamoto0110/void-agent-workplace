@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.9.0.0`; its usual public projection is
-`0.9.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.10.1.0`; its usual public projection is
+`0.10.1`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -41,6 +41,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - opt-in baseline management with exact artifact identity, execution-workspace
   admission, consumer adoption and governed operation receipts
   ([baseline management](docs/baseline.md));
+- opt-in baseline propagation that applies an approved manual notice through
+  declared consumer recipes, with per-workspace outcomes and bounded retry
+  ([explicit propagation](docs/baseline.md#explicit-propagation));
 - shared JSON Schema validation;
 - versioned workflow state machines;
 - cooperative pause and later resumption through validated checkpoints;
@@ -302,6 +305,7 @@ management):
 .\tests\WorkplaceBinding.Tests.ps1
 .\tests\Adapter.Tests.ps1
 .\tests\BaselineAdapters.Tests.ps1
+.\tests\BaselinePropagationAdapters.Tests.ps1
 .\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1
 .\tests\WorkflowPersistence.Tests.ps1

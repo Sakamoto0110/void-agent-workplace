@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline')][string]$Command,
     [Parameter(Mandatory = $true, Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify')]
+    [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,
@@ -20,7 +20,11 @@ param(
     [string]$WorkspacePath,
     [string]$WorkspaceId,
     [string]$Operation,
-    [string]$ArgumentsPath
+    [string]$ArgumentsPath,
+    [string]$PlanPath,
+    [string]$PlanSha256,
+    [string]$ExpectedSnapshotId,
+    [ValidateRange(0, 10000)][int]$LockTimeoutMilliseconds
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +35,8 @@ try {
     else {
         @('Action', 'PolicyPath', 'LocationsPath', 'CandidatePath', 'SnapshotId',
             'ApprovalReference', 'ExpectedGeneration', 'Reason', 'WorkspacePath',
-            'WorkspaceId', 'Operation', 'ArgumentsPath')
+            'WorkspaceId', 'Operation', 'ArgumentsPath', 'PlanPath', 'PlanSha256',
+            'ExpectedSnapshotId', 'LockTimeoutMilliseconds')
     }
     $parameters = @{}
     foreach ($key in $PSBoundParameters.Keys) {

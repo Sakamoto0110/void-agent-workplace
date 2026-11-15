@@ -564,7 +564,7 @@ function Assert-BaselineWorkspaceLocations {
 
 function Get-BaselineWorkspaceSource {
     param($Workspace,$Consumer)
-    $excluded = @($Workspace.outputRoots)
+    $excluded = @(Get-BaselineOwnedOutputRoots $Workspace)
     if ($Workspace.projectionPath) { $excluded += Resolve-VoidAgentContainedPath -Root $Workspace.root -RelativePath $Workspace.projectionPath }
     return Get-BaselineSource $Workspace.root $Consumer.sourceAnchor $excluded
 }
@@ -621,7 +621,9 @@ function Register-VoidAgentBaselineWorkspace {
 function New-BaselineRequest {
     param($Context,$Workspace,$Selection,[string]$Phase,[string]$OperationId,[string]$Operation,$Arguments,$Before,$Result)
     $source = Get-BaselineWorkspaceSource $Workspace (Get-BaselineConsumer $Context $Workspace.consumerId)
-    return @{schemaVersion=1;phase=$Phase;operationId=$OperationId;operationName=$Operation;arguments=$Arguments;workspace=$Workspace;source=$source;baseline=$Selection;previousObservation=$Before;operationResult=$Result}
+    $definition = @{} + $Workspace
+    $definition.Remove('_registeredOutputRoots')
+    return @{schemaVersion=1;phase=$Phase;operationId=$OperationId;operationName=$Operation;arguments=$Arguments;workspace=$definition;source=$source;baseline=$Selection;previousObservation=$Before;operationResult=$Result}
 }
 
 function Invoke-BaselineAdapter {
@@ -713,12 +715,12 @@ function Write-BaselineAdoption {
 }
 
 function Enter-BaselineWorkspaceLocks {
-    param($Context,$Workspace)
+    param($Context,$Workspace,[int]$TimeoutMilliseconds=10000)
     $locks = [Collections.Generic.List[IDisposable]]::new()
     try {
         $keys = @('workspace-' + $Workspace.id)
-        foreach ($root in $Workspace.outputRoots) { $keys += 'output-' + (Get-BaselineDigest $root.ToLowerInvariant()) }
-        foreach ($key in @($keys | Sort-Object -Unique)) { $locks.Add((Enter-BaselineLock (Join-Path $Context.Store ('locks/' + $key + '.lock')))) }
+        foreach ($root in (Get-BaselineOwnedOutputRoots $Workspace)) { $keys += 'output-' + (Get-BaselineDigest $root.ToLowerInvariant()) }
+        foreach ($key in @($keys | Sort-Object -Unique)) { $locks.Add((Enter-BaselineLock (Join-Path $Context.Store ('locks/' + $key + '.lock')) $TimeoutMilliseconds)) }
         return ,$locks
     }
     catch { foreach ($lock in $locks) { $lock.Dispose() }; throw }
@@ -726,14 +728,16 @@ function Enter-BaselineWorkspaceLocks {
 
 function Sync-VoidAgentBaselineWorkspace {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
-    $locks = Enter-BaselineWorkspaceLocks $context $workspace
+    $locks = Enter-BaselineWorkspaceLocks $context $workspace $LockTimeoutMilliseconds
     $authorityLock = $null
     try {
         $consumer = Get-BaselineConsumer $context $workspace.consumerId
         $selection = Get-BaselineSelection $context $workspace
+        Assert-BaselineTarget $selection $ExpectedGeneration $ExpectedSnapshotId
+        $workspace = Resolve-BaselineExecutionWorkspace $context $workspace $selection
         $source = Get-BaselineWorkspaceSource $workspace $consumer
         $operationId = 'sync-' + [Guid]::NewGuid().ToString('N')
         $directory = Join-Path $context.Store ('operations/' + $operationId)
@@ -758,7 +762,7 @@ function Sync-VoidAgentBaselineWorkspace {
 
 function Invoke-VoidAgentBaselineOperation {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Operation,[string]$ArgumentsPath)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Operation,[string]$ArgumentsPath,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
     $consumer = Get-BaselineConsumer $context $workspace.consumerId
@@ -769,7 +773,7 @@ function Invoke-VoidAgentBaselineOperation {
     if ($arguments -isnot [Collections.IDictionary]) { throw 'baseline_arguments_object_required' }
     $argumentsSchema = Get-BaselinePin $context $operationDefinition.argumentsSchema
     if (-not ((ConvertTo-BaselineJson $arguments) | Test-Json -SchemaFile $argumentsSchema -ErrorAction Stop)) { throw 'baseline_arguments_invalid' }
-    $locks = Enter-BaselineWorkspaceLocks $context $workspace
+    $locks = Enter-BaselineWorkspaceLocks $context $workspace $LockTimeoutMilliseconds
     $authorityLock = $null
     $record = $null
     $directory = $null
@@ -779,6 +783,8 @@ function Invoke-VoidAgentBaselineOperation {
             $authorityLock = Enter-BaselineLock (Join-Path $context.Store 'locks/authority.lock')
         }
         $selection = Get-BaselineSelection $context $workspace
+        Assert-BaselineTarget $selection $ExpectedGeneration $ExpectedSnapshotId
+        $workspace = Resolve-BaselineExecutionWorkspace $context $workspace $selection
         $source = Get-BaselineWorkspaceSource $workspace $consumer
         $operationId = 'op-' + [Guid]::NewGuid().ToString('N')
         $directory = Join-Path $context.Store ('operations/' + $operationId)
@@ -830,6 +836,7 @@ function Invoke-VoidAgentBaselineOperation {
     }
     catch {
         if ($null -ne $record) {
+            $_.Exception.Data['BaselineReceiptPath'] = Join-Path $directory 'receipt.json'
             $record.payload.status = 'failed'
             $record.payload.summary = $_.Exception.Message
             Write-BaselineState (Join-Path $directory 'receipt.json') $record
@@ -866,12 +873,16 @@ function Get-VoidAgentBaseline {
         @{consumerId=$consumer.id;required=$consumer.required;status=$(if($adopted){'adopted'}else{'pending'});workspaceCount=$workspaces.Count}
     }
     $fullyAdopted = $null -ne $current -and @($consumers | Where-Object { $_.required -and $_.status -cne 'adopted' }).Count -eq 0
-    return @{status=$(if($null -eq $current){'uninitialized'}elseif($current.policyHash -cne $context.PolicyHash){'policy-changed'}else{'active'});scopeId=$context.Policy.scopeId;generation=$generation;snapshotId=$snapshotId;propagation=$(if($fullyAdopted){'fully-adopted'}else{'pending'});consumers=@($consumers);workspaces=$states;freshness='Recorded adoption only; sync or invoke rechecks effective inputs.'}
+    $coordination = Get-BaselinePropagationStatus $context $generation $snapshotId
+    if ($null -ne $coordination -and $coordination.status -cne 'completed') { $fullyAdopted = $false }
+    return @{status=$(if($null -eq $current){'uninitialized'}elseif($current.policyHash -cne $context.PolicyHash){'policy-changed'}else{'active'});scopeId=$context.Policy.scopeId;generation=$generation;snapshotId=$snapshotId;propagation=$(if($fullyAdopted){'fully-adopted'}else{'pending'});coordination=$coordination;consumers=@($consumers);workspaces=$states;freshness='Recorded adoption only; sync or invoke rechecks effective inputs.'}
 }
+
+. (Join-Path $PSScriptRoot 'Propagation.ps1')
 
 Export-ModuleMember -Function @(
     'New-VoidAgentBaselineSnapshot', 'Test-VoidAgentBaselineSnapshot',
     'Approve-VoidAgentBaseline', 'Set-VoidAgentBaseline', 'Get-VoidAgentBaseline',
     'Register-VoidAgentBaselineWorkspace', 'Sync-VoidAgentBaselineWorkspace',
-    'Invoke-VoidAgentBaselineOperation'
+    'Invoke-VoidAgentBaselineOperation', 'Invoke-VoidAgentBaselinePropagation'
 )

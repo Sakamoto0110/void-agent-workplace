@@ -51,6 +51,7 @@ new types to the existing multi-agent v1 envelope.
 | `sync` | `-WorkspaceId` | Inspect effective inputs and record adoption/projection only on success. |
 | `invoke` | `-WorkspaceId`, `-Operation`, optional `-ArgumentsPath` | Declared operation, actual pre/post inspection and an attributed receipt. |
 | `verify` | `-SnapshotId` | Recheck captured artifact/evidence content. |
+| `propagate` | `-PlanPath`, `-PlanSha256`, `-ExpectedGeneration`, optional `-SnapshotId` and `-Reason` | Activate an approved target when needed and reconcile declared consumer recipes; requires the separate propagation capability. |
 
 Commands print structured JSON; failed, blocked, rejected or superseded operations
 return failure. The CLI has no arbitrary shell-command route or force override.
@@ -122,6 +123,79 @@ work runs, the resulting receipt is superseded for current acceptance. Publish
 uses the authority lock across its admission/dispatch boundary. Rollback selects a
 previously approved snapshot through another activation with a new generation;
 it does not rewind arbitrary source/data changes or erase old receipts.
+
+## Explicit propagation
+
+Select both `baseline-management/1` and `baseline-propagation/1` to discover the
+native `void-baseline-propagation` skill. Its separate
+[`void.baseline-propagation/1`](../contracts/baseline/propagation-contract.md)
+contract and closed plan/receipt/output-layout schemas preserve the existing
+baseline policy, snapshot and registration formats. Baseline-only packages retain
+the earlier actions and reject `propagate`.
+
+A manual baseline notice uses one call to activate an already approved snapshot
+and apply the trusted propagation plan:
+
+```powershell
+pwsh ./vaw.ps1 baseline propagate `
+    -PolicyPath C:/workspace/governance/baseline-policy.json `
+    -LocationsPath C:/workspace/local/baseline-locations.json `
+    -PlanPath C:/workspace/governance/propagation-plan.json `
+    -PlanSha256 <trusted-plan-sha256> `
+    -ExpectedGeneration 4 -SnapshotId <approved-snapshot-id> `
+    -Reason 'Apply the approved baseline to current workspaces.'
+```
+
+Omit `SnapshotId` to reconcile the expected current generation. Selecting the
+already-active snapshot does not create a redundant generation. An exact
+interrupted activation request can recover its recorded intent/history; it
+cannot replace an unrelated newer selection. Capture and approval remain
+separate. A watcher added in the future can call this same interface, but this
+implementation starts no watcher, heartbeat, daemon or polling loop.
+
+The plan pins the existing policy hash. Each consumer recipe declares dependencies,
+an output mode and ordered sync/operation steps. Recipes apply to all enrolled
+current workspaces for that consumer, including clones and worktrees. Missing
+required consumers or recipes prevent completion; noncurrent contexts are
+explicitly skipped. Named operations and arguments must already be permitted by
+the pinned policy. Propagation cannot add handlers or invoke publish operations.
+
+`registered` output mode uses the workspace's existing roots. `snapshot` mode
+records a separate layout and uses
+`<registered-root>/.vaw-baseline-slots/<first-16-hex-of-snapshot-id>` for effective
+outputs and caches. The compact directory name limits toolchain path length;
+the ownership marker and receipts retain the full snapshot ID, and a prefix
+collision is rejected. Registration, parent ownership and source exclusions remain unchanged.
+The selected runtime applies the layout to later direct sync/invoke calls, too.
+Partial propagation cannot silently revert to the old flat cache. Existing
+outputs and snapshot slots remain intact.
+
+The coordinator records per-workspace adopted, blocked, failed, deferred,
+superseded or skipped outcomes. Its aggregate status is `completed`, `incomplete`,
+`deferred` or `superseded`; only `completed` is a successful CLI result. An earlier
+prepare step may have adopted inputs while a later test still fails. Completion
+therefore requires the full declared recipe and fresh effective-input/result
+evidence, beyond a cache stamp or adoption record alone.
+
+When later successful steps declare the same canonical output path, the latest
+fully validated writer defines its current bytes. Earlier receipts and copied
+evidence remain intact. External changes, undeclared writes and failed later
+steps cannot supersede that proof.
+
+Failed or interrupted steps retry only when declared idempotent, with fresh
+inspection and verification. Unknown effects under a manual retry policy remain
+blocked across plan changes. Completed steps are reused only while their source,
+artifact, output and evidence identities remain valid. Busy workspaces defer
+without stealing their leases. Each step checks its
+target generation/snapshot before dispatch, and the final result rechecks the
+active selection and enrolled workspace set under the authority lock. New
+enrollment keeps the run incomplete; an activation advance supersedes old work.
+
+The coordinator owns a separate nonblocking lease, not a lock across all builds.
+It preserves progress and receipts across retries without making consumer updates
+atomic. A new baseline may be active while some consumers remain pending. Direct
+executables and older retained runtimes are outside the selected operation route;
+never use them as a fallback after an incomplete propagation.
 
 ## Limits and qualification
 
