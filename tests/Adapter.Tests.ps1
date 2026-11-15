@@ -38,8 +38,8 @@ try {
     Assert-Equal 'sample' $verification.ProfileId 'Profile ID mismatch.'
     Assert-Equal '1' $verification.ProfileRevision 'Profile revision mismatch.'
     Assert-Equal 2 $verification.AgentCount 'Agent count mismatch.'
-    Assert-Equal 14 $verification.CapabilityCount 'Capability count mismatch.'
-    Assert-Equal 18 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
+    Assert-Equal 15 $verification.CapabilityCount 'Capability count mismatch.'
+    Assert-Equal 20 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
     Assert-Equal $platformVersion $verification.PlatformVersion 'Platform version mismatch.'
 

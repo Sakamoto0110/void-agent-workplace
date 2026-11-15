@@ -3,6 +3,23 @@
   "schemaVersion": 1,
   "capabilities": [
     {
+      "id": "baseline-management",
+      "version": "1",
+      "contractIds": ["void.baseline/1"],
+      "contractPaths": ["contracts/baseline/baseline-contract.md"],
+      "schemaPaths": [
+        "schemas/baseline/policy.schema.json",
+        "schemas/baseline/candidate.schema.json",
+        "schemas/baseline/snapshot.schema.json",
+        "schemas/baseline/workspace.schema.json",
+        "schemas/baseline/observation.schema.json",
+        "schemas/baseline/operation-result.schema.json",
+        "schemas/baseline/state.schema.json",
+        "schemas/baseline/locations.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
       "id": "documentation-tracking",
       "version": "1",
       "contractIds": ["void.planning/1", "void.documentation-records/1"],

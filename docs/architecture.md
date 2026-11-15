@@ -1,5 +1,29 @@
 # Architecture
 
+## Baseline management
+
+The opt-in `baseline-management/1` capability owns the operational baseline
+lifecycle: immutable captured snapshots, explicit approval, serialized activation
+generations, workspace admission, consumer adoption and governed operation
+receipts. Project policy supplies artifact identities, source constraints and
+pinned inspectors/handlers. SDK formats, toolchains and compatibility judgments
+remain with those integrations; the core does not depend on a named product.
+
+Baseline records use their own closed `void.baseline/1` schemas. Existing
+multi-agent record v1 types and workplace binding results retain their meanings.
+Each checkout, worktree or test attempt is admitted separately, with immutable
+artifact inputs and owned mutable outputs. Effective build settings and loaded
+dependencies must be observed by a trusted integration; requested arguments are
+not sufficient qualification evidence.
+
+Activation uses an exclusive local-store critical section and monotonically new
+generations, including rollback. It does not claim distributed multi-writer or
+whole-agent containment. Baseline management works without execution-control and
+does not unfreeze campaigns. Installed adapters resolve the selected policy and
+live authority rather than embedding a competing product default. Source and
+installed usage, operation boundaries and limitations are described in
+[baseline management](baseline.md).
+
 ## Execution control
 
 The optional `execution-control/1` capability provides a shared PowerShell

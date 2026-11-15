@@ -4,6 +4,14 @@
   "agentId": "codex",
   "skills": [
     {
+      "id": "void-baseline",
+      "path": "skills/void-baseline",
+      "declaredName": "void-baseline",
+      "capabilities": [{ "id": "baseline-management", "version": "1" }],
+      "readContracts": ["void.baseline/1"],
+      "writeContracts": ["void.baseline/1"]
+    },
+    {
       "id": "void-documentation",
       "path": "skills/void-documentation",
       "declaredName": "void-documentation",

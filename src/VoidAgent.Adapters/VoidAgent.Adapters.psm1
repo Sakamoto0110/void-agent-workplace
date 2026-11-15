@@ -494,6 +494,7 @@ function Install-VoidAgentProfileAdapter {
             'read-record.ps1'
             'start-controller.ps1'
             'skills.ps1'
+            'baseline.ps1'
             'shared-store.ps1'
             'workspace-cleanup.ps1'
             'checkdocs.ps1'

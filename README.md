@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.8.0.0`; its usual public projection is
-`0.8.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.9.0.0`; its usual public projection is
+`0.9.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -38,6 +38,9 @@ may differ, but no agent-specific output translation is permitted. See the
 ## Current platform capabilities
 
 - project binding and skill discovery;
+- opt-in baseline management with exact artifact identity, execution-workspace
+  admission, consumer adoption and governed operation receipts
+  ([baseline management](docs/baseline.md));
 - shared JSON Schema validation;
 - versioned workflow state machines;
 - cooperative pause and later resumption through validated checkpoints;
@@ -149,6 +152,12 @@ Both commands block with `workplace_misaligned` and list every finding when the
 platform version, profile revisions, capabilities, project bindings, or membership
 differ. A repository in the folder that is not a declared member also blocks. Commits,
 branches, product versions, and dependencies are not compared.
+
+For artifact/source alignment, select the separate `baseline-management/1`
+capability and integrate the project's actual build/test/load operations. A
+successful workplace binding alone is not baseline admission. Each worktree or
+validation attempt remains a distinct execution workspace; see
+[baseline management](docs/baseline.md).
 
 To include installed packages in the check, install one per member with
 `-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
@@ -278,7 +287,8 @@ docs/            current human-readable architecture and history
 projects/        ignored roots for independently versioned project families
 ```
 
-Run the network-free platform checks with PowerShell 7:
+Run the network-free platform checks with PowerShell 7 (7.5 or later for baseline
+management):
 
 ```powershell
 .\tests\Platform.Tests.ps1
@@ -291,6 +301,7 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\RouteCompatibility.Tests.ps1
 .\tests\WorkplaceBinding.Tests.ps1
 .\tests\Adapter.Tests.ps1
+.\tests\BaselineAdapters.Tests.ps1
 .\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1
 .\tests\WorkflowPersistence.Tests.ps1
