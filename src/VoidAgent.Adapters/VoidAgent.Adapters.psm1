@@ -502,6 +502,7 @@ function Install-VoidAgentProfileAdapter {
             'shared-store.ps1'
             'workspace-cleanup.ps1'
             'checkdocs.ps1'
+            'installation.ps1'
             'register-workplace-binding.ps1'
             'resolve-workplace-binding.ps1'
         )) {

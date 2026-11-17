@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline')][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation')][string]$Command,
     [Parameter(Mandatory = $true, Position = 1)]
     [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate')]
     [string]$Action,
@@ -24,13 +24,20 @@ param(
     [string]$PlanPath,
     [string]$PlanSha256,
     [string]$ExpectedSnapshotId,
-    [ValidateRange(0, 10000)][int]$LockTimeoutMilliseconds
+    [ValidateRange(0, 10000)][int]$LockTimeoutMilliseconds,
+    [string]$InfrastructureRoot,
+    [string]$ActivationPath,
+    [ValidateSet('references', 'packages', 'registry', 'tree')][string]$Detail,
+    [string]$IfNotChanged
 )
 
 $ErrorActionPreference = 'Stop'
 try {
     $allowed = if ($Command -eq 'skills') {
         @('Action', 'Name', 'Agent', 'RepositoryPath', 'BindingsPath', 'ProfilesPath', 'Json')
+    }
+    elseif ($Command -eq 'installation') {
+        @('Action', 'InfrastructureRoot', 'ActivationPath', 'Detail', 'IfNotChanged')
     }
     else {
         @('Action', 'PolicyPath', 'LocationsPath', 'CandidatePath', 'SnapshotId',

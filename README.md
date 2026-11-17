@@ -342,3 +342,14 @@ before changing a consumer's profiles, bindings or packages.
 A configured installation exposes `operations/installation.ps1` for read-only
 selection discovery. See [agent transition guidance](docs/agent-transition.md)
 for fresh sessions, prior contexts, maintenance windows and retained copies.
+
+`vaw.ps1 installation status` is a read-only health check that prints one compact
+JSON object (about 0.5 KB, no timestamps, stable key order) with the selected
+platform and generation, package inventory, referenced paths, registry mirrors,
+maintenance window and the state of the tree, plus an `etag`. `-Detail <section>`
+(`references`, `packages`, `registry`, `tree`) returns one section in full, and
+`-IfNotChanged <etag>` answers `{"unchanged":true}` when nothing changed. Exit
+codes: 0 ok, 10 warnings only, 11 errors, 4 no selection configured, 12 this
+checkout is not the active root, 13 maintenance window paused or failed, 1 tool
+failure. It never writes, never hashes whole packages (it checks the inventory
+file hash) and is shipped inside installed packages like the other commands.
