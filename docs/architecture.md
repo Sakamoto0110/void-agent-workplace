@@ -280,8 +280,9 @@ change, and it requires a profile revision and an explicit binding update.
 
 ## Workspace cleanup
 
-The `workspace-cleanup` capability decides what may leave a machine, under
-`void.workspace-cleanup/1`. Only its first stage exists: `workspace-cleanup.ps1 plan`
+The `workspace-cleanup` capability decides what may leave a machine. Its contract is
+`void.workspace-cleanup/2`, accepted on 2026-11-19 and not yet implemented. What
+exists is the first stage of `void.workspace-cleanup/1`: `workspace-cleanup.ps1 plan`
 reads the owner's machine-local policy and reports each candidate with a verdict,
 reasons, and bytes, and it writes nothing. Old attempts, store leftovers, unused
 blobs, and build trees that an attempt registered in its ledger can be eligible on
@@ -289,8 +290,10 @@ their own; a cited attempt, a sealed entry, a declared build tree, and an orphan
 worktree folder only when named. Worktrees are reported, never removed. Reclaimable
 bytes count a file only when every one of its links is in the removal set.
 
-Quarantine, restore, and purge will each need their own authorization. Until they
-exist, a plan is a report and grants nothing.
+Version 2 replaces quarantine, restore, and purge with a sweep. Once the owner sets
+the policy to `delete`, the sweep removes closed, idle output in declared work roots
+and folders the owner adopted. Until it is implemented, a plan is a report and
+grants nothing.
 
 ## Packaging and validation
 

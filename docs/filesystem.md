@@ -53,8 +53,9 @@ shared-store/
 
 A blob's hard link count shows whether anything outside the store still uses it.
 Removal is governed by the
-[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md), of
-which only the read-only plan exists. The plan reads the owner's
+[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md).
+Version 2 is accepted and not yet implemented; the read-only plan that exists
+applies version 1. The plan reads the owner's
 `cleanup-policy.json` under the data root and writes nothing.
 
 No `.docs/` storage or SQLite indexing contract is established here. That

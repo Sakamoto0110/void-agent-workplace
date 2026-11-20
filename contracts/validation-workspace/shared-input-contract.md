@@ -105,7 +105,8 @@ was meaningful, or that a pass in one outcome scope extends to another.
 ## Limits
 
 This contract establishes neither retention nor removal. Nothing here deletes an
-attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/1`, which so
-far only plans it. Using the store is a procedure: it cannot prevent
+attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/2`, which is
+accepted and not yet implemented; the read-only plan that exists still applies
+`void.workspace-cleanup/1`. Using the store is a procedure: it cannot prevent
 a tool or an agent from creating a copy without it. Mounting or adopting grants no
 authority over a project, its Git state, or any remote.

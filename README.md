@@ -58,7 +58,7 @@ may differ, but no agent-specific output translation is permitted. See the
   inputs instead of copying them
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
 - a read-only cleanup plan for residual attempts, registered build trees, and store
-  leftovers; quarantine and removal are not implemented
+  leftovers; removal under the accepted version 2 contract is not implemented yet
   ([workspace cleanup contract](contracts/cleanup/workspace-cleanup-contract.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
