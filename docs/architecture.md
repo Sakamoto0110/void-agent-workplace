@@ -293,7 +293,8 @@ block removal. Older content sits in review roots and leaves only by adoption.
 
 Version 1 policies still get the read-only plan of `void.workspace-cleanup/1`, which
 reports attempts, store leftovers, unused blobs, registered build trees, and named
-items, and removes nothing.
+items, and removes nothing. See [workspace cleanup](workspace-cleanup.md) for the
+policy, the commands, the sweep, and legacy adoption.
 
 ## Packaging and validation
 

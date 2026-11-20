@@ -59,7 +59,7 @@ may differ, but no agent-specific output translation is permitted. See the
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
 - workspace cleanup: task output registered in declared work roots, closed when the
   task ends, and removed by a sweep only under the owner's policy
-  ([workspace cleanup contract](contracts/cleanup/workspace-cleanup-contract.md));
+  ([workspace cleanup](docs/workspace-cleanup.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
