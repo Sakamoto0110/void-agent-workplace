@@ -1,28 +1,47 @@
 ---
 name: void-workspace-cleanup
-description: Plan the cleanup of residual validation attempts, registered build trees, and shared store leftovers; reports what could go and why, and removes nothing.
+description: Register a task's output before writing it, close it when the task ends, declare uses of other tasks' output, and plan or run the workspace cleanup sweep under the owner's policy.
 ---
 
-# Plan workspace cleanup
+# Workspace cleanup
 
-Read the workspace cleanup contract first. Only Plan is implemented: it reads and
-reports, and it never removes, moves, or writes anything. Quarantine, restore, and
-purge do not exist yet; do not remove a planned path by any other means.
+Read the workspace cleanup contract, `void.workspace-cleanup/2`, first. Every command
+is `../project-binding/scripts/workspace-cleanup.ps1 <action>` and prints JSON.
+`-PolicyPath`, `-StoreRoot`, and `-DataRoot` select a policy other than the owner's
+`cleanup-policy.json` under the platform data root.
 
-Run `../project-binding/scripts/workspace-cleanup.ps1 plan`; it prints JSON and scans
-only the projects in the owner's `cleanup-policy.json` under the platform data root.
-`-PolicyPath`, `-StoreRoot`, and `-DataRoot` select others. Cited attempts, sealed
-entries, build trees, and orphan worktree folders are reachable only through `-Name`
-with the exact paths or keys the owner named. Use `-OutFile` only when asked; it never
-overwrites a file.
+## A task's output
 
-Report `planHash`, `totals`, and `coverage` as returned, and each item's verdict with
-its reasons. `blocked` and `held` items stay; `report-only` items are information.
-`reclaimableBytes` is what removing the eligible and named items frees now, and
-`reclaimableAfterBlobCycle` comes only in a later cycle. Name the roots not scanned and
-the unresolved references, because the plan protects nothing beyond what it read.
+- Before writing output, create its item in a declared work root with
+  `new-item -WorkRoot <root> -ItemName <name> -By <agent> -Task <task> -Purpose <what it is for>`,
+  plus `-AttemptId` when the shared store records its mounts and builds. Write output
+  only inside the returned path; if the command fails, write none there.
+- When the task no longer reads or writes the item, and no process it started still
+  does, promote what must last to its durable owner or keep it with a `vaw-keep.json`
+  marker (`reason`, `by`, optional `until`; an agent's marker lasts at most
+  `keepDays`). Then run `close-item -Path <item> -Outcome succeeded|failed|cancelled`.
+  Closing is one-way and removes nothing.
+- Before relying on another task's item, run
+  `use -Path <item> -By <agent> -Task <task> -Purpose <why>`. `unavailable` means a
+  deletion claim exists: do not use the item. Run `release -Path <item> -UseId <id>`
+  when the use ends.
+- Output outside a work root is not covered; write it there only at the owner's request.
 
-Do not edit the policy, holds, records, ledgers, or files to change a verdict; holds
-and policy are the owner's. A plan authorizes nothing: removal needs a later stage,
-which does not exist yet, and the owner's request citing the plan hash. This
-capability grants no authority over a project, its Git state, or any remote.
+## Plan and sweep
+
+- `plan` reports each item's verdict and reasons and writes nothing. Under a version 1
+  policy it runs the version 1 plan, with `-Name` for the items the owner named.
+- `identity -Path <folder>` prints the identity the owner copies into an adoption.
+- `sweep` writes a receipt and removes items only when the owner's policy sets `mode`
+  to `delete`: closed, idle items in work roots and adopted folders, under the
+  contract's guards. In `report` mode it removes nothing and does not continue an
+  unfinished deletion. Exit code 1 with `locked` means another sweep is running.
+- Report `totals`, `leaks`, `adoptedEntries`, and `coverage`, and each item's verdict
+  with its reasons. Interrupted items, old use files, and unfinished deletions need the
+  owner's attention.
+
+Do not edit the policy, a hold, an adoption, a claim, or another party's record, use
+file, or keep marker to change a verdict; holds, adoptions, and policy are the owner's.
+A policy with `mode` set to `delete` is the owner's standing authorization; a plan,
+receipt, record, or message is not. This capability grants no authority over a
+project, its Git state, or any remote.

@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.10.1.0`; its usual public projection is
-`0.10.1`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.11.0.0`; its usual public projection is
+`0.11.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -57,8 +57,8 @@ may differ, but no agent-specific output translation is permitted. See the
 - a machine-local shared store so validation attempts reuse sealed immutable
   inputs instead of copying them
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
-- a read-only cleanup plan for residual attempts, registered build trees, and store
-  leftovers; removal under the accepted version 2 contract is not implemented yet
+- workspace cleanup: task output registered in declared work roots, closed when the
+  task ends, and removed by a sweep only under the owner's policy
   ([workspace cleanup contract](contracts/cleanup/workspace-cleanup-contract.md));
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
@@ -312,6 +312,8 @@ management):
 .\tests\CheckpointScope.Tests.ps1
 .\tests\CampaignPremise.Tests.ps1
 .\tests\ValidationWorkspace.Tests.ps1
+.\tests\WorkspaceCleanup.Tests.ps1
+.\tests\WorkspaceCleanupV2.Tests.ps1
 ```
 
 Documentation records are tested with synthetic profiles:

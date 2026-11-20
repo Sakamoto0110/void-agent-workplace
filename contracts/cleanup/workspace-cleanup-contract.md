@@ -2,12 +2,12 @@
 
 Contract ID: `void.workspace-cleanup/2`
 
-> **Accepted by the owner on 19 November 2026. Not implemented.** It replaces
-> [`void.workspace-cleanup/1`](workspace-cleanup-contract-1.md). Until version 2 is
-> implemented, `scripts/workspace-cleanup.ps1 -Action plan` keeps applying version 1
-> to version 1 policies: it reads and reports, and removes nothing. Accepting the
-> text switched no machine to deletion: that happens only when the owner sets the
-> policy's `mode` to `delete`.
+> **Accepted by the owner on 19 November 2026; implemented in VAW 0.11.0.0** by
+> `scripts/workspace-cleanup.ps1` with the actions `plan`, `sweep`, `new-item`,
+> `close-item`, `use`, `release`, and `identity`. It replaces
+> [`void.workspace-cleanup/1`](workspace-cleanup-contract-1.md), whose plan still runs
+> for version 1 policies and removes nothing. No machine deletes anything until the
+> owner sets its policy's `mode` to `delete`.
 
 Work leaves bytes behind. Version 1 removed only what it could prove disposable.
 Work output almost never carries that proof, so version 1 could only accumulate.
@@ -338,12 +338,13 @@ boundary.
 ## Required change to `void.validation-workspace/1`
 
 - Done with this text: its *Limits* section points to `void.workspace-cleanup/2`.
-- With the implementation: registering a build tree with `register-build` no longer
-  decides whether cleanup may remove it. The ledger keeps recording uses, and an
-  item that uses the store names its attempt ID in its record.
-- With the implementation: an attempt ID no longer needs to match its folder name
-  for cleanup's sake.
-- With the implementation: files of a mounted view are links to store blobs, and
+- Done with the implementation: registering a build tree with `register-build` no
+  longer decides whether cleanup may remove it under a version 2 policy. The ledger
+  keeps recording uses, and an item that uses the store names its attempt ID in its
+  record.
+- Done with the implementation: under a version 2 policy, an attempt ID no longer
+  needs to match its folder name for cleanup's sake.
+- Done with the implementation: files of a mounted view are links to store blobs, and
   *Shared links* governs their removal.
 
 ## Moving from version 1
@@ -391,3 +392,27 @@ lists or version 1 plans. Version 1's `recordRoots` and `buildTrees` have no rol
 - A tool that preserves the original creation and write times makes a fresh copy
   look idle. This only shortens the delay after closing or adoption, because neither
   last activity nor age ever makes an item expire on its own.
+
+## How the implementation applies this text
+
+These choices fill what the text leaves open. Each keeps or blocks more, never less,
+except where it says otherwise.
+
+- `new-item` creates the item folder and writes its record as a new file; if the
+  record cannot be written, it removes the empty folder. `close-item` replaces the
+  record atomically. `use` and `release` write and delete only the caller's own file.
+- A folder identity reads `<volume serial>:<file ID>:<creation time>`, in hexadecimal
+  and UTC. `identity -Path <folder>` prints it for an adoption.
+- A deletion removes each name with a delete disposition that ignores the read-only
+  attribute, so no attribute changes, on a shared link or anywhere else. It needs
+  Windows 10 version 1809 or later on NTFS; elsewhere an item with a shared link is
+  `guarded` with reason `shared_link`.
+- A keep marker that no longer keeps is removed with its item. Only an active marker
+  stops a deletion, and a use file is never removed. This is the one place where the
+  sweep removes a coordination file it did not write.
+- A part of an item the scan cannot read guards the item as `unreadable`. When the
+  project's Git cannot list its tracked files, every item of that project is guarded
+  as `git_unavailable`.
+- Reclaimable bytes count a file with several links only when all its links lie in
+  the same item.
+- Cleanup runs on Windows only.

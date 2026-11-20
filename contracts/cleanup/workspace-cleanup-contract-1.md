@@ -3,8 +3,8 @@
 Contract ID: `void.workspace-cleanup/1`
 
 > **Superseded** by [`void.workspace-cleanup/2`](workspace-cleanup-contract.md),
-> accepted by the owner on 2026-11-19 and not yet implemented. This text stays
-> because the implemented Plan still applies it to version 1 policies.
+> accepted by the owner on 2026-11-19 and implemented in VAW 0.11.0.0. This text
+> stays because version 1 policies still get its read-only Plan.
 >
 > Accepted by the owner on 2026-11-04; registered build trees added on 2026-11-09.
 > **Only Plan is implemented**, as `scripts/workspace-cleanup.ps1 -Action plan`. It

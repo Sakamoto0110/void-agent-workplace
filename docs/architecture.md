@@ -280,20 +280,20 @@ change, and it requires a profile revision and an explicit binding update.
 
 ## Workspace cleanup
 
-The `workspace-cleanup` capability decides what may leave a machine. Its contract is
-`void.workspace-cleanup/2`, accepted on 2026-11-19 and not yet implemented. What
-exists is the first stage of `void.workspace-cleanup/1`: `workspace-cleanup.ps1 plan`
-reads the owner's machine-local policy and reports each candidate with a verdict,
-reasons, and bytes, and it writes nothing. Old attempts, store leftovers, unused
-blobs, and build trees that an attempt registered in its ledger can be eligible on
-their own; a cited attempt, a sealed entry, a declared build tree, and an orphan
-worktree folder only when named. Worktrees are reported, never removed. Reclaimable
-bytes count a file only when every one of its links is in the removal set.
+The `workspace-cleanup` capability decides what may leave a machine, under
+`void.workspace-cleanup/2`. A task creates its output as an item in a declared work
+root with `workspace-cleanup.ps1 new-item`, which writes a small record, and closes it
+with `close-item` when the task ends. Another task that relies on the item declares a
+use with `use` and releases it with `release`. `plan` reports each item's verdict and
+reasons and writes nothing. `sweep` writes a receipt and, only when the owner's policy
+sets `mode` to `delete`, removes closed items that stayed idle and folders the owner
+adopted. One sweep runs at a time, and each deletion leaves a claim until it ends.
+Holds, keep markers, declared uses, Git content, reparse points, and shared links
+block removal. Older content sits in review roots and leaves only by adoption.
 
-Version 2 replaces quarantine, restore, and purge with a sweep. Once the owner sets
-the policy to `delete`, the sweep removes closed, idle output in declared work roots
-and folders the owner adopted. Until it is implemented, a plan is a report and
-grants nothing.
+Version 1 policies still get the read-only plan of `void.workspace-cleanup/1`, which
+reports attempts, store leftovers, unused blobs, registered build trees, and named
+items, and removes nothing.
 
 ## Packaging and validation
 
