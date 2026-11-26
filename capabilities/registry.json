@@ -3,9 +3,58 @@
   "schemaVersion": 1,
   "capabilities": [
     {
-      "id": "project-binding",
+      "id": "worktree-closure",
       "version": "1",
-      "contractIds": ["void.project-binding/1", "void.workplace-binding/1"],
+      "contractIds": ["void.worktree-closure/1"],
+      "contractPaths": ["contracts/worktrees/task-closure.md"],
+      "schemaPaths": ["schemas/platform/worktree-closure-policy.schema.json", "schemas/platform/task-worktree.schema.json"],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "baseline-propagation",
+      "version": "1",
+      "contractIds": ["void.baseline-propagation/1"],
+      "contractPaths": ["contracts/baseline/propagation-contract.md"],
+      "schemaPaths": [
+        "schemas/baseline/propagation-plan.schema.json",
+        "schemas/baseline/propagation-receipt.schema.json",
+        "schemas/baseline/output-layout.schema.json",
+        "schemas/baseline/output-slot.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "baseline-management",
+      "version": "1",
+      "contractIds": ["void.baseline/1"],
+      "contractPaths": ["contracts/baseline/baseline-contract.md"],
+      "schemaPaths": [
+        "schemas/baseline/policy.schema.json",
+        "schemas/baseline/candidate.schema.json",
+        "schemas/baseline/snapshot.schema.json",
+        "schemas/baseline/workspace.schema.json",
+        "schemas/baseline/observation.schema.json",
+        "schemas/baseline/operation-result.schema.json",
+        "schemas/baseline/state.schema.json",
+        "schemas/baseline/locations.schema.json"
+      ],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "documentation-tracking",
+      "version": "1",
+      "contractIds": ["void.planning/1", "void.documentation-records/1"],
+      "contractPaths": [
+        "contracts/documentation/planning-and-closure.md",
+        "contracts/documentation/tracking-records.md"
+      ],
+      "schemaPaths": [],
+      "agentSkillRequired": true
+    },
+    {
+      "id": "project-binding",
+      "version": "2",
+      "contractIds": ["void.project-binding/1", "void.workplace-binding/2"],
       "contractPaths": [
         "contracts/binding/project-binding-contract.md",
         "contracts/binding/workplace-binding-contract.md"
@@ -129,10 +178,10 @@
     },
     {
       "id": "workspace-cleanup",
-      "version": "1",
-      "contractIds": ["void.workspace-cleanup/1"],
-      "contractPaths": ["contracts/cleanup/workspace-cleanup-contract.md"],
-      "schemaPaths": ["schemas/platform/cleanup-policy.schema.json"],
+      "version": "2",
+      "contractIds": ["void.workspace-cleanup/2", "void.workspace-cleanup/1"],
+      "contractPaths": ["contracts/cleanup/workspace-cleanup-contract.md", "contracts/cleanup/workspace-cleanup-contract-1.md"],
+      "schemaPaths": ["schemas/platform/cleanup-policy-2.schema.json", "schemas/platform/cleanup-policy.schema.json"],
       "agentSkillRequired": true
     }
   ]

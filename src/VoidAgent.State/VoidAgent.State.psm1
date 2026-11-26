@@ -119,11 +119,14 @@ function Move-VoidAgentWorkflowRecord {
         [Parameter(Mandatory = $true)]
         [string]$Reason,
 
-        [int]$ExpectedRevision = -1
+        [int]$ExpectedRevision = -1,
+        [string]$ProfileId,
+        [string]$ProfileRevision
     )
 
     $definition = Read-VoidAgentStateMachineDefinition -Path $DefinitionPath
     Assert-VoidAgentRecord -Record $Record -StateMachineDefinitionPath $DefinitionPath | Out-Null
+    Assert-VoidAgentContinuationContext -Record $Record -ProfileId $ProfileId -ProfileRevision $ProfileRevision
     if ([string]$Record.recordType -cne 'workflow-state') {
         throw "Record '$($Record.recordId)' is not a workflow-state record."
     }
@@ -181,14 +184,18 @@ function Save-VoidAgentWorkflowRecord {
 
         [string]$DefinitionPath,
 
-        [ValidateRange(-1, 2147483647)][int]$ExpectedRevision = -1
+        [ValidateRange(-1, 2147483647)][int]$ExpectedRevision = -1,
+        [string]$ProfileId,
+        [string]$ProfileRevision
     )
 
     Assert-VoidAgentJsonValue -Value $Record -SchemaPath $SchemaPath | Out-Null
     Assert-VoidAgentRecord -Record $Record -StateMachineDefinitionPath $DefinitionPath | Out-Null
+    Assert-VoidAgentContinuationContext -Record $Record -ProfileId $ProfileId -ProfileRevision $ProfileRevision
     if (Test-Path -LiteralPath $Path) {
         if ($ExpectedRevision -lt 0) { throw 'Existing workflow requires an explicit expected persisted revision.' }
         $persisted = Read-VoidAgentWorkflowRecord -Path $Path -DefinitionPath $DefinitionPath
+        Assert-VoidAgentContinuationContext -Record $persisted -ProfileId $ProfileId -ProfileRevision $ProfileRevision
         if ($persisted.revision -ne $ExpectedRevision) {
             throw "Stale persisted workflow revision. Expected '$ExpectedRevision', actual '$($persisted.revision)'."
         }

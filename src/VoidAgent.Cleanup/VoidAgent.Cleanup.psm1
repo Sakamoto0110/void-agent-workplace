@@ -4,7 +4,8 @@ Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesy
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Contracts\VoidAgent.Contracts.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Versioning\VoidAgent.Versioning.psm1') -Force
 
-# Plan only: nothing in this module moves, deletes, or writes anything.
+# Version 1 policies are only planned: that path moves, deletes, and writes nothing.
+# Version 2 policies (WorkRoots.ps1) add item records, declared uses, and the sweep.
 $script:ContractId = 'void.workspace-cleanup/1'
 $script:InfrastructureRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $script:PolicySchema = Join-Path $script:InfrastructureRoot 'schemas\platform\cleanup-policy.schema.json'
@@ -1045,4 +1046,12 @@ function Get-VoidAgentCleanupPlan {
     }
 }
 
-Export-ModuleMember -Function @('Get-VoidAgentCleanupPlan')
+. (Join-Path $PSScriptRoot 'WorkRoots.ps1')
+. (Join-Path $PSScriptRoot 'BuildOutputs.ps1')
+
+Export-ModuleMember -Function @(
+    'Get-VoidAgentCleanupPlan', 'Get-VoidAgentCleanupPolicyVersion', 'Get-VoidAgentCleanupReport',
+    'Invoke-VoidAgentCleanupSweep', 'New-VoidAgentCleanupItem', 'Close-VoidAgentCleanupItem',
+    'Complete-VoidAgentBuildOutput', 'Get-VoidAgentPackageProof',
+    'Add-VoidAgentCleanupUse', 'Remove-VoidAgentCleanupUse', 'Get-VoidAgentCleanupIdentity'
+)

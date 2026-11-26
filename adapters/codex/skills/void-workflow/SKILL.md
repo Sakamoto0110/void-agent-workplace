@@ -29,3 +29,9 @@ context, not exclusive ownership. Require stored scoped snapshots at resumption;
 never fabricate missing legacy evidence from current files. Compare endpoint
 content, not whole-repository dirty status or author identity. Unsupported links
 and scope syntax stop the check; unrelated path changes alone do not.
+
+For scoped transition, save and checkpoint commands, pass `-ProfileId` and
+`-ProfileRevision` from the trusted current binding. Do not copy expected pins
+from an old record. The runtime rejects a different platform version and a
+missing or different profile context. Old readers remain usable; do not rewrite
+provenance to bypass rejection. Existing checkpoints cannot be overwritten.

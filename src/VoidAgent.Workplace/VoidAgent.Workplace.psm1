@@ -724,7 +724,7 @@ function Invoke-VoidAgentWorkplaceMembershipChange {
         return New-VoidAgentWorkplaceResult -First ([ordered]@{ status = $preview }) -Rest $response
     }
 
-    # The project binding goes first because removal can be repeated until the definition changes.
+    # Workplace membership never owns the lifetime of an independent project binding.
     # The definition precedes the registry, so an interruption fails closed as a revision mismatch.
     if ($Operation -ceq 'remove') {
         $projectRegistry = Read-VoidAgentBindings -BindingsPath $BindingsPath
@@ -743,10 +743,7 @@ function Invoke-VoidAgentWorkplaceMembershipChange {
         })
         if ($shared.Count -gt 0) { $response.projectBinding = 'kept_for_other_workplace' }
         elseif ($bound.Count -eq 0) { $response.projectBinding = 'absent' }
-        else {
-            Unregister-VoidAgentBinding -BindingsPath $BindingsPath -ProfileId $ProfileId -RemoteName $RemoteName | Out-Null
-            $response.projectBinding = 'removed'
-        }
+        else { $response.projectBinding = 'kept' }
     }
     Write-VoidAgentJsonFile -Path $Record.Path -Value $next -Depth 10 -Confirm:$false | Out-Null
     Write-VoidAgentWorkplaceRegistration -Definition $next -Check $check -BindingsPath $BindingsPath `

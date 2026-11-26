@@ -69,3 +69,22 @@ Each catalog projection names canonical source keys and their raw-byte SHA-256.
 Changed bytes fail freshness checks. An unavailable optional source is explicitly
 not validated. Hash equality is a freshness claim, not semantic catalog accuracy.
 The checker writes no files and never activates, installs or registers anything.
+
+## Composition with entry tracking
+
+When `tracking` is also selected, the checker runs both contracts. Cross-scope
+links may supply evidence and dependencies, but planning parents, child reports
+and record relationships retain the local ownership rules of
+[entry tracking](tracking-records.md). Declaring a peer scope never creates a
+parallel roadmap or transfers acceptance to that peer.
+
+`-TrackingOnly` limits current-repository discovery to explicitly selected
+tracking documents and required/additional paths; declared scope and identity
+checks still run. Selected tracking documents cannot be hidden by exclusions.
+Markdown fence and anchor handling is shared with the tracking checker.
+
+This reconciliation restores the scoped checker already committed upstream before
+the 0.8 branch was integrated. It is classified as a compatible regression
+correction (platform patch 0.8.1.0); profile and contract revisions remain unchanged. The workplace definition
+advances to revision 9 because its exact platform pin changes; project bindings
+remain at profile revision 8. Historical checkpoint pins are never rewritten.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Documentation"
+  short_description: "Maintain planning and durable change records"
+  default_prompt: "Use $void-documentation to reconcile planning and records for this change."

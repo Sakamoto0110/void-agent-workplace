@@ -226,6 +226,27 @@ function Read-VoidAgentRecord {
     return Assert-VoidAgentRecord -Record $record -DocumentationSchemaPath $DocumentationSchemaPath -StateMachineDefinitionPath $StateMachineDefinitionPath
 }
 
+function Assert-VoidAgentContinuationContext {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Record,
+        [string]$ProfileId,
+        [string]$ProfileRevision
+    )
+    $version = [string](Read-VoidAgentVersion).version
+    if ($Record.platformVersion -cne $version) {
+        throw "Historical record platform '$($Record.platformVersion)' differs from runtime '$version'; read-only inspection is allowed, continuation is not."
+    }
+    if ($Record.scope.profileId -or $Record.scope.profileRevision -or $ProfileId -or $ProfileRevision) {
+        if (-not $ProfileId -or -not $ProfileRevision) {
+            throw 'Continuation requires an explicit current profile ID and revision; never infer them from the historical record.'
+        }
+        if ($Record.scope.profileId -cne $ProfileId -or $Record.scope.profileRevision -cne $ProfileRevision) {
+            throw 'Record profile ID/revision does not match the current continuation context.'
+        }
+    }
+}
+
 function Save-VoidAgentRecord {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -266,6 +287,7 @@ function Assert-VoidAgentJsonValue {
 }
 
 Export-ModuleMember -Function @(
+    'Assert-VoidAgentContinuationContext',
     'Assert-VoidAgentJsonValue',
     'Assert-VoidAgentJsonDocument',
     'Assert-VoidAgentRecord',

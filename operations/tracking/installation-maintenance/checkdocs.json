@@ -1,0 +1,36 @@
+{
+  "requiredDocuments": [
+    "operations/tracking/installation-maintenance/README.md",
+    "operations/tracking/installation-maintenance/BASELINE.md",
+    "operations/tracking/installation-maintenance/EVIDENCE.md"
+  ],
+  "tracking": {
+    "version": 1,
+    "documents": [
+      {
+        "path": "operations/tracking/installation-maintenance/ROADMAP.md",
+        "kind": "roadmap"
+      },
+      {
+        "path": "operations/tracking/installation-maintenance/TODO.md",
+        "kind": "todo"
+      },
+      {
+        "path": "operations/tracking/installation-maintenance/FINDINGS.md",
+        "kind": "findings"
+      },
+      {
+        "path": "operations/tracking/installation-maintenance/ISSUES.md",
+        "kind": "issues"
+      },
+      {
+        "path": "operations/tracking/installation-maintenance/HISTORY.md",
+        "kind": "history"
+      },
+      {
+        "path": "operations/tracking/installation-maintenance/CHANGELOG.md",
+        "kind": "changelog"
+      }
+    ]
+  }
+}

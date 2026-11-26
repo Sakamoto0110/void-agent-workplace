@@ -1,5 +1,38 @@
 # Architecture
 
+## Baseline management
+
+The opt-in `baseline-management/1` capability owns the operational baseline
+lifecycle: immutable captured snapshots, explicit approval, serialized activation
+generations, workspace admission, consumer adoption and governed operation
+receipts. Project policy supplies artifact identities, source constraints and
+pinned inspectors/handlers. SDK formats, toolchains and compatibility judgments
+remain with those integrations; the core does not depend on a named product.
+
+Baseline records use their own closed `void.baseline/1` schemas. Existing
+multi-agent record v1 types and workplace binding results retain their meanings.
+Each checkout, worktree or test attempt is admitted separately, with immutable
+artifact inputs and owned mutable outputs. Effective build settings and loaded
+dependencies must be observed by a trusted integration; requested arguments are
+not sufficient qualification evidence.
+
+Activation uses an exclusive local-store critical section and monotonically new
+generations, including rollback. It does not claim distributed multi-writer or
+whole-agent containment. Baseline management works without execution-control and
+does not unfreeze campaigns. Installed adapters resolve the selected policy and
+live authority rather than embedding a competing product default. Source and
+installed usage, operation boundaries and limitations are described in
+[baseline management](baseline.md).
+
+The separate `baseline-propagation/1` capability composes those operations into
+an explicit activation/reconciliation call. Its closed plan, receipt and output
+layout schemas belong to `void.baseline-propagation/1`; existing baseline policy,
+snapshot and registration shapes keep their meanings. Consumer recipes cover
+every enrolled current workspace, validate declared dependencies and preserve
+step outcomes across bounded retries. Snapshot output layouts retain the original
+parent ownership and source exclusions. The coordinator starts no watcher or
+daemon and cannot introduce operations outside the pinned project policy.
+
 ## Execution control
 
 The optional `execution-control/1` capability provides a shared PowerShell
@@ -107,6 +140,8 @@ so the folder can move.
 Misalignment is fail-closed for all members and has no override. Scoped resolution
 narrows only route authority, never alignment. Member scripts add or remove a
 project by incrementing the definition's revision after verifying the resulting state.
+Removing a member preserves its independent project binding, whether or not another
+workplace uses it. Registration still creates a project binding for every member.
 See the [workplace binding contract](../contracts/binding/workplace-binding-contract.md).
 
 The contract is part of the `project-binding` capability rather than a new one. Any
@@ -246,16 +281,20 @@ change, and it requires a profile revision and an explicit binding update.
 ## Workspace cleanup
 
 The `workspace-cleanup` capability decides what may leave a machine, under
-`void.workspace-cleanup/1`. Only its first stage exists: `workspace-cleanup.ps1 plan`
-reads the owner's machine-local policy and reports each candidate with a verdict,
-reasons, and bytes, and it writes nothing. Old attempts, store leftovers, unused
-blobs, and build trees that an attempt registered in its ledger can be eligible on
-their own; a cited attempt, a sealed entry, a declared build tree, and an orphan
-worktree folder only when named. Worktrees are reported, never removed. Reclaimable
-bytes count a file only when every one of its links is in the removal set.
+`void.workspace-cleanup/2`. A task creates its output as an item in a declared work
+root with `workspace-cleanup.ps1 new-item`, which writes a small record, and closes it
+with `close-item` when the task ends. Another task that relies on the item declares a
+use with `use` and releases it with `release`. `plan` reports each item's verdict and
+reasons and writes nothing. `sweep` writes a receipt and, only when the owner's policy
+sets `mode` to `delete`, removes closed items that stayed idle and folders the owner
+adopted. One sweep runs at a time, and each deletion leaves a claim until it ends.
+Holds, keep markers, declared uses, Git content, reparse points, and shared links
+block removal. Older content sits in review roots and leaves only by adoption.
 
-Quarantine, restore, and purge will each need their own authorization. Until they
-exist, a plan is a report and grants nothing.
+Version 1 policies still get the read-only plan of `void.workspace-cleanup/1`, which
+reports attempts, store leftovers, unused blobs, registered build trees, and named
+items, and removes nothing. See [workspace cleanup](workspace-cleanup.md) for the
+policy, the commands, the sweep, and legacy adoption.
 
 ## Packaging and validation
 

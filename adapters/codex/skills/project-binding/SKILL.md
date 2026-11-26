@@ -74,8 +74,8 @@ removal, from a VAW source checkout. Run `& (Join-Path $vawCommandRoot
 `-ExpectedWorkplaceRevision`, and `-ProfileId`, plus `-RemoteName` to add. Installed
 packages do not include these scripts: if you only have a package, stop and say so.
 Adding needs the repository already in the folder, and removing needs it already out;
-never move or delete a project folder yourself to satisfy this. Removal also deletes
-that project's binding on this machine. On `workplace_misaligned` or an error, stop
+never move or delete a project folder yourself to satisfy this. Removal retains
+that project's independent binding on this machine. On `workplace_misaligned` or an error, stop
 and report it. Otherwise report the new revision, that the changed definition is not
 committed, and that each member's package needs reinstalling with `-Replace`.
 
@@ -130,6 +130,12 @@ must be reported as unavailable, rather than silently replaced.
 
 Before creating a separate folder, clone, worktree, or build tree to validate or
 test, load `void-validation-workspace` when the catalog lists it.
+If this task will create a temporary Git worktree, load `void-worktree-closure`
+when listed and use its creation entrypoint. Reuse it at the end of the creating
+task. Ordinary work in an existing checkout triggers neither closure nor a sweep.
+
+Before an agent-run build or publish creates disposable intermediates, load
+`void-workspace-cleanup` when listed, including after the delivery worktree is gone.
 
 Catalog discovery neither executes a skill nor authorizes its operations.
 Apply a capability's restrictions when using it, including frozen status.

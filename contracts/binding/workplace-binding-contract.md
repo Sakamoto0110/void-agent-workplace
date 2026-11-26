@@ -1,6 +1,6 @@
 # Workplace binding contract
 
-Contract ID: `void.workplace-binding/1`
+Contract ID: `void.workplace-binding/2`
 
 A workplace binding treats one folder holding one or more independently
 versioned project repositories as a single aligned unit. It builds on
@@ -136,15 +136,18 @@ A machine that has the workplace pinned at another revision must resolve that fi
   project binding.
 - **Removing** requires the repository to have left the folder already, or it blocks as
   an undeclared repository. VAW never moves or deletes the folder. The removal also
-  deletes the member's project binding on this machine, so the project needs its own
-  binding again. The binding stays when another registered workplace uses that remote,
-  and `projectBinding` reports which happened. The last member cannot be removed.
+  retains the member's independent project binding, including when no other workplace
+  uses it. `projectBinding` is `kept`, `kept_for_other_workplace`, or `absent`; removal
+  never creates an absent binding. The last member cannot be removed.
 
-The project binding of a removed member is deleted first, so a removal can be repeated
-until the definition changes. The definition is written before the registry, so an
+The project binding of a removed member is left intact. The definition is written before the registry, so an
 interruption after that leaves `workplace_revision_mismatch`, which registering the new
 revision with `-Force` repairs. The scripts do not commit the changed definition. Other
 machines see `workplace_revision_mismatch` until they register the new revision.
+
+Version 2 changes membership removal behavior, not either registry's schema. Existing
+records remain readable. Older packages retain version 1 behavior and must be replaced
+before using membership operations under this contract.
 
 After a change, every member's package is out of date and blocks when compared. Replace
 each one with `-Replace`, and stop passing a removed member's package to `-PackageRoot`.

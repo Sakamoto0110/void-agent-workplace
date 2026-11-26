@@ -162,10 +162,13 @@ function New-VoidAgentContinuityCheckpoint {
 
         [string[]]$Blockers = @(),
 
-        [string]$StateMachineDefinitionPath
+        [string]$StateMachineDefinitionPath,
+        [string]$ProfileId,
+        [string]$ProfileRevision
     )
 
     Assert-VoidAgentRecord -Record $WorkflowRecord -StateMachineDefinitionPath $StateMachineDefinitionPath | Out-Null
+    Assert-VoidAgentContinuationContext -Record $WorkflowRecord -ProfileId $ProfileId -ProfileRevision $ProfileRevision
     if ([string]$WorkflowRecord.recordType -cne 'workflow-state' -or
         [string]$WorkflowRecord.payload.state -cne 'paused') {
         throw 'A continuity checkpoint requires a workflow-state record in paused state.'
@@ -213,12 +216,16 @@ function Save-VoidAgentContinuityCheckpoint {
 
         [string]$Path,
 
-        [string]$SchemaPath = (Join-Path $PSScriptRoot '..\..\schemas\records\continuity-checkpoint.schema.json')
+        [string]$SchemaPath = (Join-Path $PSScriptRoot '..\..\schemas\records\continuity-checkpoint.schema.json'),
+        [string]$ProfileId,
+        [string]$ProfileRevision
     )
 
     if (-not $Path) { $Path = Get-VoidAgentDefaultCheckpointPath -RecordId ([string]$Checkpoint.recordId) }
     Assert-VoidAgentJsonValue -Value $Checkpoint -SchemaPath $SchemaPath | Out-Null
     Assert-VoidAgentRecord -Record $Checkpoint | Out-Null
+    Assert-VoidAgentContinuationContext -Record $Checkpoint -ProfileId $ProfileId -ProfileRevision $ProfileRevision
+    if (Test-Path -LiteralPath $Path) { throw 'Checkpoint records are immutable; choose a new record ID and path.' }
     if ($Checkpoint.recordType -cne 'continuity-checkpoint') { throw 'Expected a continuity checkpoint record.' }
     if ($Checkpoint.payload.PSObject.Properties.Name -notcontains 'pathSnapshotVersion') {
         throw 'New checkpoint writes require scoped path snapshots; legacy evidence must not be invented at save time.'
@@ -265,6 +272,8 @@ function Test-VoidAgentContinuityCheckpoint {
         return [pscustomobject]@{ Compatible = $false; Errors = @($_.Exception.Message); CurrentRepository = $null }
     }
     $snapshot = Get-VoidAgentRepositorySnapshot -RepositoryPath $RepositoryPath
+    try { Assert-VoidAgentContinuationContext -Record $Checkpoint -ProfileId $ProfileId -ProfileRevision $ProfileRevision }
+    catch { $errors.Add($_.Exception.Message) }
     $comparison = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
         [StringComparison]::OrdinalIgnoreCase
     }

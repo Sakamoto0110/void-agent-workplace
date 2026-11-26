@@ -559,13 +559,15 @@ try {
     Move-Item -LiteralPath $epsilon -Destination $parkedEpsilon
     Assert-True ((Remove-VoidAgentWorkplaceMember @remove -WhatIf).status -ceq 'would_remove_member') 'The removal preview failed.'
     Assert-True ((Get-GrowState) -ceq $state) 'The removal preview wrote something.'
+    $retainedHash = (Get-FileHash -LiteralPath $growBindings).Hash
     $removed = Remove-VoidAgentWorkplaceMember @remove
-    Assert-True ($removed.status -ceq 'member_removed' -and $removed.workplaceRevision -ceq '3' -and $removed.projectBinding -ceq 'removed') 'The removal failed.'
+    Assert-True ($removed.status -ceq 'member_removed' -and $removed.workplaceRevision -ceq '3' -and $removed.projectBinding -ceq 'kept') 'The removal failed.'
     Assert-True (@((Read-Json $growDefinition).members).Count -eq 1) 'The removal did not update the definition.'
     Assert-True ((Resolve-VoidAgentWorkplaceBinding @growResolve).status -ceq 'workplace_bound') 'The workplace did not resolve after the removal.'
-    Assert-True ((Resolve-VoidAgentBinding -RepositoryPath $parkedEpsilon -BindingsPath $growBindings -ProfilesPath $profiles).status -ceq 'binding_required') 'The removed project must need its own binding again.'
+    $independent = Resolve-VoidAgentBinding -RepositoryPath $parkedEpsilon -BindingsPath $growBindings -ProfilesPath $profiles
+    Assert-True ($independent.status -ceq 'bound' -and @($independent.workplaces).Count -eq 0) 'The removed project must stay independently bound without stale membership.'
     Assert-True ((Test-Path -LiteralPath $parkedEpsilon) -and (Test-Path -LiteralPath (Join-Path $parkedEpsilon 'PROJECT.md'))) 'Removing must not touch the repository.'
-    Assert-True (@((Read-Json $growBindings).bindings).Count -eq 1 -and @((Read-Json $growBindings).bindings)[0].profileId -ceq 'delta') 'Removing must keep the other project bindings.'
+    Assert-True (@((Read-Json $growBindings).bindings).Count -eq 2 -and (Get-FileHash -LiteralPath $growBindings).Hash -ceq $retainedHash) 'Removing must preserve the complete independent project registry.'
 
     $notMember = @{} + $remove
     $notMember.ExpectedWorkplaceRevision = '3'

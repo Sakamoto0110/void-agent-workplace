@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/baseline/propagation-plan.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "contractId",
+    "scopeId",
+    "policySha256",
+    "consumers"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "contractId": {
+      "const": "void.baseline-propagation/1"
+    },
+    "scopeId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+    },
+    "policySha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "consumers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "dependsOn",
+          "outputMode",
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+            },
+            "uniqueItems": true
+          },
+          "outputMode": {
+            "enum": [
+              "registered",
+              "snapshot"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "kind",
+                "operation",
+                "arguments",
+                "retry"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+                },
+                "kind": {
+                  "enum": [
+                    "sync",
+                    "operation"
+                  ]
+                },
+                "operation": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+                    }
+                  ]
+                },
+                "arguments": {
+                  "type": "object"
+                },
+                "retry": {
+                  "enum": [
+                    "idempotent",
+                    "manual"
+                  ]
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "sync"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "operation": {
+                        "type": "null"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [],
+                        "properties": {}
+                      },
+                      "retry": {
+                        "const": "idempotent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "operation"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "operation": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "minItems": 1
+    }
+  }
+}

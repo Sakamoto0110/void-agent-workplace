@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/cleanup-policy-2.schema.json",
+  "title": "Void Agent Workplace workspace cleanup policy, version 2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "contractId", "projects"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 2 },
+    "contractId": { "const": "void.workspace-cleanup/2" },
+    "mode": { "enum": ["report", "delete"] },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["root"],
+        "properties": {
+          "root": { "type": "string", "minLength": 1 },
+          "workRoots": { "$ref": "#/$defs/relativePaths" },
+          "releaseBuildOutputs": { "type": "boolean", "default": false },
+          "reviewRoots": { "$ref": "#/$defs/relativePaths" }
+        }
+      }
+    },
+    "holds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason", "date"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "date": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "adopted": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "identity", "reason", "date"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "identity": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "date": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idleDays": { "type": "integer", "minimum": 1 },
+        "keepDays": { "type": "integer", "minimum": 1 },
+        "receiptDays": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "relativePaths": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

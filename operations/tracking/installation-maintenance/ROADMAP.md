@@ -1,0 +1,94 @@
+# VAW installation maintenance roadmap
+
+<!-- vaw-tracking:1 -->
+
+## VAW-OPS-R001
+
+**Work ID:** VAW-OPS-R001
+**Parent:** none
+**Status:** completed
+**Evidence:** [Executed preparation and selection](EVIDENCE.md#validation).
+**Acceptance:** C1-C3 in the [accepted baseline](BASELINE.md).
+**Child report:** VAW-OPS-REPORT-R001-1
+
+Prepare production tracking while correcting the six selected documentation skills.
+The only child group is [VAW-OPS-T001 and VAW-OPS-T002](TODO.md).
+
+## VAW-OPS-R002
+
+**Work ID:** VAW-OPS-R002
+**Parent:** none
+**Status:** completed
+**Evidence:** [Native qualification and resumed sweep](EVIDENCE.md#native-validation).
+**Acceptance:** Native discovery reaches this scope through its own profile and private binding for both agents; the adoption guide describes production accurately; qualification and resumed sweep preserve old records, Pixie state and recovery.
+**Child report:** VAW-OPS-REPORT-R002-1
+
+Owner-authorized correction after the discovery sweep. The child group is
+VAW-OPS-T003, VAW-OPS-T004 and VAW-OPS-T005. This is new bounded correction work;
+it does not rewrite VAW-OPS-R001 or imply product adoption.
+
+## VAW-OPS-R003
+
+**Work ID:** VAW-OPS-R003
+**Parent:** none
+**Status:** completed
+**Evidence:** [Accepted criteria](EVIDENCE.md#canonical-root-acceptance).
+**Acceptance:** C1-C5 in the [canonical-root baseline](BASELINE.md#canonical-root-transition).
+**Child report:** VAW-OPS-REPORT-R003-1
+
+Commit and adopt VAW 0.8 at the original root with understandable discovery,
+bounded Events adoption and preserved recovery. The child group is T006/T007.
+
+## VAW-OPS-R004
+
+**Work ID:** VAW-OPS-R004
+**Parent:** none
+**Status:** completed
+**Acceptance:** D1-D3 in the [hardening baseline](BASELINE.md#post-transfer-activation-hardening).
+**Child report:** VAW-OPS-REPORT-R004-1
+**Evidence:** [Qualified hardening](EVIDENCE.md#post-transfer-activation-hardening).
+
+Prevent legacy activation from discarding qualified metadata and reconcile current
+discovery guidance. The complete child group is T008.
+
+## VAW-OPS-R005
+
+**Work ID:** VAW-OPS-R005
+**Parent:** none
+**Status:** completed
+**Acceptance:** S1-S3 in the [reconciliation baseline](BASELINE.md#scoped-documentation-reconciliation).
+**Child report:** VAW-OPS-REPORT-R005-1
+**Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
+
+Reconcile the scoped documentation commits with the installed 0.8 line. The
+complete child group is T009, T010 and T011.
+
+## VAW-OPS-R006
+
+**Work ID:** VAW-OPS-R006
+**Parent:** none
+**Status:** completed
+**Acceptance:** B1-B4 in the [baseline management criteria](BASELINE.md#baseline-management-and-workspace-admission).
+**Child report:** VAW-OPS-REPORT-R006-1
+
+Owner-authorized implementation and workspace deployment on 15 November 2026.
+The child group is T012, T013 and T014. The capability must stay independent of
+Pixie; project-specific SDK interpretation remains in consumer governance.
+Existing product work, comparison SDKs, old packages and historical records
+remain preserved. Direct unintegrated tool paths are not claimed contained.
+**Evidence:** [Baseline deployment acceptance](EVIDENCE.md#baseline-deployment-acceptance).
+
+## VAW-OPS-R007
+
+**Work ID:** VAW-OPS-R007
+**Parent:** none
+**Status:** completed
+**Acceptance:** P1-P4 in the [manual propagation criteria](BASELINE.md#manual-baseline-propagation).
+**Child report:** VAW-OPS-REPORT-R007-1
+
+Complete the operational propagation missing from the initial baseline authority:
+one explicit owner notice must coordinate eligible workspaces, prepare and verify
+their inputs, and report partial completion honestly. T015-T017 form the group.
+The owner authorized implementation on 15 November 2026. A future watcher can
+invoke this same command; no background watcher or heartbeat is introduced here.
+**Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).

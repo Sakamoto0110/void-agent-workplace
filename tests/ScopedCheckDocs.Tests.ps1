@@ -1,7 +1,11 @@
+param(
+    [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '..'),
+    [string]$CheckerScript = (Join-Path $PSScriptRoot '../scripts/checkdocs.ps1')
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$checker = Join-Path $PSScriptRoot '../scripts/checkdocs.ps1'
-$base = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.local/documentation-pilot/fixtures'))
+$checker = $CheckerScript
+$base = [IO.Path]::GetTempPath()
 $fixture = Join-Path $base ('scoped-docs-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $script:count = 0
@@ -13,7 +17,7 @@ function Save([string]$name, [string]$value) {
 function Json([string]$name, $value) { Save $name ($value | ConvertTo-Json -Depth 20) }
 function Check([int]$expected, [string]$message, [string]$diagnostic = '') {
     $before = @((Get-ChildItem -LiteralPath $fixture -File -Recurse -Force | Sort-Object FullName | Get-FileHash).Hash)
-    $output = & pwsh -NoProfile -File $checker -RepositoryPath (Join-Path $fixture 'a') -ConfigPath (Join-Path $fixture 'a/config.json') -IncludeUntracked 2>&1
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $checker -RepositoryPath (Join-Path $fixture 'a') -ConfigPath (Join-Path $fixture 'a/config.json') -IncludeUntracked 2>&1
     if ($LASTEXITCODE -ne $expected -or ($diagnostic -and ($output -join "`n") -notlike "*$diagnostic*")) { throw "$message : $output" }
     $after = @((Get-ChildItem -LiteralPath $fixture -File -Recurse -Force | Sort-Object FullName | Get-FileHash).Hash)
     if (($before -join ',') -cne ($after -join ',')) { throw "Checker wrote files: $message" }
@@ -49,7 +53,7 @@ try {
     Json 'a/config.json' (Config)
     Json 'a/registry.json' (Registry)
     foreach ($pair in @(@('a/config.json','checkdocs.schema.json'), @('a/registry.json','identity-registry.schema.json'))) {
-        if (-not (Test-Json -Json (Get-Content -LiteralPath (Join-Path $fixture $pair[0]) -Raw) -SchemaFile (Join-Path $PSScriptRoot "../schemas/documentation/$($pair[1])"))) { throw "Fixture does not match schema: $($pair[0])" }
+        if (-not (Test-Json -Json (Get-Content -LiteralPath (Join-Path $fixture $pair[0]) -Raw) -SchemaFile (Join-Path $InfrastructureRoot "schemas/documentation/$($pair[1])"))) { throw "Fixture does not match schema: $($pair[0])" }
     }
     Check 0 'Cross-scope spaces, escaped paths, reference links, same local IDs and direct alias pass; unrelated peer files are not scanned'
 

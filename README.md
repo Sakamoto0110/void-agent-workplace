@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.7.0.0`; its usual public projection is
-`0.7.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.13.0.0`; its usual public projection is
+`0.13.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -38,6 +38,12 @@ may differ, but no agent-specific output translation is permitted. See the
 ## Current platform capabilities
 
 - project binding and skill discovery;
+- opt-in baseline management with exact artifact identity, execution-workspace
+  admission, consumer adoption and governed operation receipts
+  ([baseline management](docs/baseline.md));
+- opt-in baseline propagation that applies an approved manual notice through
+  declared consumer recipes, with per-workspace outcomes and bounded retry
+  ([explicit propagation](docs/baseline.md#explicit-propagation));
 - shared JSON Schema validation;
 - versioned workflow state machines;
 - cooperative pause and later resumption through validated checkpoints;
@@ -51,9 +57,9 @@ may differ, but no agent-specific output translation is permitted. See the
 - a machine-local shared store so validation attempts reuse sealed immutable
   inputs instead of copying them
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
-- a read-only cleanup plan for residual attempts, registered build trees, and store
-  leftovers; quarantine and removal are not implemented
-  ([workspace cleanup contract](contracts/cleanup/workspace-cleanup-contract.md));
+- [workspace cleanup](docs/workspace-cleanup.md) with policy-based sweeps of registered
+  task output and opt-in [release of build and publish intermediates](docs/workspace-cleanup.md#build-and-publish-intermediates);
+- optional [task worktree closure](contracts/worktrees/task-closure.md) with resumable pull-request delivery and proportional evidence retention;
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
@@ -150,6 +156,12 @@ platform version, profile revisions, capabilities, project bindings, or membersh
 differ. A repository in the folder that is not a declared member also blocks. Commits,
 branches, product versions, and dependencies are not compared.
 
+For artifact/source alignment, select the separate `baseline-management/1`
+capability and integrate the project's actual build/test/load operations. A
+successful workplace binding alone is not baseline admission. Each worktree or
+validation attempt remains a distinct execution workspace; see
+[baseline management](docs/baseline.md).
+
 To include installed packages in the check, install one per member with
 `-WorkplaceId` and pass their roots through `-PackageRoot`. Such a package also lets
 an agent perform the binding: `register-workplace-binding.ps1 -WorkplacePath <folder>`
@@ -184,7 +196,7 @@ folder, or take it out, and then run one of these:
 ```
 
 Each one increments the revision and refuses to write if the result would be
-misaligned. Removing also deletes that project's binding on this machine. VAW never
+misaligned. Removing retains that project's independent binding on this machine. VAW never
 moves or deletes the folder, and it does not commit the changed definition. Afterwards,
 replace each member's package by adding `-Replace` to the installation command. See the
 [workplace binding contract](contracts/binding/workplace-binding-contract.md).
@@ -278,7 +290,8 @@ docs/            current human-readable architecture and history
 projects/        ignored roots for independently versioned project families
 ```
 
-Run the network-free platform checks with PowerShell 7:
+Run the network-free platform checks with PowerShell 7 (7.5 or later for baseline
+management):
 
 ```powershell
 .\tests\Platform.Tests.ps1
@@ -291,12 +304,18 @@ Run the network-free platform checks with PowerShell 7:
 .\tests\RouteCompatibility.Tests.ps1
 .\tests\WorkplaceBinding.Tests.ps1
 .\tests\Adapter.Tests.ps1
+.\tests\BaselineAdapters.Tests.ps1
+.\tests\BaselinePropagationAdapters.Tests.ps1
 .\tests\SkillDiscovery.Tests.ps1
 .\tests\StateContinuity.Tests.ps1
 .\tests\WorkflowPersistence.Tests.ps1
 .\tests\CheckpointScope.Tests.ps1
 .\tests\CampaignPremise.Tests.ps1
 .\tests\ValidationWorkspace.Tests.ps1
+.\tests\WorkspaceCleanup.Tests.ps1
+.\tests\WorkspaceCleanupV2.Tests.ps1
+.\tests\BuildOutput.Tests.ps1
+.\tests\WorktreeClosure.Tests.ps1
 ```
 
 Documentation records are tested with synthetic profiles:
@@ -312,3 +331,29 @@ Use the [planning and closure contract](contracts/documentation/planning-and-clo
 Consumer profiles are [workspace-owned](docs/external-profiles.md). Run
 `pwsh -File scripts/checkdocs.ps1 -RepositoryPath <repository> -ConfigPath <config>`
 for structural checks. `tests/CheckDocs.Tests.ps1` covers negative cases.
+
+The opt-in [tracking record contract](contracts/documentation/tracking-records.md)
+distinguishes FINDINGS, ISSUES, CHANGELOG and HISTORY. Select
+`documentation-tracking/1` to discover the native `void-documentation` skill.
+The [complete example](examples/documentation/tracking/README.md) includes a
+hierarchical roadmap, six TODOs, optional tasklists, consolidated reports and
+preserved legacy entries. `tests/DocumentationTracking.Tests.ps1` checks the
+relationships and historical boundaries. See the [0.8 adoption procedure](docs/upgrade-0.8.md)
+before changing a consumer's profiles, bindings or packages.
+
+## Local installation transitions
+
+A configured installation exposes `operations/installation.ps1` for read-only
+selection discovery. See [agent transition guidance](docs/agent-transition.md)
+for fresh sessions, prior contexts, maintenance windows and retained copies.
+
+`vaw.ps1 installation status` is a read-only health check that prints one compact
+JSON object (about 0.5 KB, no timestamps, stable key order) with the selected
+platform and generation, package inventory, referenced paths, registry mirrors,
+maintenance window and the state of the tree, plus an `etag`. `-Detail <section>`
+(`references`, `packages`, `registry`, `tree`) returns one section in full, and
+`-IfNotChanged <etag>` answers `{"unchanged":true}` when nothing changed. Exit
+codes: 0 ok, 10 warnings only, 11 errors, 4 no selection configured, 12 this
+checkout is not the active root, 13 maintenance window paused or failed, 1 tool
+failure. It never writes, never hashes whole packages (it checks the inventory
+file hash) and is shipped inside installed packages like the other commands.

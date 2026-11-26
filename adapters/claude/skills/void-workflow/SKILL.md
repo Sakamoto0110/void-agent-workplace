@@ -29,3 +29,9 @@ exclusive lock. Do not treat independent `preExistingPaths` as protected merely
 because they are listed. Stop on scoped content drift, unsupported paths/links,
 or missing legacy snapshots. Endpoint equality does not prove that no edits
 occurred in between or establish metadata/permission stability.
+
+For scoped transition, save and checkpoint commands, pass `-ProfileId` and
+`-ProfileRevision` from the trusted current binding. Do not copy expected pins
+from an old record. The runtime rejects a different platform version and a
+missing or different profile context. Old readers remain usable; do not rewrite
+provenance to bypass rejection. Existing checkpoints cannot be overwritten.

@@ -32,6 +32,6 @@ $record = New-VoidAgentWorkflowRecord `
     -ProfileRevision $ProfileRevision `
     -Reason $Reason
 if ($OutputPath) {
-    Save-VoidAgentWorkflowRecord -Record $record -Path $OutputPath -DefinitionPath $DefinitionPath | Out-Null
+    Save-VoidAgentWorkflowRecord -Record $record -Path $OutputPath -DefinitionPath $DefinitionPath -ProfileId $ProfileId -ProfileRevision $ProfileRevision | Out-Null
 }
 $record | ConvertTo-Json -Depth 30

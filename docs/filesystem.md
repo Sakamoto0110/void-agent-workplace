@@ -53,9 +53,11 @@ shared-store/
 
 A blob's hard link count shows whether anything outside the store still uses it.
 Removal is governed by the
-[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md), of
-which only the read-only plan exists. The plan reads the owner's
-`cleanup-policy.json` under the data root and writes nothing.
+[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md).
+Cleanup reads the owner's `cleanup-policy.json` under the data root. Under a version 2
+policy, a sweep writes its receipts to `cleanup/receipts/` and holds
+`cleanup/sweep.lock` there while it deletes; a version 1 policy gets only the
+read-only plan.
 
 No `.docs/` storage or SQLite indexing contract is established here. That
 future AI-oriented documentation topology remains a separate design subject.

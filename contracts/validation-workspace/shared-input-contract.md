@@ -55,8 +55,9 @@ output is written: `shared-store.ps1 -Action register-build -Path <tree>
 -AttemptId <id>` adds it to the attempt's ledger with the `build` operation, and a
 retry that reuses a tree registers it again under its own attempt ID. Use the
 attempt folder's name as its attempt ID, so cleanup can match the ledger to the
-folder. Registration records a fact and validates nothing; `void.workspace-cleanup/1`
-decides what it makes reachable.
+folder. Registration records a fact and validates nothing. Under a version 1 cleanup
+policy, `void.workspace-cleanup/1` decides what it makes reachable; under version 2,
+the item's own record does, and registration only records the use.
 
 ## Materialization
 
@@ -105,7 +106,8 @@ was meaningful, or that a pass in one outcome scope extends to another.
 ## Limits
 
 This contract establishes neither retention nor removal. Nothing here deletes an
-attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/1`, which so
-far only plans it. Using the store is a procedure: it cannot prevent
+attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/2`; version 1
+cleanup policies still get only the read-only plan of `void.workspace-cleanup/1`.
+Using the store is a procedure: it cannot prevent
 a tool or an agent from creating a copy without it. Mounting or adopting grants no
 authority over a project, its Git state, or any remote.

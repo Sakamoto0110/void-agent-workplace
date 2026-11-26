@@ -4,10 +4,14 @@ param(
     [Parameter(Mandatory)][string]$RepositoryPath,
     [string]$ConfigPath,
     [switch]$IncludeUntracked,
+    [switch]$TrackingOnly,
     [string[]]$AdditionalPath = @()
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$runtimeRoot = Join-Path $PSScriptRoot 'runtime'
+$infrastructureRoot = if (Test-Path -LiteralPath $runtimeRoot -PathType Container) { $runtimeRoot } else { Split-Path $PSScriptRoot }
+Import-Module (Join-Path $infrastructureRoot 'src/VoidAgent.Documentation/VoidAgent.Documentation.psm1') -Force
 $root = [IO.Path]::GetFullPath($RepositoryPath)
 $prefix = $root.TrimEnd('/','\') + [IO.Path]::DirectorySeparatorChar
 $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
@@ -89,7 +93,7 @@ function FullPath([string]$relative) {
     return $full
 }
 function ReadText([string]$path) { [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false, $true)) }
-function WithoutFences([string]$value) { [regex]::Replace($value, '(?ms)^\s*(`{3,}|~{3,})[^\r\n]*\r?\n.*?^\s*\1\s*$', '') }
+function WithoutFences([string]$value) { Remove-VoidAgentMarkdownFences $value }
 function Metadata([string]$value) {
     $fields = @{}
     $header = ([regex]::Split((WithoutFences $value), '(?m)^## '))[0]
@@ -99,14 +103,7 @@ function Metadata([string]$value) {
 function AnchorSet([string]$path) {
     if (-not $anchors.ContainsKey($path)) {
         $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        $counts = @{}
-        foreach ($m in [regex]::Matches((WithoutFences (ReadText $path)), '(?m)^#{1,6}\s+(.+?)\s*#*\s*$')) {
-            $heading = [regex]::Replace($m.Groups[1].Value, '\[([^\]]+)\]\([^)]+\)', '$1')
-            $slug = [regex]::Replace($heading.ToLowerInvariant(), '[^\w\- ]', '').Replace(' ', '-')
-            if ($counts.ContainsKey($slug)) { $counts[$slug]++; $slug += '-' + $counts[$slug] } else { $counts[$slug] = 0 }
-            [void]$set.Add($slug)
-        }
-        foreach ($m in [regex]::Matches((ReadText $path), '<a\s+(?:id|name)=["'']([^"'']+)["'']')) { [void]$set.Add($m.Groups[1].Value) }
+        foreach ($anchor in @(Get-VoidAgentMarkdownAnchors (ReadText $path))) { [void]$set.Add($anchor) }
         $anchors[$path] = $set
     }
     return ,$anchors[$path]
@@ -115,14 +112,28 @@ $gitArgs = @('-C', $root, '-c', 'core.quotepath=false', 'ls-files', '--cached')
 if ($IncludeUntracked) { $gitArgs += @('--others', '--exclude-standard') }
 $paths = @(& git @gitArgs)
 if ($LASTEXITCODE -ne 0) { throw 'RepositoryPath must be a Git working tree.' }
+if ($TrackingOnly) { $paths = @() }
 $paths += $AdditionalPath
 $paths += $config.requiredDocuments
+$selected = @()
+if ($config.ContainsKey('tracking') -and $config.tracking -is [Collections.IDictionary] -and $config.tracking.Contains('documents')) {
+    $selected = @($config.tracking.documents | ForEach-Object { ([string]$_.path).Replace('\','/') })
+}
+if ($TrackingOnly -and $selected.Count -eq 0) { throw 'TrackingOnly requires an explicit nonempty tracking selection.' }
+# Explicitly selected documents must never disappear through the generic filters.
+foreach ($path in $selected) {
+    if ($config.exclude | Where-Object { $path -like $_ }) { Report $path 'selected tracking document conflicts with exclude' }
+    if ($path -notmatch '(?i)\.md$' -or $path -match '(^|/)(\.git|\.local|\.claude|\.codex|node_modules|bin|obj)/') {
+        Report $path 'selected tracking document must be a durable Markdown path'
+    }
+}
 $files = @($paths | Sort-Object -Unique | Where-Object {
     $p = $_
-    $p.EndsWith('.md') -and -not ($config.exclude | Where-Object { $p -like $_ }) -and
+    $p.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -and -not ($config.exclude | Where-Object { $p -like $_ }) -and
     $p -notmatch '(^|/)(\.git|\.local|\.claude|\.codex|node_modules|bin|obj)/' -and
     (Test-Path -LiteralPath (Join-Path $root $p) -PathType Leaf)
 })
+$files = @(@($files) + @($selected | Where-Object { Test-Path -LiteralPath (FullPath $_) -PathType Leaf }) | Sort-Object -Unique)
 $schema = if ($config.metadataSchema) { Get-Content -LiteralPath (FullPath $config.metadataSchema) -Raw | ConvertFrom-Json -AsHashtable } else { $null }
 foreach ($required in $config.requiredDocuments) {
     if (-not (Test-Path -LiteralPath (FullPath $required) -PathType Leaf)) { Report $required 'required document is missing' }
@@ -166,10 +177,13 @@ foreach ($relative in $files) {
         $parts = $target.Split('#', 2)
         $dest = if ($parts[0]) { [IO.Path]::GetFullPath((Join-Path (Split-Path $path) ([Uri]::UnescapeDataString($parts[0])))) } else { $path }
         if (-not (ResolveTarget $dest "${relative}: $target")) { continue }
-        if ($parts.Count -eq 2 -and $parts[1] -and $dest.EndsWith('.md') -and -not (AnchorSet $dest).Contains([Uri]::UnescapeDataString($parts[1]))) { Report $relative "missing anchor: $target" }
+        if ($parts.Count -eq 2 -and $parts[1] -and $dest.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -and -not (AnchorSet $dest).Contains([Uri]::UnescapeDataString($parts[1]))) { Report $relative "missing anchor: $target" }
     }
-    # Parent and Breakdown are links, not a prescribed task spelling or status vocabulary.
-    foreach ($m in [regex]::Matches($(if ($fields['Lifecycle'] -eq 'historical') { '' } else { $body }), '(?m)^\*\*(Parent|Breakdown):\*\*\s*([^\r\n]+)')) {
+    # The tracking module owns new entry relationships; legacy prefixes stay legacy.
+    $trackingDocument = $config.ContainsKey('tracking') -and
+        $config.tracking -is [Collections.IDictionary] -and $config.tracking.Contains('documents') -and
+        $relative -in $selected
+    foreach ($m in [regex]::Matches($(if ($fields['Lifecycle'] -eq 'historical' -or $trackingDocument) { '' } else { $body }), '(?m)^\*\*(Parent|Breakdown):\*\*\s*([^\r\n]+)')) {
         if ($m.Groups[2].Value.Trim() -ne 'none' -and $m.Groups[2].Value -notmatch '\[[^\]]+\]\([^)]+\)') { Report $relative "$($m.Groups[1].Value) must reference its related work" }
     }
     if ($config.closureDirectory -and $relative.StartsWith($config.closureDirectory.TrimEnd('/') + '/') -and $relative -ne $config.closureIndex) {
@@ -180,6 +194,11 @@ foreach ($relative in $files) {
             if ((ReadText (FullPath $config.closureIndex)) -notmatch [regex]::Escape($name)) { Report $relative 'closure is not discoverable from its index' }
         }
     }
+}
+if ($config.ContainsKey('tracking')) {
+    $tracking = Test-VoidAgentDocumentationTracking -RepositoryPath $root -Configuration $config.tracking
+    foreach ($problem in $tracking.Errors) { $errors.Add($problem) }
+    Write-Output "$($tracking.DocumentCount) tracking documents, $($tracking.EntryCount) declared entries checked."
 }
 $registryFiles = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
 function RequireFields($value, [string[]]$required, [string[]]$optional = @()) {

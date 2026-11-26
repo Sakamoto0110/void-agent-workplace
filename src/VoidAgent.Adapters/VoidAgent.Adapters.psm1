@@ -96,6 +96,10 @@ function Read-VoidAgentAdapterPlan {
         }
         $selectionKeys[[string]$selection.id] = [string]$selection.version
     }
+    if ($selectionKeys.ContainsKey('baseline-propagation') -and
+        (-not $selectionKeys.ContainsKey('baseline-management') -or $selectionKeys['baseline-management'] -cne '1')) {
+        throw "Profile '$($profile.id)': baseline-propagation/1 requires baseline-management/1."
+    }
 
     $globalSkills = @()
     foreach ($skill in @($agentManifest.skills)) {
@@ -458,6 +462,10 @@ function Install-VoidAgentProfileAdapter {
             Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot $directory) `
                 -Destination (Join-Path $runtimeRoot $directory) -Recurse
         }
+        $runtimeExamples = Join-Path $runtimeRoot 'examples'
+        New-Item -ItemType Directory -Path $runtimeExamples | Out-Null
+        Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot 'examples/documentation') `
+            -Destination (Join-Path $runtimeExamples 'documentation') -Recurse
         Copy-Item -LiteralPath (Join-Path $plan.InfrastructureRoot 'version.json') `
             -Destination (Join-Path $runtimeRoot 'version.json')
         $runtimeProfiles = Join-Path $runtimeRoot 'profiles'
@@ -490,8 +498,12 @@ function Install-VoidAgentProfileAdapter {
             'read-record.ps1'
             'start-controller.ps1'
             'skills.ps1'
+            'baseline.ps1'
             'shared-store.ps1'
             'workspace-cleanup.ps1'
+            'worktree-closure.ps1'
+            'checkdocs.ps1'
+            'installation.ps1'
             'register-workplace-binding.ps1'
             'resolve-workplace-binding.ps1'
         )) {

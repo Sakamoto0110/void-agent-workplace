@@ -1,15 +1,31 @@
 [CmdletBinding()]
 param(
-    # Only Plan exists. Quarantine, restore, and purge each need the owner's own authorization first.
+    # plan reads and reports. sweep acts only under a version 2 policy whose mode is delete.
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('plan')]
+    [ValidateSet('plan', 'sweep', 'new-item', 'close-item', 'use', 'release', 'identity', 'finish-output', 'package-info')]
     [string]$Action,
     [string]$PolicyPath,
     [string]$StoreRoot,
     [string]$DataRoot,
+    # Version 1 plans only: exact paths or entry keys the owner named.
     [string[]]$Name = @(),
     # Persisting a plan is an explicit request; the file must not exist and its folder must.
-    [string]$OutFile
+    [string]$OutFile,
+    [string]$WorkRoot,
+    [string]$ItemName,
+    [string]$Path,
+    [string]$By,
+    [string]$Task,
+    [string]$Purpose,
+    [string]$AttemptId,
+    [ValidateSet('succeeded', 'failed', 'cancelled')][string]$Outcome,
+    [string]$ClosedBy,
+    [string]$UseId,
+    [ValidateSet('build','publish')][string]$OutputKind,
+    [string]$FinalPath,
+    [switch]$TemporaryOnly,
+    [string]$OutputId,
+    [string]$ExpectedSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,12 +37,49 @@ else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 Import-Module (Join-Path $infrastructureRoot 'src\VoidAgent.Cleanup\VoidAgent.Cleanup.psm1') -Force
 
 try {
-    $parameters = @{ Name = $Name }
-    if ($PolicyPath) { $parameters.PolicyPath = $PolicyPath }
-    if ($StoreRoot) { $parameters.StoreRoot = $StoreRoot }
-    if ($DataRoot) { $parameters.DataRoot = $DataRoot }
-    $plan = Get-VoidAgentCleanupPlan @parameters
-    $json = $plan | ConvertTo-Json -Depth 12
+    if (($OutputKind -or $Action -in @('finish-output','package-info')) -and (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+        $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../void-package.json') | ConvertFrom-Json
+        if (@($manifest.capabilities | Where-Object { $_.id -ceq 'workspace-cleanup' -and $_.version -ceq '2' }).Count -ne 1) {
+            throw 'The installed profile does not select workspace-cleanup/2.'
+        }
+    }
+    if ($OutFile -and $Action -cne 'plan') { throw 'OutFile persists plans only.' }
+    $roots = @{}
+    if ($PolicyPath) { $roots.PolicyPath = $PolicyPath }
+    if ($StoreRoot) { $roots.StoreRoot = $StoreRoot }
+    if ($DataRoot) { $roots.DataRoot = $DataRoot }
+    $result = switch ($Action) {
+        'plan' {
+            if ((Get-VoidAgentCleanupPolicyVersion @roots) -eq 2) { Get-VoidAgentCleanupReport @roots }
+            else { Get-VoidAgentCleanupPlan @roots -Name $Name }
+        }
+        'sweep' {
+            if ((Get-VoidAgentCleanupPolicyVersion @roots) -ne 2) { throw 'sweep needs a version 2 cleanup policy.' }
+            Invoke-VoidAgentCleanupSweep @roots
+        }
+        'new-item' {
+            $parameters = @{ WorkRoot = $WorkRoot; Name = $ItemName; By = $By; Task = $Task; Purpose = $Purpose } + $roots
+            foreach ($option in 'OutputKind','FinalPath','TemporaryOnly','AttemptId') {
+                if ($PSBoundParameters.ContainsKey($option)) { $parameters[$option] = $PSBoundParameters[$option] }
+            }
+            New-VoidAgentCleanupItem @parameters
+        }
+        'close-item' {
+            $parameters = @{ Path = $Path; Outcome = $Outcome }
+            if ($ClosedBy) { $parameters.ClosedBy = $ClosedBy }
+            Close-VoidAgentCleanupItem @parameters
+        }
+        'use' { Add-VoidAgentCleanupUse -Path $Path -By $By -Task $Task -Purpose $Purpose }
+        'release' { Remove-VoidAgentCleanupUse -Path $Path -UseId $UseId }
+        'finish-output' {
+            $options = @{}
+            if ($ExpectedSha256) { $options.ExpectedSha256 = $ExpectedSha256 }
+            Complete-VoidAgentBuildOutput @roots -Path $Path -OutputId $OutputId -Outcome $Outcome @options
+        }
+        'package-info' { Get-VoidAgentPackageProof -Path $Path }
+        'identity' { Get-VoidAgentCleanupIdentity -Path $Path }
+    }
+    $json = $result | ConvertTo-Json -Depth 12
     if ($OutFile) {
         $target = [IO.Path]::GetFullPath($OutFile)
         if (Test-Path -LiteralPath $target) { throw "Refusing to overwrite '$target'." }
@@ -36,7 +89,8 @@ try {
         [IO.File]::WriteAllText($target, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
     }
     $json
-    exit 0
+    $status = if ($result.PSObject.Properties.Name -contains 'status') { [string]$result.status } else { '' }
+    exit $(if ($status -in @('locked', 'unavailable')) { 1 } else { 0 })
 }
 catch {
     [pscustomobject]@{ status = 'error'; message = $_.Exception.Message } | ConvertTo-Json -Depth 4

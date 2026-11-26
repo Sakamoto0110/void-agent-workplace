@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory = $true)][string]$AdapterId,
     [Parameter(Mandatory = $true)][string]$Reason,
     [string]$DefinitionPath,
-    [int]$ExpectedRevision = -1
+    [int]$ExpectedRevision = -1,
+    [string]$ProfileId,
+    [string]$ProfileRevision
 )
 
 $runtimeRoot = Join-Path $PSScriptRoot 'runtime'
@@ -30,6 +32,6 @@ $record = Move-VoidAgentWorkflowRecord `
     -AgentId $AgentId `
     -AdapterId $AdapterId `
     -Reason $Reason `
-    -ExpectedRevision $persistedRevision
-Save-VoidAgentWorkflowRecord -Record $record -Path $RecordPath -DefinitionPath $DefinitionPath -ExpectedRevision $persistedRevision | Out-Null
+    -ExpectedRevision $persistedRevision -ProfileId $ProfileId -ProfileRevision $ProfileRevision
+Save-VoidAgentWorkflowRecord -Record $record -Path $RecordPath -DefinitionPath $DefinitionPath -ExpectedRevision $persistedRevision -ProfileId $ProfileId -ProfileRevision $ProfileRevision | Out-Null
 $record | ConvertTo-Json -Depth 30

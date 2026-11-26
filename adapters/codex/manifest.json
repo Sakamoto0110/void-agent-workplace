@@ -4,14 +4,48 @@
   "agentId": "codex",
   "skills": [
     {
+      "id": "void-worktree-closure",
+      "path": "skills/void-worktree-closure",
+      "declaredName": "void-worktree-closure",
+      "capabilities": [{ "id": "worktree-closure", "version": "1" }],
+      "readContracts": ["void.worktree-closure/1"],
+      "writeContracts": ["void.worktree-closure/1"]
+    },
+    {
+      "id": "void-baseline-propagation",
+      "path": "skills/void-baseline-propagation",
+      "declaredName": "void-baseline-propagation",
+      "capabilities": [
+        { "id": "baseline-propagation", "version": "1" }
+      ],
+      "readContracts": ["void.baseline/1", "void.baseline-propagation/1"],
+      "writeContracts": ["void.baseline/1", "void.baseline-propagation/1"]
+    },
+    {
+      "id": "void-baseline",
+      "path": "skills/void-baseline",
+      "declaredName": "void-baseline",
+      "capabilities": [{ "id": "baseline-management", "version": "1" }],
+      "readContracts": ["void.baseline/1"],
+      "writeContracts": ["void.baseline/1"]
+    },
+    {
+      "id": "void-documentation",
+      "path": "skills/void-documentation",
+      "declaredName": "void-documentation",
+      "capabilities": [{ "id": "documentation-tracking", "version": "1" }],
+      "readContracts": ["void.planning/1", "void.documentation-records/1"],
+      "writeContracts": ["void.planning/1", "void.documentation-records/1"]
+    },
+    {
       "id": "project-binding",
       "path": "skills/project-binding",
       "declaredName": "project-binding",
       "capabilities": [
-        { "id": "project-binding", "version": "1" },
+        { "id": "project-binding", "version": "2" },
         { "id": "skill-discovery", "version": "1" }
       ],
-      "readContracts": ["void.project-binding/1", "void.workplace-binding/1", "void.skill-discovery/1"],
+      "readContracts": ["void.project-binding/1", "void.workplace-binding/2", "void.skill-discovery/1"],
       "writeContracts": []
     },
     {
@@ -73,8 +107,8 @@
       "id": "void-workspace-cleanup",
       "path": "skills/void-workspace-cleanup",
       "declaredName": "void-workspace-cleanup",
-      "capabilities": [{ "id": "workspace-cleanup", "version": "1" }],
-      "readContracts": ["void.workspace-cleanup/1", "void.validation-workspace/1"],
+      "capabilities": [{ "id": "workspace-cleanup", "version": "2" }],
+      "readContracts": ["void.workspace-cleanup/2", "void.workspace-cleanup/1", "void.validation-workspace/1"],
       "writeContracts": []
     }
   ]

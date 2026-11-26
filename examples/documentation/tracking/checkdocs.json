@@ -1,0 +1,43 @@
+{
+  "tracking": {
+    "version": 1,
+    "documents": [
+      {
+        "path": "examples/documentation/tracking/ROADMAP.md",
+        "kind": "roadmap"
+      },
+      {
+        "path": "examples/documentation/tracking/TODO.md",
+        "kind": "todo"
+      },
+      {
+        "path": "examples/documentation/tracking/TASKLIST-A1.2.md",
+        "kind": "tasklist"
+      },
+      {
+        "path": "examples/documentation/tracking/TASKLIST-A1.5.md",
+        "kind": "tasklist"
+      },
+      {
+        "path": "examples/documentation/tracking/FINDINGS.md",
+        "kind": "findings"
+      },
+      {
+        "path": "examples/documentation/tracking/ISSUES.md",
+        "kind": "issues"
+      },
+      {
+        "path": "examples/documentation/tracking/CHANGELOG.md",
+        "kind": "changelog"
+      },
+      {
+        "path": "examples/documentation/tracking/HISTORY.md",
+        "kind": "history"
+      },
+      {
+        "path": "examples/documentation/tracking/TASKLIST-B1.1.md",
+        "kind": "tasklist"
+      }
+    ]
+  }
+}

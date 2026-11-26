@@ -55,6 +55,18 @@ try {
             $records += $read
         }
     }
+    # An old producer's record is readable without rewriting its historical pins.
+    $legacy = Copy-Record $records[1]
+    $legacy.platformVersion = '0.7.0.0'
+    $legacy.scope.profileRevision = 'legacy-1'
+    $legacy.createdAtUtc = '2026-11-01T10:15:00Z'
+    $legacy.updatedAtUtc = '2026-11-01T10:15:00Z'
+    $legacyPath = Join-Path $testRoot 'legacy-documentation.json'
+    Write-VoidAgentJsonFile -Path $legacyPath -Value $legacy | Out-Null
+    $legacyHash = (Get-FileHash -LiteralPath $legacyPath).Hash
+    $legacyRead = Read-VoidAgentRecord -Path $legacyPath -DocumentationSchemaPath $documentationSchema
+    Assert-True ($legacyRead.platformVersion -ceq '0.7.0.0' -and $legacyRead.scope.profileRevision -ceq 'legacy-1') 'Reading rewrote historical compatibility pins.'
+    Assert-True ((Get-FileHash -LiteralPath $legacyPath).Hash -ceq $legacyHash) 'Reading changed old record bytes.'
     $valid = $records[0]
     foreach ($payload in @(@{ passed = $true }, @{ status = 'success'; unexpectedAgentAlias = 7 })) {
         $bad = Copy-Record $valid; $bad.payload = $payload

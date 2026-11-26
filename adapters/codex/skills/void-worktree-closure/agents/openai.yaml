@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Worktree Closure"
+  short_description: "Deliver or release this task's temporary Git worktree"
+  default_prompt: "Close the temporary Git worktree created by this task under the selected project policy."
