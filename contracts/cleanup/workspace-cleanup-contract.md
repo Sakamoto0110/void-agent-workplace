@@ -393,6 +393,32 @@ lists or version 1 plans. Version 1's `recordRoots` and `buildTrees` have no rol
   look idle. This only shortens the delay after closing or adoption, because neither
   last activity nor age ever makes an item expire on its own.
 
+## Task-scoped build and publish completion (VAW 0.13)
+
+The project-level policy switch `releaseBuildOutputs: true` opts new typed items
+into early release. Old policies, ordinary records, adoptions and sweep age limits
+keep their original semantics. The producer selects the output kind at creation.
+A publish and a build with a deliverable declare a durable final path. A compile
+check can explicitly declare its build scratch temporary-only.
+
+After the last use, `finish-output` requires the generated ID, original directory
+identity and successful producer outcome. It verifies the declared package before
+acting on the exact registered scratch directory. A file uses SHA-256 of its bytes.
+For a directory, sort relative names (forward slashes) in ordinal order. Hash the
+UTF-8 concatenation of each name, NUL, D for a directory or F followed by the
+lowercase hex file digest for a file, and NUL. A missing, empty or linked package,
+a changed verified package or a mismatching expected digest blocks removal.
+The initiating task owns package validation and the destination through finish.
+
+This operation uses the existing lock and claim/recheck protocol. Its claim names
+the output ID and can be resumed only through the same operation. Its verification
+receipt stays outside the item under the ordinary receipt retention policy. While a
+hold or use persists the item remains open. A fresh success can release immediately
+only in delete mode. A general sweep, a closed historical record or an earlier
+receipt alone cannot initiate task-scoped release. A failed or cancelled attempt
+remains open for diagnosis. Temporary cleanup performs no Git or provider mutations.
+See the [command examples](../../docs/workspace-cleanup.md#build-and-publish-intermediates).
+
 ## How the implementation applies this text
 
 These choices fill what the text leaves open. Each keeps or blocks more, never less,

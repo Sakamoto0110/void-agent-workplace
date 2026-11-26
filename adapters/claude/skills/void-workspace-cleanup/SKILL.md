@@ -28,6 +28,17 @@ command is `../project-binding/scripts/workspace-cleanup.ps1 <action>` and print
 - Output written outside a work root is not covered. Write it there only when the owner
   asks.
 
+## Build and publish
+
+When the project enables `releaseBuildOutputs`, create the work item before
+running the tool. Use `new-item -OutputKind build -TemporaryOnly` for a compile
+check, or `-OutputKind build|publish -FinalPath <durable package>` for a
+deliverable. Keep intermediates under the returned item and retain its output ID.
+After the last use and expected packaging checks or upload, run `finish-output
+-Path <item> -OutputId <id> -Outcome succeeded|failed|cancelled`. Use the current
+staged package digest for an existing final path. Read the contract for retries
+and retained runs. This is independent of PR/worktree closure.
+
 ## Plan and sweep
 
 - `plan` reports each item's verdict and reasons and writes nothing. Under a version 1

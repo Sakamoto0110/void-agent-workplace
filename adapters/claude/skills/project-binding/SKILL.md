@@ -134,6 +134,9 @@ If this task will create a temporary Git worktree, load `void-worktree-closure`
 when listed and use its creation entrypoint. Reuse it at the end of the creating
 task. Ordinary work in an existing checkout triggers neither closure nor a sweep.
 
+Before an agent-run build or publish creates disposable intermediates, load
+`void-workspace-cleanup` when listed, including after the delivery worktree is gone.
+
 Catalog discovery neither executes a skill nor authorizes its operations.
 Apply a capability's restrictions when using it, including frozen status.
 Do not claim a full platform audit or compliance proof from catalog discovery.

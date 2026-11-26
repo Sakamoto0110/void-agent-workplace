@@ -19,6 +19,7 @@
         "properties": {
           "root": { "type": "string", "minLength": 1 },
           "workRoots": { "$ref": "#/$defs/relativePaths" },
+          "releaseBuildOutputs": { "type": "boolean", "default": false },
           "reviewRoots": { "$ref": "#/$defs/relativePaths" }
         }
       }

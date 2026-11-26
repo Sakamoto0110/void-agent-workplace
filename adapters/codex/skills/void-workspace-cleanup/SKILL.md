@@ -27,6 +27,17 @@ is `../project-binding/scripts/workspace-cleanup.ps1 <action>` and prints JSON.
   when the use ends.
 - Output outside a work root is not covered; write it there only at the owner's request.
 
+## Build and publish
+
+When the project enables `releaseBuildOutputs`, create the work item before
+running the tool. Use `new-item -OutputKind build -TemporaryOnly` for a compile
+check, or `-OutputKind build|publish -FinalPath <durable package>` for a
+deliverable. Keep intermediates under the returned item and retain its output ID.
+After the last use and expected packaging checks or upload, run `finish-output
+-Path <item> -OutputId <id> -Outcome succeeded|failed|cancelled`. Use the current
+staged package digest for an existing final path. Read the contract for retries
+and retained runs. This is independent of PR/worktree closure.
+
 ## Plan and sweep
 
 - `plan` reports each item's verdict and reasons and writes nothing. Under a version 1

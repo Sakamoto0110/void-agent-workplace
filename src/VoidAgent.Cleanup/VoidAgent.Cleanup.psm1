@@ -1047,9 +1047,11 @@ function Get-VoidAgentCleanupPlan {
 }
 
 . (Join-Path $PSScriptRoot 'WorkRoots.ps1')
+. (Join-Path $PSScriptRoot 'BuildOutputs.ps1')
 
 Export-ModuleMember -Function @(
     'Get-VoidAgentCleanupPlan', 'Get-VoidAgentCleanupPolicyVersion', 'Get-VoidAgentCleanupReport',
     'Invoke-VoidAgentCleanupSweep', 'New-VoidAgentCleanupItem', 'Close-VoidAgentCleanupItem',
+    'Complete-VoidAgentBuildOutput', 'Get-VoidAgentPackageProof',
     'Add-VoidAgentCleanupUse', 'Remove-VoidAgentCleanupUse', 'Get-VoidAgentCleanupIdentity'
 )

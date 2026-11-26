@@ -2,7 +2,7 @@
 param(
     # plan reads and reports. sweep acts only under a version 2 policy whose mode is delete.
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('plan', 'sweep', 'new-item', 'close-item', 'use', 'release', 'identity')]
+    [ValidateSet('plan', 'sweep', 'new-item', 'close-item', 'use', 'release', 'identity', 'finish-output', 'package-info')]
     [string]$Action,
     [string]$PolicyPath,
     [string]$StoreRoot,
@@ -20,7 +20,12 @@ param(
     [string]$AttemptId,
     [ValidateSet('succeeded', 'failed', 'cancelled')][string]$Outcome,
     [string]$ClosedBy,
-    [string]$UseId
+    [string]$UseId,
+    [ValidateSet('build','publish')][string]$OutputKind,
+    [string]$FinalPath,
+    [switch]$TemporaryOnly,
+    [string]$OutputId,
+    [string]$ExpectedSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +37,13 @@ else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 Import-Module (Join-Path $infrastructureRoot 'src\VoidAgent.Cleanup\VoidAgent.Cleanup.psm1') -Force
 
 try {
+    if (($OutputKind -or $Action -in @('finish-output','package-info')) -and (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+        $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../void-package.json') | ConvertFrom-Json
+        if (@($manifest.capabilities | Where-Object { $_.id -ceq 'workspace-cleanup' -and $_.version -ceq '2' }).Count -ne 1) {
+            throw 'The installed profile does not select workspace-cleanup/2.'
+        }
+    }
+    if ($OutFile -and $Action -cne 'plan') { throw 'OutFile persists plans only.' }
     $roots = @{}
     if ($PolicyPath) { $roots.PolicyPath = $PolicyPath }
     if ($StoreRoot) { $roots.StoreRoot = $StoreRoot }
@@ -47,7 +59,9 @@ try {
         }
         'new-item' {
             $parameters = @{ WorkRoot = $WorkRoot; Name = $ItemName; By = $By; Task = $Task; Purpose = $Purpose } + $roots
-            if ($AttemptId) { $parameters.AttemptId = $AttemptId }
+            foreach ($option in 'OutputKind','FinalPath','TemporaryOnly','AttemptId') {
+                if ($PSBoundParameters.ContainsKey($option)) { $parameters[$option] = $PSBoundParameters[$option] }
+            }
             New-VoidAgentCleanupItem @parameters
         }
         'close-item' {
@@ -57,11 +71,16 @@ try {
         }
         'use' { Add-VoidAgentCleanupUse -Path $Path -By $By -Task $Task -Purpose $Purpose }
         'release' { Remove-VoidAgentCleanupUse -Path $Path -UseId $UseId }
+        'finish-output' {
+            $options = @{}
+            if ($ExpectedSha256) { $options.ExpectedSha256 = $ExpectedSha256 }
+            Complete-VoidAgentBuildOutput @roots -Path $Path -OutputId $OutputId -Outcome $Outcome @options
+        }
+        'package-info' { Get-VoidAgentPackageProof -Path $Path }
         'identity' { Get-VoidAgentCleanupIdentity -Path $Path }
     }
     $json = $result | ConvertTo-Json -Depth 12
     if ($OutFile) {
-        if ($Action -cne 'plan') { throw 'OutFile persists plans only.' }
         $target = [IO.Path]::GetFullPath($OutFile)
         if (Test-Path -LiteralPath $target) { throw "Refusing to overwrite '$target'." }
         if (-not (Test-Path -LiteralPath (Split-Path -Parent $target) -PathType Container)) {

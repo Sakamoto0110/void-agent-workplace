@@ -111,6 +111,53 @@ An open item whose last activity is older than `idleDays` is reported as
 interrupted. It stays in use until its responsible closes it, or the owner closes it
 on the responsible's behalf with `close-item -ClosedBy owner`.
 
+## Build and publish intermediates
+
+Starting with VAW 0.13, a project can select `workspace-cleanup/2` and set `releaseBuildOutputs: true`
+on its project entry in a version 2 cleanup policy. The default is false.
+Use a dedicated work root for new, reproducible intermediates. Choose a durable
+location outside disposable roots for each package. The commands operate from
+the primary checkout, a CI checkout or another process that knows the task
+record. No surviving implementation worktree is required.
+
+In this PowerShell 7 example the parent project owns the solution, the run
+directory and the versioned package destination. The example uses a policy
+already approved by its owner. Use a separate policy for a dedicated build root
+when other roots should stay in report mode.
+
+```powershell
+$entry = 'path/to/project-binding/scripts/workspace-cleanup.ps1'
+$policy = @{PolicyPath=$policyFile}
+$owner = @{WorkRoot=$runs; By='codex'; Task=$taskId; Purpose='Package the Windows application'}
+$run = & $entry new-item @policy @owner -ItemName $uniqueName -OutputKind publish -FinalPath $deliverable | ConvertFrom-Json
+if ($LASTEXITCODE) { throw $run.message }
+
+dotnet publish $project -c Release --artifacts-path (Join-Path $run.path 'artifacts') -o $deliverable
+$outcome = if ($LASTEXITCODE -eq 0) { 'succeeded' } else { 'failed' }
+# Finish after all packaging, validation, local consumers and required uploads have returned.
+& $entry finish-output @policy -Path $run.path -OutputId $run.record.outputId -Outcome $outcome
+```
+
+For a compile check, use `-OutputKind build -TemporaryOnly` and direct
+`dotnet build --artifacts-path` to a subdirectory of the returned item. For a
+build with a deliverable, use `-OutputKind build -FinalPath <file-or-directory>`.
+Put the archive, or the entire runnable publish directory including its runtime
+files, at that destination. Use the project's normal packager or uploader.
+If the destination already existed before this run, obtain the expected SHA-256
+from this run's staged package or trusted manifest and pass it to
+`finish-output -ExpectedSha256`. `package-info -Path <staged-package>` returns
+the comparable digest for a file or a complete directory.
+
+A successful finish in delete mode verifies the package, records its digest,
+file count and size under `cleanup/receipts/output-<id>.json`, and releases this
+one registered item under the usual holds, use files and filesystem guards.
+The receipt records package verification. A `released` result confirms removal.
+After `held`, resolve the reported use or guard and retry with the same ID.
+`already_absent` identifies a previous verification and an absent directory.
+A failed or cancelled producer returns `retained` with its diagnostics available.
+Report mode returns `report_only` for a successful finish. Old output and ordinary
+`new-item` records keep their existing lifecycle.
+
 ## Reports
 
 `plan` prints a report and writes nothing. `-OutFile` persists it on request. Each
