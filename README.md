@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.11.0.0`; its usual public projection is
-`0.11.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.12.0.0`; its usual public projection is
+`0.12.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -60,6 +60,7 @@ may differ, but no agent-specific output translation is permitted. See the
 - workspace cleanup: task output registered in declared work roots, closed when the
   task ends, and removed by a sweep only under the owner's policy
   ([workspace cleanup](docs/workspace-cleanup.md));
+- optional [task worktree closure](contracts/worktrees/task-closure.md) with resumable pull-request delivery and proportional evidence retention;
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
@@ -314,6 +315,7 @@ management):
 .\tests\ValidationWorkspace.Tests.ps1
 .\tests\WorkspaceCleanup.Tests.ps1
 .\tests\WorkspaceCleanupV2.Tests.ps1
+.\tests\WorktreeClosure.Tests.ps1
 ```
 
 Documentation records are tested with synthetic profiles:

@@ -4,6 +4,14 @@
   "agentId": "claude",
   "skills": [
     {
+      "id": "void-worktree-closure",
+      "path": "skills/void-worktree-closure",
+      "declaredName": "void-worktree-closure",
+      "capabilities": [{ "id": "worktree-closure", "version": "1" }],
+      "readContracts": ["void.worktree-closure/1"],
+      "writeContracts": ["void.worktree-closure/1"]
+    },
+    {
       "id": "void-baseline-propagation",
       "path": "skills/void-baseline-propagation",
       "declaredName": "void-baseline-propagation",

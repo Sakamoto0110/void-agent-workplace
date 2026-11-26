@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/worktree-closure-policy.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractId", "delivery"],
+  "properties": {
+    "contractId": { "const": "void.worktree-closure/1" },
+    "delivery": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "repository", "remote", "base", "expectedChecks", "mergeMethod"],
+          "properties": {
+            "provider": { "const": "github" },
+            "repository": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*$" },
+            "remote": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+            "base": { "type": "string", "minLength": 1 },
+            "expectedChecks": {
+              "type": "array", "uniqueItems": true,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object", "additionalProperties": false, "required": ["name", "appId"],
+                    "properties": {
+                      "name": { "type": "string", "minLength": 1 },
+                      "appId": { "type": "integer", "minimum": 1 }
+                    }
+                  },
+                  {
+                    "type": "object", "additionalProperties": false, "required": ["context", "creatorId"],
+                    "properties": {
+                      "context": { "type": "string", "minLength": 1 },
+                      "creatorId": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                ]
+              }
+            },
+            "mergeMethod": { "enum": [null, "merge", "squash", "rebase"] }
+          }
+        }
+      ]
+    }
+  }
+}

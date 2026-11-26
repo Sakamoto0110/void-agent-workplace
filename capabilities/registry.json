@@ -3,6 +3,14 @@
   "schemaVersion": 1,
   "capabilities": [
     {
+      "id": "worktree-closure",
+      "version": "1",
+      "contractIds": ["void.worktree-closure/1"],
+      "contractPaths": ["contracts/worktrees/task-closure.md"],
+      "schemaPaths": ["schemas/platform/worktree-closure-policy.schema.json", "schemas/platform/task-worktree.schema.json"],
+      "agentSkillRequired": true
+    },
+    {
       "id": "baseline-propagation",
       "version": "1",
       "contractIds": ["void.baseline-propagation/1"],

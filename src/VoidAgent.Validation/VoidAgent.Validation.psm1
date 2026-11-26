@@ -279,6 +279,11 @@ function Test-VoidAgentPlatform {
             Add-VoidAgentValidationError -Errors $errors `
                 -Message "Profile '$profileId' selects duplicate capabilities."
         }
+        if ($selectedCapabilityIds -ccontains 'worktree-closure') {
+            $closurePolicy = Test-VoidAgentJsonDocument -Path (Join-Path $profileRoot 'worktree-closure.json') `
+                -SchemaPath (Join-Path $root 'schemas/platform/worktree-closure-policy.schema.json')
+            foreach ($issue in $closurePolicy.Errors) { Add-VoidAgentValidationError -Errors $errors -Message $issue }
+        }
         if ($selectedCapabilityIds -ccontains 'baseline-propagation' -and
             @($composition.capabilities | Where-Object { $_.id -ceq 'baseline-management' -and $_.version -ceq '1' }).Count -ne 1) {
             Add-VoidAgentValidationError -Errors $errors `
