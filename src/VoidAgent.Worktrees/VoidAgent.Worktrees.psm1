@@ -5,11 +5,12 @@ foreach ($module in 'Binding','Contracts','Filesystem') {
 }
 . (Join-Path $PSScriptRoot 'TaskWorktree.ps1')
 . (Join-Path $PSScriptRoot 'GitHub.ps1')
+. (Join-Path $PSScriptRoot 'Deployment.ps1')
 
 function Invoke-VoidAgentTaskWorktree {
     [CmdletBinding()]
     param(
-    [Parameter(Mandatory)][ValidateSet('create','close','use','release-use','follow','status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('create','close','use','release-use','follow','status','deployment')][string]$Action,
     [Parameter(Mandatory)][string]$RepositoryPath,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9_-]{0,79}$')][string]$Task,
     [string]$BindingsPath,
@@ -27,7 +28,11 @@ function Invoke-VoidAgentTaskWorktree {
     [string]$EvidencePath,
     [Nullable[DateTimeOffset]]$ReviewAt,
     [ValidateRange(0,86400)][int]$WaitSeconds = 0,
-        $Package
+        $Package,
+        [ValidateSet('prepare','publish','observe','merge','release')][string]$DeploymentStep,
+        [string]$ExpectedHead,
+        [string]$ExpectedBase,
+        [switch]$AllowRemoteTopicDeletion
     )
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
@@ -55,6 +60,7 @@ function Invoke-VoidAgentTaskWorktree {
     $schema = Join-Path $runtime 'schemas/platform/worktree-closure-policy.schema.json'
     if (!($document.Text | Test-Json -SchemaFile $schema -ErrorAction Stop)) { throw 'Invalid worktree closure policy.' }
     $policy = $document.Value
+    $workspaceDeployment = $policy.PSObject.Properties['workspaceDeployment'] -and $policy.workspaceDeployment
     $policyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($document.Text)))
 
     $directory = Join-Path $common 'vaw-task-worktrees'
@@ -84,6 +90,9 @@ function Invoke-VoidAgentTaskWorktree {
             'status' { return $state }
             'create' { return Resume-TaskCreation }
             'close' {
+                if ($workspaceDeployment -and $state.kind -eq 'implementation' -and $Disposition -ne 'retain') {
+                    throw 'This task is enrolled in workspace deployment. Deliver and release it through the workspace coordinator.'
+                }
                 if ($state.phase -eq 'creating') { throw 'Resume creation before closing this task.' }
                 $closure = Close-TaskWorktree
                 if ($state.pr) {
@@ -93,9 +102,18 @@ function Invoke-VoidAgentTaskWorktree {
             }
             'follow' {
                 if ($binding.bindingKind -eq 'local') { throw 'A hosted remote binding is required to follow a pull request.' }
+                if ($workspaceDeployment -and $state.kind -eq 'implementation') {
+                    throw 'Follow the pull request through the workspace deployment coordinator.'
+                }
                 if (!$state.pr) { throw 'Follow requires a verified pull request.' }
                 $integration = Get-TaskIntegration $policy.delivery $state
                 return @{status=$integration;pr=$state.url;deliveredCommit=$state.commit}
+            }
+            'deployment' {
+                if ($binding.bindingKind -ne 'remote' -or !$workspaceDeployment -or $state.kind -ne 'implementation' -or !$DeploymentStep) {
+                    throw 'Workspace deployment requires an enrolled implementation task.'
+                }
+                return Invoke-DeploymentTaskStep
             }
             default {
                 if ($state.phase -ne 'open') { throw 'Only an open worktree can change its users.' }

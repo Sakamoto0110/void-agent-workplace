@@ -576,6 +576,7 @@ function Install-VoidAgentProfileAdapter {
             'shared-store.ps1'
             'workspace-cleanup.ps1'
             'worktree-closure.ps1'
+            'workspace-deployment.ps1'
             'checkdocs.ps1'
             'installation.ps1'
             'activation.ps1'

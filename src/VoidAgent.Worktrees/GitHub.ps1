@@ -20,7 +20,7 @@ function Get-DeliveryUrl($Repository, $Delivery) {
 }
 
 function Get-TaskPullRequest($Delivery, $State) {
-    $fields = 'number,url,state,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft,mergeStateStatus,reviewDecision'
+    $fields = 'number,url,state,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft,mergeStateStatus,reviewDecision,mergeCommit'
     $target = "github.com/$($Delivery.repository)"
     if ($State.pr) {
         $json = Invoke-ClosureGh @('pr','view',([string]$State.pr),'--repo',$target,'--json',$fields)
@@ -47,7 +47,7 @@ function Test-PullContainsDelivery($Delivery, $State, $Pull) {
     return $comparison.status -ceq 'ahead' -and $comparison.merge_base_commit.sha -ceq $State.commit
 }
 
-function Publish-TaskCommit($Repository, $Delivery, $State) {
+function Publish-TaskCommit($Repository, $Delivery, $State, [string]$ExpectedBase) {
     $url = Get-DeliveryUrl $Repository $Delivery
     $pull = Get-TaskPullRequest $Delivery $State
     if ($pull) {
@@ -64,6 +64,7 @@ function Publish-TaskCommit($Repository, $Delivery, $State) {
         throw 'The authorized remote base branch is unavailable.'
     }
     $baseCommit = $Matches[1]
+    if ($ExpectedBase -and $baseCommit -cne $ExpectedBase) { throw 'The remote base changed after qualification.' }
     # Only fetch objects when the primary checkout does not yet know the remote base.
     $null = & git -C $Repository cat-file -e "$baseCommit^{commit}" 2>$null
     if ($LASTEXITCODE) {
@@ -123,12 +124,13 @@ function Get-RunVerdict($Api, $Head, $Expected) {
     return 'passed'
 }
 
-function Get-TaskIntegration($Delivery, $State) {
+function Get-TaskIntegration($Delivery, $State, [switch]$ObserveOnly, [string]$ExactHead) {
     $pull = Get-TaskPullRequest $Delivery $State
     if (!$pull) { throw 'The verified pull request could not be found.' }
+    if ($ExactHead -and $pull.headRefOid -cne $ExactHead) { return 'delivery_replaced' }
     if (!(Test-PullContainsDelivery $Delivery $State $pull)) { return 'delivery_replaced' }
-    if ($pull.state -ceq 'MERGED') { return 'merged' }
-    if ($pull.state -cne 'OPEN') { return 'closed' }
+    if ($pull.state -ceq 'MERGED' -and !$ExactHead) { return 'merged' }
+    if ($pull.state -cnotin 'OPEN','MERGED') { return 'closed' }
     if (!$Delivery.expectedChecks.Count) { return 'open_no_ci' }
     $api = "repos/$($Delivery.repository)"
     $head = $pull.headRefOid
@@ -142,10 +144,12 @@ function Get-TaskIntegration($Delivery, $State) {
         $verdict = Get-StatusVerdict $api $head $statuses
         if ($verdict -ne 'passed') { return $verdict }
     }
+    if ($pull.state -ceq 'MERGED') { return 'merged' }
     if (!$Delivery.mergeMethod) { return 'passed_open' }
     if ($pull.isDraft -ne $false -or $pull.reviewDecision -cnotin @('', $null, 'APPROVED')) { return 'review_blocked' }
     if ($pull.mergeStateStatus -ceq 'UNKNOWN') { return 'awaiting_provider' }
     if ($pull.mergeStateStatus -cne 'CLEAN') { return 'merge_blocked' }
+    if ($ObserveOnly) { return 'ready' }
     # The provider compares the SHA at mutation time and applies repository rules.
     $json = Invoke-ClosureGh @('api','--hostname','github.com','--method','PUT',"$api/pulls/$($pull.number)/merge",'-f',"sha=$head",'-f',"merge_method=$($Delivery.mergeMethod)")
     $answer = ($json -join "`n") | ConvertFrom-Json

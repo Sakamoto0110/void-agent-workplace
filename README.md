@@ -60,6 +60,7 @@ may differ, but no agent-specific output translation is permitted. See the
 - [workspace cleanup](docs/workspace-cleanup.md) with policy-based sweeps of registered
   task output and opt-in [release of build and publish intermediates](docs/workspace-cleanup.md#build-and-publish-intermediates);
 - optional [task worktree closure](contracts/worktrees/task-closure.md) with resumable pull-request delivery and proportional evidence retention;
+- optional [workspace deployment](contracts/deployment/workspace-deployment.md) with primary-project admission, CI qualification, and baseline promotion after cutover;
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.

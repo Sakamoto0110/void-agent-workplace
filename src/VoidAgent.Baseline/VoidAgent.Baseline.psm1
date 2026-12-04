@@ -431,9 +431,13 @@ function New-VoidAgentBaselineSnapshot {
 
 function Test-VoidAgentBaselineSnapshot {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$SnapshotId)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$SnapshotId,[switch]$RequireApproval)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $snapshot = Get-BaselineSnapshot $context $SnapshotId -Verify
+    if ($RequireApproval) {
+        Assert-BaselineRequiredEvidence $context $snapshot
+        Assert-BaselineApproval $context $SnapshotId | Out-Null
+    }
     return @{status='verified';snapshotId=$SnapshotId;scopeId=$context.Policy.scopeId;artifactCount=@($snapshot.artifacts).Count}
 }
 

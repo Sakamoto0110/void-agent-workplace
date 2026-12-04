@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'activation')][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation')][string]$Command,
     [Parameter(Mandatory = $true, Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'resolve', 'plan')]
+    [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,
@@ -29,6 +29,9 @@ param(
     [string]$ActivationPath,
     [ValidateSet('references', 'packages', 'registry', 'tree')][string]$Detail,
     [string]$IfNotChanged,
+    [string]$RequestPath,
+    [string]$DeploymentId,
+    [ValidateRange(0,86400)][int]$WaitSeconds,
     [string]$ProfileId,
     [string]$ProfileRevision,
     [string[]]$Capability,
@@ -50,6 +53,10 @@ try {
             $scriptName = 'plan-project-activation'
             @('Action', 'RepositoryPath', 'Capability', 'ProfileId', 'ProfileRevision', 'ProfilesPath', 'BindingsPath', 'RemoteName', 'Local')
         } else { @('Action', 'Name') }
+    }
+    elseif ($Command -eq 'deploy') {
+        $scriptName = 'workspace-deployment'
+        @('Action', 'ActivationPath', 'RequestPath', 'DeploymentId', 'WaitSeconds', 'RepositoryPath')
     }
     elseif ($Command -eq 'installation') {
             @('Action', 'InfrastructureRoot', 'ActivationPath', 'Detail', 'IfNotChanged')

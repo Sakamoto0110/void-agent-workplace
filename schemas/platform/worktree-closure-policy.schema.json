@@ -6,6 +6,7 @@
   "required": ["contractId", "delivery"],
   "properties": {
     "contractId": { "const": "void.worktree-closure/1" },
+    "workspaceDeployment": { "type": "boolean" },
     "delivery": {
       "oneOf": [
         { "type": "null" },

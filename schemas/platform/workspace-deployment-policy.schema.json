@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractId", "primaryProfileId", "members", "qualification", "cutover"],
+  "properties": {
+    "contractId": { "const": "void.workspace-deployment/1" },
+    "primaryProfileId": { "$ref": "#/$defs/id" },
+    "members": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["profileId", "consumerId", "dependsOn"],
+        "properties": {
+          "profileId": { "$ref": "#/$defs/id" },
+          "consumerId": { "$ref": "#/$defs/id" },
+          "dependsOn": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
+        }
+      }
+    },
+    "qualification": { "$ref": "#/$defs/handler" },
+    "cutover": { "$ref": "#/$defs/handler" },
+    "inputs": { "type": "array", "items": { "$ref": "#/$defs/handler" } },
+    "remoteTopicDeletionApproval": { "$ref": "#/$defs/handler" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "handler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  }
+}
