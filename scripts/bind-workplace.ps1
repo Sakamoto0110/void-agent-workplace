@@ -59,8 +59,9 @@ try {
     Import-Module (Join-Path $root 'src/VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Force
     Import-Module (Join-Path $root 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Force
 
-    $common = @{}
-    if ($BindingsPath) { $common.BindingsPath = $BindingsPath }
+    if (-not $BindingsPath) { $BindingsPath = Get-VoidAgentDefaultBindingsPath }
+    $BindingsPath = [IO.Path]::GetFullPath($BindingsPath)
+    $common = @{ BindingsPath = $BindingsPath }
     if ($ProfilesPath) { $common.ProfilesPath = $ProfilesPath }
     $locations = @{}
     if ($WorkplacesPath) { $locations.WorkplacesPath = $WorkplacesPath }
@@ -96,6 +97,8 @@ try {
     $platformVersion = [string](Read-VoidAgentJsonFile -Path (Join-Path $root 'version.json')).Value.version
     foreach ($entry in $plan) {
         $manifestPath = Join-Path $entry.Destination 'void-package.json'
+        $commandRoot = Join-Path $entry.Destination 'project-binding'
+        $activationContractPath = Join-Path $commandRoot 'activation.md'
         if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
             $existing = (Read-VoidAgentJsonFile -Path $manifestPath).Value
             $profileRevision = [string](Read-VoidAgentJsonFile -Path $entry.ProfilePath).Value.revision
@@ -104,17 +107,26 @@ try {
                 $existing.PSObject.Properties.Name -contains 'workplace' -and
                 [string]$existing.workplace.id -ceq $WorkplaceId -and [string]$existing.workplace.revision -ceq $WorkplaceRevision
             if ($same) {
-                $packages.Add([ordered]@{ profileId = $entry.ProfileId; agent = $entry.Agent; destination = $entry.Destination; status = 'already_installed' })
-                continue
+                $runtimePath = Join-Path $commandRoot 'runtime.json'
+                $runtime = if (Test-Path -LiteralPath $runtimePath -PathType Leaf) {
+                    (Read-VoidAgentJsonFile -Path $runtimePath).Value
+                }
+                if ($runtime.sourceRoot -ceq $root -and $runtime.commandRoot -ceq $commandRoot -and
+                    $runtime.bindingsPath -ceq $BindingsPath -and (Test-Path -LiteralPath $activationContractPath -PathType Leaf)) {
+                    $packages.Add([ordered]@{ profileId = $entry.ProfileId; agent = $entry.Agent; destination = $entry.Destination;
+                        status = 'already_installed'; commandRoot = $commandRoot; activationContractPath = $activationContractPath })
+                    continue
+                }
             }
             if (-not $Replace) {
                 throw "'$($entry.Destination)' holds a different package. Pass -Replace to replace it."
             }
         }
         $install = Install-VoidAgentProfileAdapter -ProfilePath $entry.ProfilePath -Adapter $entry.Agent `
-            -DestinationRoot $entry.Destination -WorkplaceId $WorkplaceId @locations `
+            -DestinationRoot $entry.Destination -BindingsPath $BindingsPath -WorkplaceId $WorkplaceId @locations `
             -Replace:(Test-Path -LiteralPath $manifestPath -PathType Leaf) -WhatIf:$dryRun
-        $packages.Add([ordered]@{ profileId = $entry.ProfileId; agent = $entry.Agent; destination = $entry.Destination; status = [string]$install.status })
+        $packages.Add([ordered]@{ profileId = $entry.ProfileId; agent = $entry.Agent; destination = $entry.Destination;
+            status = [string]$install.status; commandRoot = $commandRoot; activationContractPath = $activationContractPath })
     }
 
     if ($dryRun) {

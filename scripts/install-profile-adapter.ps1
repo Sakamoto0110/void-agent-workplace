@@ -27,14 +27,14 @@ Import-Module $bindingModulePath -Force
 Import-Module $adapterModulePath -Force
 
 $resolveParameters = @{ RepositoryPath = $RepositoryPath }
-if ($BindingsPath) {
-    $resolveParameters.BindingsPath = $BindingsPath
-}
 if ($ProfilesPath) {
     $resolveParameters.ProfilesPath = $ProfilesPath
 }
 
 try {
+    if (-not $BindingsPath) { $BindingsPath = Get-VoidAgentDefaultBindingsPath }
+    $BindingsPath = [IO.Path]::GetFullPath($BindingsPath)
+    $resolveParameters.BindingsPath = $BindingsPath
     $binding = Resolve-VoidAgentBinding @resolveParameters
     if ($binding.status -cne 'bound') {
         throw "Project binding must resolve as 'bound'; actual status is '$($binding.status)'."
@@ -44,6 +44,7 @@ try {
         ProfilePath = [string]$binding.profilePath
         Adapter = $Adapter
         DestinationRoot = $DestinationRoot
+        BindingsPath = $BindingsPath
     }
     if ($WorkplaceId) {
         $installParameters.WorkplaceId = $WorkplaceId

@@ -8,7 +8,10 @@
       "contractIds": ["void.worktree-closure/1"],
       "contractPaths": ["contracts/worktrees/task-closure.md"],
       "schemaPaths": ["schemas/platform/worktree-closure-policy.schema.json", "schemas/platform/task-worktree.schema.json"],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none",
+      "operations": { "deliver": "hosted", "follow": "hosted" }
     },
     {
       "id": "baseline-propagation",
@@ -21,7 +24,9 @@
         "schemas/baseline/output-layout.schema.json",
         "schemas/baseline/output-slot.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "baseline-management",
@@ -38,7 +43,9 @@
         "schemas/baseline/state.schema.json",
         "schemas/baseline/locations.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "documentation-tracking",
@@ -49,7 +56,9 @@
         "contracts/documentation/tracking-records.md"
       ],
       "schemaPaths": [],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "project-binding",
@@ -65,7 +74,9 @@
         "schemas/platform/workplace.schema.json",
         "schemas/platform/workplace-bindings.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none"
     },
     {
       "id": "skill-discovery",
@@ -77,7 +88,9 @@
         "schemas/platform/profile-composition.schema.json",
         "schemas/platform/agent-adapter-manifest.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none"
     },
     {
       "id": "workflow-state",
@@ -88,7 +101,9 @@
         "schemas/records/state-machine-definition.schema.json",
         "schemas/records/workflow-state-record.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "continuity",
@@ -96,7 +111,9 @@
       "contractIds": ["void.continuity-checkpoint/1"],
       "contractPaths": ["contracts/continuity/pause-resumption-contract.md"],
       "schemaPaths": ["schemas/records/continuity-checkpoint.schema.json"],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "campaigns",
@@ -107,7 +124,9 @@
         "schemas/records/campaign.schema.json",
         "schemas/records/campaign-state-record.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "premises",
@@ -118,7 +137,9 @@
         "schemas/records/premise.schema.json",
         "schemas/records/premise-evaluation-record.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "repository-state",
@@ -126,7 +147,9 @@
       "contractIds": ["void.repository-state/1"],
       "contractPaths": ["contracts/filesystem/repository-state-contract.md"],
       "schemaPaths": [],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none"
     },
     {
       "id": "versioning",
@@ -134,7 +157,9 @@
       "contractIds": ["void.versioning/2"],
       "contractPaths": ["contracts/versioning/versioning-contract.md"],
       "schemaPaths": ["schemas/platform/version.schema.json"],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "packaging",
@@ -142,7 +167,9 @@
       "contractIds": ["void.package/1"],
       "contractPaths": ["contracts/packaging/package-validation-contract.md"],
       "schemaPaths": ["schemas/platform/package-manifest.schema.json", "schemas/records/package-record.schema.json"],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "execution-control",
@@ -150,7 +177,9 @@
       "contractIds": ["void.execution-control/1"],
       "contractPaths": ["contracts/execution/controller-contract.md"],
       "schemaPaths": ["schemas/platform/controller-policy.schema.json"],
-      "agentSkillRequired": false
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "validation",
@@ -163,7 +192,9 @@
         "schemas/records/validation-record.schema.json",
         "schemas/records/documentation-record.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "validation-workspace",
@@ -174,7 +205,9 @@
         "schemas/platform/shared-store-entry.schema.json",
         "schemas/platform/shared-store-attempt.schema.json"
       ],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     },
     {
       "id": "workspace-cleanup",
@@ -182,7 +215,9 @@
       "contractIds": ["void.workspace-cleanup/2", "void.workspace-cleanup/1"],
       "contractPaths": ["contracts/cleanup/workspace-cleanup-contract.md", "contracts/cleanup/workspace-cleanup-contract-1.md"],
       "schemaPaths": ["schemas/platform/cleanup-policy-2.schema.json", "schemas/platform/cleanup-policy.schema.json"],
-      "agentSkillRequired": true
+      "agentSkillRequired": true,
+      "requiresGit": false,
+      "remoteRequirement": "none"
     }
   ]
 }

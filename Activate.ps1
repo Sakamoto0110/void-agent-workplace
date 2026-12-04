@@ -1,0 +1,84 @@
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [Parameter(Mandatory)][ValidateSet('Project', 'Workspace')][string]$Type,
+    [Parameter(Mandatory)][string]$Root,
+    [switch]$ResolveOnly,
+    [switch]$RegisterOnly,
+    [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$ActivationId,
+    [switch]$Relocate,
+    [string[]]$Adapter,
+    [string[]]$Capability,
+    [string]$ProfileId,
+    [string]$ProfileRevision,
+    [string]$ProfilesPath,
+    [string]$BindingsPath,
+    [string]$RemoteName,
+    [switch]$Local,
+    [string]$CodexDestination,
+    [string]$ClaudeDestination,
+    [switch]$ReplaceAdapters
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+try {
+    if (($Adapter -or $Capability -or $Local) -and ($Type -ne 'Project' -or $RegisterOnly)) {
+        throw 'Adapter, capability, and local binding selections apply to full standalone project activation.'
+    }
+    Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Force
+    $layout = Resolve-VoidAgentGovernanceLayout -Type $Type -Root $Root
+    $status = 'ready'
+    if ($ResolveOnly) {
+        $status = 'resolved'
+    } elseif (-not $layout.governanceExists) {
+        if ($PSCmdlet.ShouldProcess($layout.governancePath, 'Initialize governance directory')) {
+            [IO.Directory]::CreateDirectory($layout.governancePath) | Out-Null
+            $layout = Resolve-VoidAgentGovernanceLayout -Type $Type -Root $layout.root
+            $status = 'initialized'
+        } else {
+            $status = 'would_initialize'
+        }
+    }
+    $result = [ordered]@{
+        status = $status
+        type = $layout.type
+        root = $layout.root
+        governancePath = $layout.governancePath
+        governanceExists = $layout.governanceExists
+        infrastructureRoot = $PSScriptRoot
+        members = @($layout.members)
+    }
+    if (!$ResolveOnly -and $layout.governanceExists -and
+        $PSCmdlet.ShouldProcess($layout.governancePath,'Register local activation paths')) {
+        Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+        $registration = @{
+            Type=$layout.type; Root=$layout.root
+            InfrastructureRoot=$PSScriptRoot; Relocate=$Relocate
+        }
+        if ($ActivationId) { $registration.Id = $ActivationId }
+        $result.activation = Register-VoidAgentLocalActivation @registration
+        if ($Type -eq 'Project' -and !$RegisterOnly -and
+            $PSCmdlet.ShouldProcess($layout.root,'Bind, install and validate the selected project adapters')) {
+            Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
+            $install = @{RepositoryPath=$layout.root; Adapter=$Adapter; ReplaceAdapters=$ReplaceAdapters}
+            foreach ($name in 'Capability','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local','CodexDestination','ClaudeDestination') {
+                if ($PSBoundParameters[$name]) { $install[$name] = $PSBoundParameters[$name] }
+            }
+            $result.setup = Invoke-VoidAgentProjectActivationPlan @install
+            $result.status = $result.setup.status
+        }
+        $lookup = & (Join-Path $PSScriptRoot 'vaw.ps1') activation resolve $result.activation.id | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $lookup.status -cne 'resolved') {
+            throw "VAW could not resolve the registered activation '$($result.activation.id)'."
+        }
+        $result.resolution = $lookup
+    }
+    [pscustomobject]$result | ConvertTo-Json -Depth 8
+    if ($result.status -eq 'incomplete') { exit 1 }
+    exit 0
+}
+catch {
+    [pscustomobject]@{ status = 'error'; message = $_.Exception.Message } | ConvertTo-Json
+    exit 1
+}

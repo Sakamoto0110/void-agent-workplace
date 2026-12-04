@@ -4,8 +4,9 @@ Contract ID: `void.worktree-closure/1`
 
 A project selects `worktree-closure/1` in its profile composition and keeps
 `worktree-closure.json` beside the profile. Existing profiles require no change.
-The project owner supplies the delivery destination, complete list of expected CI
-check names and producing GitHub App IDs, and permitted merge method. For example:
+For hosted delivery, the project owner supplies the destination, complete list
+of expected CI check names and producing GitHub App IDs, and permitted merge
+method. For example:
 
 ```json
 {
@@ -18,8 +19,9 @@ check names and producing GitHub App IDs, and permitted merge method. For exampl
 }
 ```
 
-Use `"delivery": null` for test-only trees, an empty check list for a project
-without CI, and a null merge method for a project that keeps green PRs open.
+Use `"delivery": null` for test-only or locally bound projects, an empty check
+list for a project without CI, and a null merge method for a project that keeps
+green PRs open.
 This provider supports same-repository GitHub.com PRs. An expected entry can
 identify a check run by name and App ID, or an external commit status as
 `{"context":"external/build","creatorId":12345}`. Only the newest status for
@@ -70,8 +72,10 @@ and a future `-ReviewAt` to record a review point without committing or pushing.
 Choose an explicit new disposition when ready to release.
 
 Review and stage only task changes. Close commits that index or uses the task's
-already committed HEAD. It never stages the entire worktree. Unrelated local
-files remain the owner's responsibility. The command pushes the exact commit
+already committed HEAD. Unrelated local files remain the owner's responsibility.
+A locally bound implementation returns `held` with `local_implementation` and
+keeps the commit, branch, and checkout for the project owner. For hosted
+delivery, the command pushes the exact commit
 to a fresh topic ref at the bound destination after confirming that the remote
 base contains the task's starting revision. It finds or creates the same PR,
 then verifies its base, branch, repository and HEAD. A failed push or PR

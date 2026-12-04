@@ -22,6 +22,7 @@ function Read-VoidAgentAdapterPlan {
         [Parameter(Mandatory = $true)]
         [string]$InfrastructureRoot,
 
+        [string[]]$CapabilityId,
         [switch]$DiscoveryOnly
     )
 
@@ -35,11 +36,12 @@ function Read-VoidAgentAdapterPlan {
     $profileDirectoryName = Split-Path -Leaf $profileRoot
 
     if (-not $DiscoveryOnly) {
+        $agentIds = if ($CapabilityId) { @($Adapter) } else { @('codex', 'claude') }
         $verification = Test-VoidAgentPlatform `
             -InfrastructureRoot $root `
             -ProfilesPath $profilesRoot `
             -ProfileIds @($profileDirectoryName) `
-            -AgentIds @('codex', 'claude')
+            -AgentIds $agentIds
         if (-not $verification.Valid) {
             throw "Platform validation failed: $($verification.Errors -join ' | ')"
         }
@@ -96,6 +98,18 @@ function Read-VoidAgentAdapterPlan {
         }
         $selectionKeys[[string]$selection.id] = [string]$selection.version
     }
+    $excludedContracts = @()
+    if ($CapabilityId) {
+        foreach ($id in $CapabilityId) {
+            if ($id -cnotin @($composition.capabilities.id)) { throw "Capability '$id' is outside profile '$($profile.id)'." }
+        }
+        $excludedContracts = @($composition.capabilities | Where-Object id -CNotIn $CapabilityId |
+            ForEach-Object { $capabilityById[$_.id].contractIds })
+        $composition.capabilities = @($composition.capabilities | Where-Object id -CIn $CapabilityId)
+        foreach ($id in @($selectionKeys.Keys)) {
+            if ($id -cnotin $CapabilityId) { $selectionKeys.Remove($id) }
+        }
+    }
     if ($selectionKeys.ContainsKey('baseline-propagation') -and
         (-not $selectionKeys.ContainsKey('baseline-management') -or $selectionKeys['baseline-management'] -cne '1')) {
         throw "Profile '$($profile.id)': baseline-propagation/1 requires baseline-management/1."
@@ -142,8 +156,12 @@ function Read-VoidAgentAdapterPlan {
         }
     }
 
+    $selectedContracts = @($composition.capabilities | ForEach-Object { @($capabilityById[[string]$_.id].contractIds) })
+    $coveredContracts = @($selectedContracts) + @($globalSkills | ForEach-Object { $_.Contracts })
+    $excludedContracts = @($excludedContracts | Where-Object { $_ -cnotin $coveredContracts })
     $profileSkills = @()
     foreach ($skill in @($profileRegistry.skills)) {
+        if (@(@($skill.readContracts) + @($skill.writeContracts) | Where-Object { $_ -cin $excludedContracts }).Count) { continue }
         $property = @($skill.adapters.PSObject.Properties | Where-Object { $_.Name -ceq $Adapter })
         if ($property.Count -eq 1) {
             $profileSkills += [pscustomobject]@{
@@ -163,7 +181,6 @@ function Read-VoidAgentAdapterPlan {
     if (@($names | Sort-Object -Unique).Count -ne $names.Count) {
         throw "Adapter '$Adapter' package contains colliding skill names."
     }
-    $selectedContracts = @($composition.capabilities | ForEach-Object { @($capabilityById[[string]$_.id].contractIds) })
     $contracts = @(@($allSkills | ForEach-Object { @($_.Contracts) }) + $selectedContracts | Sort-Object -Unique)
     return [pscustomobject]@{
         InfrastructureRoot = $root
@@ -184,22 +201,71 @@ function Read-VoidAgentAdapterPlan {
     }
 }
 
+function Get-VoidAgentCapabilityAvailability {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$CompositionPath,
+        [string]$RemoteIdentity,
+        [switch]$HasGit,
+        [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
+    )
+    $composition = (Read-VoidAgentJsonFile -Path $CompositionPath).Value
+    $registry = (Read-VoidAgentJsonFile -Path (Join-Path $InfrastructureRoot 'capabilities/registry.json')).Value
+    $remote = if ($RemoteIdentity -clike 'remote:*') { 'hosted' }
+        elseif ($RemoteIdentity -clike 'file:*') { 'configured' } else { 'none' }
+    $ranks = @{none=0; configured=1; hosted=2}
+    foreach ($selected in $composition.capabilities) {
+        $entry = @($registry.capabilities | Where-Object { $_.id -ceq $selected.id -and $_.version -ceq $selected.version })
+        if ($entry.Count -ne 1) { throw "Unsupported capability '$($selected.id)/$($selected.version)'." }
+        $capability = $entry[0]
+        $required = if ($capability.PSObject.Properties['remoteRequirement']) { [string]$capability.remoteRequirement } else { 'none' }
+        $needsGit = ($capability.PSObject.Properties['requiresGit'] -and $capability.requiresGit) -or $required -ne 'none'
+        $reason = if ($needsGit -and !$HasGit) { 'git_required' }
+            elseif ($ranks[$remote] -lt $ranks[$required]) { "$($required)_remote_required" }
+        $operations = @(if ($capability.PSObject.Properties['operations']) {
+            foreach ($operation in $capability.operations.PSObject.Properties) {
+                $operationReason = if ($reason) { $reason }
+                    elseif (!$HasGit -and $operation.Value -ne 'none') { 'git_required' }
+                    elseif ($ranks[$remote] -lt $ranks[$operation.Value]) { "$($operation.Value)_remote_required" }
+                [pscustomobject]@{
+                    id=$operation.Name; remoteRequirement=$operation.Value
+                    available=!$operationReason; reason=$operationReason
+                }
+            }
+        })
+        [pscustomobject]@{
+            id=$selected.id; version=$selected.version; requiresGit=$needsGit; remoteRequirement=$required
+            available=!$reason; reason=$reason; operations=$operations
+        }
+    }
+}
+
 function Get-VoidAgentSkills {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$ProfilePath,
         [Parameter(Mandatory = $true)][ValidateSet('codex', 'claude')][string]$Agent,
         [string]$Name,
+        [string[]]$CapabilityId,
         [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
     )
 
     $ErrorActionPreference = 'Stop'
-    $plan = Read-VoidAgentAdapterPlan -ProfilePath $ProfilePath -Adapter $Agent `
-        -InfrastructureRoot $InfrastructureRoot -DiscoveryOnly
-    $packageRoot = Get-VoidAgentInstalledPackageRoot -Path (Join-Path $plan.InfrastructureRoot 'version.json')
+    $packageRoot = Get-VoidAgentInstalledPackageRoot -Path (Join-Path $InfrastructureRoot 'version.json')
     if ($packageRoot) {
+        if ($CapabilityId) { throw 'Installed discovery uses the package capability selection.' }
         $package = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'void-package.json')).Value
         $runtime = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'project-binding/runtime.json')).Value
+        if ($runtime.PSObject.Properties['capabilityIds']) {
+            $CapabilityId = @($runtime.capabilityIds)
+            if (!$CapabilityId.Count -or $package.PSObject.Properties['workplace']) {
+                throw 'Invalid standalone package capability selection.'
+            }
+        }
+    }
+    $plan = Read-VoidAgentAdapterPlan -ProfilePath $ProfilePath -Adapter $Agent `
+        -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId -DiscoveryOnly
+    if ($packageRoot) {
         foreach ($document in @($package, $runtime)) {
             if ([string]$document.profileId -cne [string]$plan.Profile.id -or
                 [string]$document.profileRevision -cne [string]$plan.Profile.revision -or
@@ -306,6 +372,7 @@ function Get-VoidAgentSkills {
         status = if ($Name) { 'skill' } else { 'catalog' }
         agent = $Agent; profileId = [string]$plan.Profile.id
         profileRevision = [string]$plan.Profile.revision; platformVersion = $plan.PlatformVersion
+        capabilityIds = @($plan.Composition.capabilities.id)
         skills = $entries
         complete = ($diagnostics.Count -eq 0)
         diagnostics = @($diagnostics)
@@ -375,13 +442,17 @@ function Install-VoidAgentProfileAdapter {
 
         [string]$WorkplacesPath,
 
-        [switch]$Replace
+        [switch]$Replace,
+
+        [string]$BindingsPath,
+        [string[]]$CapabilityId
     )
 
     # A move that only warned would skip the rollback and leave a mixed package.
     $ErrorActionPreference = 'Stop'
+    if ($WorkplaceId -and $CapabilityId) { throw 'Workplace packages require their full pinned profile composition.' }
     $plan = Read-VoidAgentAdapterPlan `
-        -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot
+        -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId
     $workplace = $null
     if ($WorkplaceId) {
         $workplace = Get-VoidAgentWorkplacePackagePlan -WorkplaceId $WorkplaceId `
@@ -393,6 +464,9 @@ function Install-VoidAgentProfileAdapter {
         throw '-WorkplacesPath is only valid with -WorkplaceId.'
     }
     $resolvedDestination = [IO.Path]::GetFullPath($DestinationRoot)
+    $commandRoot = Join-Path $resolvedDestination 'project-binding'
+    $activationContractPath = Join-Path $commandRoot 'activation.md'
+    if ($BindingsPath) { $BindingsPath = [IO.Path]::GetFullPath($BindingsPath) }
     $packageManifestName = 'void-package.json'
     $targetNames = @($plan.Skills | ForEach-Object { $_.Name })
     $packageManifestPath = Join-Path $resolvedDestination $packageManifestName
@@ -504,6 +578,7 @@ function Install-VoidAgentProfileAdapter {
             'worktree-closure.ps1'
             'checkdocs.ps1'
             'installation.ps1'
+            'activation.ps1'
             'register-workplace-binding.ps1'
             'resolve-workplace-binding.ps1'
         )) {
@@ -520,11 +595,40 @@ function Install-VoidAgentProfileAdapter {
             schemaVersion = 1
             infrastructureRoot = 'scripts/runtime'
             profilesPath = 'scripts/runtime/profiles'
+            sourceRoot = [string]$plan.InfrastructureRoot
+            commandRoot = $commandRoot
             profileId = [string]$plan.Profile.id
             profileRevision = [string]$plan.Profile.revision
             platformVersion = [string]$plan.PlatformVersion
         }
+        if ($BindingsPath) { $runtime | Add-Member -NotePropertyName bindingsPath -NotePropertyValue $BindingsPath }
+        if ($CapabilityId) { $runtime | Add-Member -NotePropertyName capabilityIds -NotePropertyValue @($plan.Composition.capabilities.id) }
         Write-VoidAgentJsonFile -Path (Join-Path $binder 'runtime.json') -Value $runtime | Out-Null
+
+        $locations = @(
+            '# VAW activation contract'
+            ''
+            'This package supplies the VAW commands for this activation. Use the installed commands from any working directory.'
+            ''
+            ('- VAW source checkout `{0}`' -f $runtime.sourceRoot)
+            ('- Installed VAW command root `{0}`' -f $commandRoot)
+            ('- Installed VAW command `{0}`' -f (Join-Path $commandRoot 'vaw.ps1'))
+            ('- Installed VAW scripts `{0}`' -f (Join-Path $commandRoot 'scripts'))
+            ('- Installed project resolver `{0}`' -f (Join-Path $commandRoot 'scripts/resolve-project-binding.ps1'))
+            ('- Bundled VAW runtime `{0}`' -f (Join-Path $commandRoot $runtime.infrastructureRoot))
+            ('- Installed runtime configuration `{0}`' -f (Join-Path $commandRoot 'runtime.json'))
+            if ($BindingsPath) { '- Binding registry `{0}`' -f $BindingsPath }
+            ''
+            'Install or activate again at the final destination after moving the package or changing its registry.'
+        )
+        [IO.File]::WriteAllLines((Join-Path $binder 'activation.md'), [string[]]$locations)
+        Add-Content -LiteralPath (Join-Path $binder 'SKILL.md') -Encoding utf8 -Value @(
+            ''
+            '## Installed VAW paths'
+            ''
+            ('- VAW command root `{0}`' -f $commandRoot)
+            ('- Activation contract `{0}`' -f $activationContractPath)
+        )
 
         $packageManifest = [pscustomobject]@{
             schemaVersion = 1
@@ -595,6 +699,9 @@ function Install-VoidAgentProfileAdapter {
         adapter = $Adapter
         destinationRoot = $resolvedDestination
         packageManifestPath = $packageManifestPath
+        commandRoot = $commandRoot
+        activationContractPath = $activationContractPath
+        bindingsPath = $BindingsPath
         globalSkillCount = $plan.GlobalSkills.Count
         profileSkillCount = $plan.ProfileSkills.Count
         installedSkillCount = $plan.Skills.Count
@@ -602,6 +709,7 @@ function Install-VoidAgentProfileAdapter {
 }
 
 Export-ModuleMember -Function @(
+    'Get-VoidAgentCapabilityAvailability',
     'Get-VoidAgentSkills',
     'Install-VoidAgentProfileAdapter',
     'Test-VoidAgentAdapterRegistry'

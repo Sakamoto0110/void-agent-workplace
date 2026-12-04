@@ -37,6 +37,7 @@ function Invoke-VoidAgentTaskWorktree {
         throw 'Use the primary checkout for task records, including after local release.'
     }
     $bindingArgs = @{RepositoryPath=$repository}
+    if ($Action -eq 'deployment') { $bindingArgs.RemoteOnly = $true }
     if ($BindingsPath) { $bindingArgs.BindingsPath = $BindingsPath }
     if ($ProfilesPath) { $bindingArgs.ProfilesPath = $ProfilesPath }
     $binding = Resolve-VoidAgentBinding @bindingArgs
@@ -67,7 +68,10 @@ function Invoke-VoidAgentTaskWorktree {
     Assert-OrdinaryPath $lockPath
     $lease = [IO.File]::Open($lockPath,'OpenOrCreate','ReadWrite','None')
     try {
-        if (!(Test-Path -LiteralPath $record)) { return New-TaskWorktree }
+        if (!(Test-Path -LiteralPath $record)) {
+            if ($Action -ne 'create') { return @{status='not_created';task=$Task} }
+            return New-TaskWorktree
+        }
         $saved = Read-VoidAgentJsonFile $record
         $stateSchema = Join-Path $runtime 'schemas/platform/task-worktree.schema.json'
         if (!($saved.Text | Test-Json -SchemaFile $stateSchema -ErrorAction Stop)) { throw 'Invalid worktree record.' }
@@ -88,6 +92,7 @@ function Invoke-VoidAgentTaskWorktree {
                 return $closure
             }
             'follow' {
+                if ($binding.bindingKind -eq 'local') { throw 'A hosted remote binding is required to follow a pull request.' }
                 if (!$state.pr) { throw 'Follow requires a verified pull request.' }
                 $integration = Get-TaskIntegration $policy.delivery $state
                 return @{status=$integration;pr=$state.url;deliveredCommit=$state.commit}

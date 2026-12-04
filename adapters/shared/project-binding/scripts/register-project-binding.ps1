@@ -3,8 +3,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$RepositoryPath,
 
-    [Parameter(Mandatory = $true)]
     [string]$RemoteName,
+    [switch]$Local,
 
     [Parameter(Mandatory = $true)]
     [string]$ProfileId,
@@ -39,20 +39,20 @@ if (-not $ProfilesPath) {
 $parameters = @{
     RepositoryPath = $RepositoryPath
     RemoteName = $RemoteName
+    Local = $Local
     ProfileId = $ProfileId
     ProfileRevision = $ProfileRevision
     ProfilesPath = $ProfilesPath
     Force = $Force
     CompatibilityScope = $CompatibilityScope
 }
-if ($BindingsPath) {
-    $parameters.BindingsPath = $BindingsPath
-}
 if ($WhatIfPreference) {
     $parameters.WhatIf = $true
 }
 
 try {
+    if (-not $BindingsPath) { $BindingsPath = Get-VoidAgentDefaultBindingsPath -RuntimePath $runtimePath }
+    $parameters.BindingsPath = $BindingsPath
     Register-VoidAgentBinding @parameters | ConvertTo-Json -Depth 10
     exit 0
 }

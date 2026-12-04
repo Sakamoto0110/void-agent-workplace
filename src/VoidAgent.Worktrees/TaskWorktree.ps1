@@ -27,11 +27,16 @@ function New-TaskWorktree {
     if (!$Path -or !$Kind -or [string]::IsNullOrWhiteSpace($Reason)) { throw 'Create requires Path, Kind and Reason.' }
     if ($Kind -eq 'test' -and !$IndependentInput) { throw 'Name the applicable validation-workspace exception with IndependentInput.' }
     if ($Kind -eq 'implementation') {
-        if (!$policy.delivery -or !$Branch -or $Branch -ieq $policy.delivery.base) { throw 'Implementation requires delivery policy and a new topic branch.' }
+        if (!$Branch -or (!$policy.delivery -and $binding.bindingKind -ne 'local') -or
+            ($policy.delivery -and $Branch -ieq $policy.delivery.base)) {
+            throw 'Implementation requires a new topic branch and a local binding or delivery policy.'
+        }
         $checkedBranch = Invoke-ClosureGit $repository @('check-ref-format','--branch',$Branch)
         if ($checkedBranch -cne $Branch) { throw 'Use a literal topic branch name.' }
-        Invoke-ClosureGit $repository @('check-ref-format','--branch',$policy.delivery.base) | Out-Null
-        Get-DeliveryUrl $repository $policy.delivery | Out-Null
+        if ($policy.delivery -and $binding.bindingKind -ne 'local') {
+            Invoke-ClosureGit $repository @('check-ref-format','--branch',$policy.delivery.base) | Out-Null
+            Get-DeliveryUrl $repository $policy.delivery | Out-Null
+        }
     } elseif ($Branch) { throw 'A test worktree uses detached HEAD.' }
     $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     Assert-OrdinaryPath $target
@@ -223,6 +228,9 @@ function Close-TaskWorktree {
     $expected = $state.start
     if ($state.kind -eq 'implementation') {
         Complete-TaskCommit
+        if ($binding.bindingKind -eq 'local') {
+            return @{status='held';reason='local_implementation';commit=$state.commit}
+        }
         $pull = Publish-TaskCommit $repository $policy.delivery $state
         $state.pr = $pull.number
         $state.url = $pull.url

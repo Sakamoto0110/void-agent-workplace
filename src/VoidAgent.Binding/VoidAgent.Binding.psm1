@@ -5,6 +5,7 @@ if (-not (Test-Path -LiteralPath $filesystemModule -PathType Leaf)) {
     $filesystemModule = Join-Path $PSScriptRoot 'runtime\src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
 }
 Import-Module $filesystemModule -Force
+$activationModule = Join-Path (Split-Path -Parent (Split-Path -Parent $filesystemModule)) 'VoidAgent.Activation/VoidAgent.Activation.psm1'
 
 function Read-VoidAgentBindingJson {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -14,7 +15,18 @@ function Read-VoidAgentBindingJson {
 
 function Get-VoidAgentDefaultBindingsPath {
     [CmdletBinding()]
-    param()
+    param([string]$RuntimePath)
+
+    if ($RuntimePath) {
+        $runtime = (Read-VoidAgentBindingJson -Path $RuntimePath).Value
+        if ($runtime.PSObject.Properties.Name -contains 'bindingsPath') {
+            $installedBindings = [string]$runtime.bindingsPath
+            if (-not [IO.Path]::IsPathFullyQualified($installedBindings)) {
+                throw "Installed runtime '$RuntimePath' must record an absolute bindingsPath."
+            }
+            return $installedBindings
+        }
+    }
 
     if ($env:LOCALAPPDATA) {
         return Join-Path $env:LOCALAPPDATA 'VoidAgentWorkplace\bindings.json'
@@ -383,7 +395,9 @@ function Resolve-VoidAgentBinding {
         [ValidateSet('All', 'Common', 'Routes')]
         [string]$CompatibilityScope = 'All',
 
-        [string[]]$RouteId = @()
+        [string[]]$RouteId = @(),
+
+        [switch]$RemoteOnly
     )
 
     $context = Get-VoidAgentRepositoryContext -RepositoryPath $RepositoryPath
@@ -391,7 +405,13 @@ function Resolve-VoidAgentBinding {
         [pscustomobject]@{ name = $_.Name; identity = $_.Identity }
     })
 
-    if ($context.Remotes.Count -eq 0) {
+    $local = $null
+    if (!$RemoteOnly -and (Test-Path -LiteralPath (Join-Path $context.Root '.governance/.local/activation.json') -PathType Leaf)) {
+        Import-Module $activationModule
+        $activation = Get-VoidAgentProjectActivation -RepositoryRoot $context.Root
+        if ($activation -and $activation.profileBinding) { $local = $activation.profileBinding }
+    }
+    if (!$local -and $context.Remotes.Count -eq 0) {
         return [pscustomobject]@{
             status = 'remote_required'
             repositoryRoot = $context.Root
@@ -400,22 +420,19 @@ function Resolve-VoidAgentBinding {
         }
     }
 
-    $config = Read-VoidAgentBindings -BindingsPath $BindingsPath
-    if ($null -eq $config) {
-        return [pscustomobject]@{
-            status = 'binding_required'
-            repositoryRoot = $context.Root
-            availableRemotes = $availableRemotes
-            bindingsPath = [IO.Path]::GetFullPath($BindingsPath)
-        }
-    }
-
     $matches = @()
-    foreach ($binding in @($config.bindings)) {
-        foreach ($remote in @($context.Remotes)) {
-            if ([string]$binding.remoteName -ceq [string]$remote.Name -and
-                [string]$binding.remoteIdentity -ceq [string]$remote.Identity) {
-                $matches += [pscustomobject]@{ Binding = $binding; Remote = $remote }
+    if ($local) {
+        $matches += [pscustomobject]@{ Binding = $local; Remote = $null }
+    } else {
+        $config = Read-VoidAgentBindings -BindingsPath $BindingsPath
+        if ($config) {
+            foreach ($binding in @($config.bindings)) {
+                foreach ($remote in @($context.Remotes)) {
+                    if ([string]$binding.remoteName -ceq [string]$remote.Name -and
+                        [string]$binding.remoteIdentity -ceq [string]$remote.Identity) {
+                        $matches += [pscustomobject]@{ Binding = $binding; Remote = $remote }
+                    }
+                }
             }
         }
     }
@@ -453,7 +470,10 @@ function Resolve-VoidAgentBinding {
         }
     }
 
-    if (@($profile.acceptedRemoteIdentities) -cnotcontains [string]$match.Remote.Identity) {
+    if ($local -and (!$profile.PSObject.Properties['allowLocalBinding'] -or !$profile.allowLocalBinding)) {
+        return [pscustomobject]@{status='profile_local_binding_not_allowed'; repositoryRoot=$context.Root; profileId=$profile.id}
+    }
+    if (!$local -and @($profile.acceptedRemoteIdentities) -cnotcontains [string]$match.Remote.Identity) {
         return [pscustomobject]@{
             status = 'profile_remote_mismatch'
             repositoryRoot = $context.Root
@@ -488,8 +508,9 @@ function Resolve-VoidAgentBinding {
         status = if ($CompatibilityScope -eq 'All') { 'bound' } else { 'bound_scoped' }
         compatibility = $checkedScope
         repositoryRoot = $context.Root
-        remoteName = [string]$match.Remote.Name
-        remoteIdentity = [string]$match.Remote.Identity
+        bindingKind = if ($local) { 'local' } else { 'remote' }
+        remoteName = if (!$local) { [string]$match.Remote.Name }
+        remoteIdentity = if (!$local) { [string]$match.Remote.Identity }
         profileId = [string]$profile.id
         profileRevision = [string]$profile.revision
         profilePath = $profileRecord.Path
@@ -498,7 +519,7 @@ function Resolve-VoidAgentBinding {
         authority = $profile.authority
         routes = @($profile.routes)
         validation = @($profile.validation)
-        workplaces = @(Get-VoidAgentWorkplaceMemberships -BindingsPath $BindingsPath -Remote $match.Remote)
+        workplaces = @(if (!$local) { Get-VoidAgentWorkplaceMemberships -BindingsPath $BindingsPath -Remote $match.Remote })
     }
 }
 
@@ -508,8 +529,9 @@ function Register-VoidAgentBinding {
         [Parameter(Mandatory = $true)]
         [string]$RepositoryPath,
 
-        [Parameter(Mandatory = $true)]
         [string]$RemoteName,
+
+        [switch]$Local,
 
         [Parameter(Mandatory = $true)]
         [string]$ProfileId,
@@ -528,9 +550,38 @@ function Register-VoidAgentBinding {
     )
 
     $context = Get-VoidAgentRepositoryContext -RepositoryPath $RepositoryPath
+    if ($Local) {
+        if ($RemoteName) { throw 'Choose a local binding or a Git remote.' }
+        Import-Module $activationModule
+        $activation = Get-VoidAgentProjectActivation -RepositoryRoot $context.Root
+        if (!$activation) { throw 'Register the standalone project activation before binding a local profile.' }
+        $chosen = Read-VoidAgentProfile -ProfilesPath $ProfilesPath -ProfileId $ProfileId
+        $profile = $chosen.Value
+        if ($profile.revision -cne $ProfileRevision) { throw "Profile '$ProfileId' revision does not match '$ProfileRevision'." }
+        if (!$profile.PSObject.Properties['allowLocalBinding'] -or !$profile.allowLocalBinding) {
+            throw "Profile '$ProfileId' does not allow local binding."
+        }
+        $compatibility = Test-VoidAgentProfileCompatibility -RepositoryRoot $context.Root -Profile $profile -CompatibilityScope $CompatibilityScope
+        if (!$compatibility.Compatible) { throw "Profile '$ProfileId' is incompatible: $(@($compatibility.MissingPaths) + @($compatibility.InvalidPaths) -join ', ')." }
+        $status = 'would_register'
+        if ($PSCmdlet.ShouldProcess($context.Root,"Bind local profile '$ProfileId/$ProfileRevision'")) {
+            $registration = @{
+                Id=$activation.id; Type='project'; Root=$context.Root; InfrastructureRoot=$activation.infrastructureRoot
+                ProfileId=$ProfileId; ProfileRevision=$ProfileRevision; ReplaceProfile=$Force
+            }
+            Register-VoidAgentLocalActivation @registration | Out-Null
+            $status = 'registered'
+        }
+        return [pscustomobject]@{
+            status=$status; bindingKind='local'; repositoryRoot=$context.Root; activationId=$activation.id
+            profileId=$ProfileId; profileRevision=$ProfileRevision; profilePath=$chosen.Path
+            compatibilityScope=$CompatibilityScope.ToLowerInvariant()
+        }
+    }
     if ($context.Remotes.Count -eq 0) {
         throw "Repository '$($context.Root)' has no configured Git remote."
     }
+    if (!$RemoteName) { throw 'Specify the configured remote name for a remote binding.' }
 
     $selectedRemotes = @($context.Remotes | Where-Object { $_.Name -ceq $RemoteName })
     if ($selectedRemotes.Count -ne 1) {

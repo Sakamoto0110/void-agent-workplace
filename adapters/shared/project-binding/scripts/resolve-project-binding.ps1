@@ -32,11 +32,9 @@ $parameters = @{
     CompatibilityScope = $CompatibilityScope
     RouteId = $RouteId
 }
-if ($BindingsPath) {
-    $parameters.BindingsPath = $BindingsPath
-}
-
 try {
+    if (-not $BindingsPath) { $BindingsPath = Get-VoidAgentDefaultBindingsPath -RuntimePath $runtimePath }
+    $parameters.BindingsPath = $BindingsPath
     $result = Resolve-VoidAgentBinding @parameters
     $result | ConvertTo-Json -Depth 20
 

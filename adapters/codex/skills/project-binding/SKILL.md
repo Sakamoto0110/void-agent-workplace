@@ -5,6 +5,10 @@ description: Identify the bound project or workplace and discover available skil
 
 # Discover project skills
 
+For an installed package, read `activation.md` next to this skill when present.
+It records the absolute VAW command and resolver paths for this installation.
+The installed commands use the registry recorded by activation when one is pinned.
+
 Locate the command entrypoints before resolving the project. Set
 `$skillDirectory` to the directory containing this SKILL.md (the catalog's
 `path`, not the current working directory). In an installed package, scripts

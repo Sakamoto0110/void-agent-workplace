@@ -8,6 +8,10 @@ Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Versioning\VoidAgent.Versio
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force
 
 $script:infrastructureRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$script:governanceDirectoryName = '.governance'
+$script:pathComparison = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+    [StringComparison]::OrdinalIgnoreCase
+} else { [StringComparison]::Ordinal }
 
 function Get-VoidAgentWorkplaceSchemaPath {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -173,6 +177,7 @@ function Get-VoidAgentWorkplaceRepositories {
     }
 
     return @(foreach ($child in @(Get-ChildItem -LiteralPath $root -Directory -Force | Sort-Object Name)) {
+        if ($child.Name.Equals($script:governanceDirectoryName, $script:pathComparison)) { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $child.FullName '.git'))) { continue }
         $repository = [pscustomobject]@{ Name = $child.Name; Root = $child.FullName; Remotes = @(); Error = $null }
         try {
@@ -188,6 +193,71 @@ function Get-VoidAgentWorkplaceRepositories {
         catch { $repository.Error = $_.Exception.Message }
         $repository
     })
+}
+
+function Get-VoidAgentGovernanceDirectory {
+    param([Parameter(Mandatory)][string]$Root)
+
+    for ($path = $Root; $path; $path = [IO.Path]::GetDirectoryName($path)) {
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Governance cannot traverse a reparse point at '$path'."
+        }
+    }
+    $governancePath = Join-Path $Root $script:governanceDirectoryName
+    try {
+        $directory = Get-Item -LiteralPath $governancePath -Force -ErrorAction Stop
+    }
+    catch [System.Management.Automation.ItemNotFoundException] {
+        return [pscustomobject]@{ Path = $governancePath; Exists = $false }
+    }
+    if (-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Governance path '$($directory.FullName)' must be a regular directory."
+    }
+    return [pscustomobject]@{ Path = $directory.FullName; Exists = $true }
+}
+
+function Resolve-VoidAgentGovernanceLayout {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][ValidateSet('Project', 'Workspace')][string]$Type,
+        [Parameter(Mandatory)][string]$Root
+    )
+
+    $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    if (-not $rootItem.PSIsContainer -or $rootItem.PSProvider.Name -ne 'FileSystem') {
+        throw "Governance root '$Root' must be a filesystem directory."
+    }
+    $rootPath = $rootItem.FullName
+    $governance = Get-VoidAgentGovernanceDirectory -Root $rootPath
+    $members = @()
+    if ($Type -eq 'Project') {
+        $repository = Get-VoidAgentRepositoryContext -RepositoryPath $rootPath
+        if (-not $repository.Root.Equals($rootPath, $script:pathComparison)) {
+            throw "Project root '$rootPath' must be the Git repository root '$($repository.Root)'."
+        }
+    } else {
+        $members = @(foreach ($repository in (Get-VoidAgentWorkplaceRepositories -WorkplacePath $rootPath)) {
+            if ($repository.Error) { throw $repository.Error }
+            $projectGovernance = Get-VoidAgentGovernanceDirectory -Root $repository.Root
+            [pscustomobject]@{
+                root = $repository.Root
+                governancePath = $projectGovernance.Path
+                governanceExists = $projectGovernance.Exists
+                authorityOrder = @(
+                    if ($projectGovernance.Exists) { $projectGovernance.Path }
+                    if ($governance.Exists) { $governance.Path }
+                )
+            }
+        })
+    }
+    return [pscustomobject]@{
+        type = $Type.ToLowerInvariant()
+        root = $rootPath
+        governancePath = $governance.Path
+        governanceExists = $governance.Exists
+        members = $members
+    }
 }
 
 function ConvertTo-VoidAgentWorkplaceRepositoryView {
@@ -433,7 +503,7 @@ function Resolve-VoidAgentWorkplaceBinding {
     foreach ($member in @($members | Where-Object { $null -ne $_.Repository })) {
         try {
             $project = Resolve-VoidAgentBinding -RepositoryPath $member.Repository.Root -BindingsPath $BindingsPath `
-                -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope
+                -ProfilesPath $ProfilesPath -CompatibilityScope $CompatibilityScope -RemoteOnly
             if ([string]$project.status -cne $expectedStatus) {
                 $detail = if ($project.PSObject.Properties.Name -contains 'missingPaths') {
                     " Missing: $(@($project.missingPaths) -join ', ')."
@@ -844,5 +914,6 @@ Export-ModuleMember -Function @(
     'Get-VoidAgentWorkplacePackagePlan',
     'Register-VoidAgentWorkplaceBinding',
     'Remove-VoidAgentWorkplaceMember',
+    'Resolve-VoidAgentGovernanceLayout',
     'Resolve-VoidAgentWorkplaceBinding'
 )

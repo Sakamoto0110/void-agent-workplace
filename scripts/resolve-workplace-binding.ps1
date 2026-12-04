@@ -23,6 +23,10 @@ try {
         throw 'Installed resolution uses its pinned definitions; -ProfilesPath and -WorkplacesPath are source-only.'
     }
     Import-Module (Join-Path $root 'src/VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Force
+    if ($installed -and -not $BindingsPath) {
+        Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1')
+        $BindingsPath = Get-VoidAgentDefaultBindingsPath -RuntimePath (Join-Path $PSScriptRoot '../runtime.json')
+    }
 
     $parameters = @{
         WorkplacePath = $WorkplacePath

@@ -24,6 +24,18 @@ Member profiles remain separate. A definition names no folder or checkout path.
 
 ## Hierarchical governance
 
+`Activate.ps1 -Type Workspace -Root <workspace-root>` initializes `.governance`
+at the workspace root, alongside the member repositories. `-Type Project` uses
+`.governance` inside the exact project repository root. Both forms reuse an
+existing directory. A workspace layout resolves its members without writing
+to their repositories. For each member, it reports the existing project
+governance path ahead of the workspace governance path in `authorityOrder`.
+Ordinary activation also registers a machine-local locator, defaults its ID
+to the target directory name, and resolves it through the VAW entrypoint.
+`-ActivationId` chooses an explicit ID for a new locator. The
+`-ResolveOnly` route leaves local records untouched. Binding and package
+selection remain installation operations.
+
 A definition can declare governance for the whole workplace:
 
 ```json
@@ -56,8 +68,9 @@ enforces this hierarchy for sessions started with a workplace selection.
 Alignment covers exactly the following, and each check compares current files:
 
 1. **Platform version.** The running runtime's version equals `platformVersion`.
-2. **Membership.** Each immediate child folder containing `.git` is a repository
-   of the workplace. Each member must match exactly one of them, through its
+2. **Membership.** Immediate child folders containing `.git` are repositories
+   of the workplace. The reserved `.governance` directory is workspace metadata
+   and is excluded from discovery. Each member must match exactly one repository, through its
    `remoteName` and an identity its profile accepts. Any other repository is
    unexpected, and folders without `.git` are ignored. Deeper folders are not
    searched, so a repository nested below an ordinary folder is not detected.
@@ -188,6 +201,13 @@ checked out elsewhere as a standalone project.
 the package runtime and records `workplace` in `void-package.json`. A package without
 it cannot resolve the workplace. Installation refuses a misaligned definition or a
 profile that is not a member.
+
+`bind-workplace.ps1` records the absolute VAW source, installed command roots,
+entrypoints, and selected registry for every member package. Each package
+publishes its generated contract in `project-binding/activation.md`. Installed
+workplace commands use the recorded registry when `-BindingsPath` is omitted.
+`bind-workplace.ps1` reuses a package when the identity and activation paths
+match. A package with missing or different activation paths requires `-Replace`.
 
 `-Replace` swaps an existing package for a new one at the same destination. It requires
 a valid package for the same agent and profile, and `-WorkplaceId` when that package

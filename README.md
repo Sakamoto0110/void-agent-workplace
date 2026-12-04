@@ -87,9 +87,25 @@ authority. See `docs/filesystem.md`.
 
 ## Binding and installation
 
-Project identity comes from an explicitly configured Git remote. The
-machine-local binding registry pins the remote identity to an exact profile
-revision; resolution is local and never creates or changes a remote.
+Initialize a governance directory from the VAW source checkout in PowerShell 7.
+Name the exact Git repository root for `Project` or the folder containing the
+member repositories for `Workspace`.
+
+```powershell
+./Activate.ps1 -Type Project -Root C:\path\to\project
+./Activate.ps1 -Type Workspace -Root C:\path\to\workspace
+```
+
+Both forms use `.governance` inside the selected root and reuse an existing
+directory. Workspace layout reports member governance paths in project-first
+order. `-ResolveOnly` reports the paths without creating a directory.
+
+Standalone project activation binds a profile and installs the available
+adapters and capabilities by default. Use `-Adapter` and `-Capability` to
+select them, or `-RegisterOnly` to register the location. A checkout without
+a remote can use a local profile. A remote binding pins the configured remote
+identity to an exact profile revision in the machine-local registry. Resolution
+runs locally and never creates or changes a remote.
 
 ```powershell
 .\scripts\register-project-binding.ps1 `
@@ -117,6 +133,12 @@ The package contains native global and project skills, exact capability and
 contract metadata, schemas, runtime modules, lifecycle scripts, and a copy of
 the pinned profile. It refuses destination collisions and does not install into
 personal Codex or Claude roots by default.
+
+Project and workplace activation write `project-binding/activation.md` in each
+installed package with the absolute VAW command paths and binding registry. Use
+the commands in that file from any working directory and name the repository
+explicitly when working outside it. Installed binding and skill commands use the
+same registry automatically. Activate again after relocating an installation.
 
 ## Workplace binding
 

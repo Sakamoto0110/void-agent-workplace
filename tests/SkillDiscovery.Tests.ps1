@@ -2,7 +2,6 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-Import-Module (Join-Path $root 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1') -Force
 Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1') -Force
 Import-Module (Join-Path $root 'src/VoidAgent.Contracts/VoidAgent.Contracts.psm1') -Force
 $script:assertions = 0
@@ -42,7 +41,6 @@ New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
     $profiles = Join-Path $testRoot 'profiles'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/synthetic-profile/profiles') -Destination $profiles -Recurse
-    $profilePath = Join-Path $profiles 'sample/profile.json'
     # A small project selects only binding/discovery and its own review skill.
     $compositionPath = Join-Path $profiles 'sample/composition.json'
     $composition = Get-Content -Raw -LiteralPath $compositionPath | ConvertFrom-Json
@@ -122,16 +120,24 @@ try {
         finally { [IO.File]::WriteAllText($sourceSkill, $authored) }
 
         $destination = Join-Path $testRoot $agent
-        Install-VoidAgentProfileAdapter -ProfilePath $profilePath -Adapter $agent -DestinationRoot $destination | Out-Null
+        $activation = Invoke-Catalog (Join-Path $root 'scripts/install-profile-adapter.ps1') @(
+            '-RepositoryPath', $repository, '-ProfilesPath', $profiles, '-BindingsPath', $bindings,
+            '-Adapter', $agent, '-DestinationRoot', $destination)
         $entry = Join-Path $destination 'project-binding/vaw.ps1'
-        $installed = Invoke-Catalog $entry (@('skills', 'list') + $common)
+        $contract = [IO.File]::ReadAllText($activation.activationContractPath)
+        Assert-True ($contract.Contains($root) -and $contract.Contains($entry) -and $contract.Contains($bindings)) 'The generated contract did not record the absolute activation paths.'
+        $installedSkill = [IO.File]::ReadAllText((Join-Path $activation.commandRoot 'SKILL.md'))
+        Assert-True ($installedSkill.Contains($activation.commandRoot) -and $installedSkill.Contains($activation.activationContractPath)) 'The installed project-binding skill did not record its absolute bootstrap paths.'
+        $installed = Invoke-Catalog $entry @('skills', 'list', '-RepositoryPath', $repository, '-Json')
         Assert-True ($installed.agent -ceq $agent -and $installed.skills.Count -eq 2) 'Installed catalog did not infer its agent.'
         Push-Location $testRoot
         try {
             $commands = Get-BootstrapCommands (Join-Path $destination 'project-binding/SKILL.md')
-            $resolved = Invoke-Catalog $commands.Resolver @('-RepositoryPath', $repository, '-BindingsPath', $bindings,
-                '-CompatibilityScope', 'Common')
-            Assert-True ($resolved.status -ceq 'bound_scoped' -and $resolved.compatibility.scope -ceq 'common') 'Documented installed resolver did not bootstrap.'
+            $resolved = Invoke-Catalog $commands.Resolver @('-RepositoryPath', $repository, '-CompatibilityScope', 'Common')
+            Assert-True ($resolved.status -ceq 'bound_scoped' -and $resolved.compatibility.scope -ceq 'common') 'The installed resolver did not use its recorded binding registry.'
+            $otherRegistry = Join-Path $testRoot 'missing-bindings.json'
+            $override = Invoke-Catalog $commands.Resolver @('-RepositoryPath', $repository, '-BindingsPath', $otherRegistry) 4
+            Assert-True ($override.status -ceq 'binding_required' -and $override.bindingsPath -ceq $otherRegistry) 'The explicit registry must override the installed registry pin.'
             # Native skills now name their agent explicitly; installed entrypoints must accept it too.
             $discovered = Invoke-Catalog $commands.Catalog (@('skills', 'list', '-Agent', $agent) + $common)
             Assert-True ($discovered.agent -ceq $agent -and $discovered.complete) 'Documented installed catalog rejected its matching agent.'

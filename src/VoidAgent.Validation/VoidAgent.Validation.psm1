@@ -318,7 +318,8 @@ function Test-VoidAgentPlatform {
                     -Message "Profile '$profileId' skill '$($skill.id)' adapter set differs from requiredAgents."
             }
             foreach ($agentId in $requiredAgents) {
-                if (-not $agentManifests.ContainsKey([string]$agentId)) {
+                if (-not $agentManifests.ContainsKey([string]$agentId) -and
+                    ($agentId -cin $AgentIds -or $agentId -cnotin 'codex','claude')) {
                     Add-VoidAgentValidationError -Errors $errors `
                         -Message "Profile '$profileId' skill '$($skill.id)' requires unknown agent '$agentId'."
                 }

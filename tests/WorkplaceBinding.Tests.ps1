@@ -109,6 +109,10 @@ try {
     $folder = Join-Path $fixture 'folder'
     foreach ($id in @('alpha', 'beta', 'gamma')) { New-MemberRepository $folder $id | Out-Null }
     New-Item -ItemType Directory -Path (Join-Path $folder 'notes') | Out-Null
+    $workspaceGovernance = Join-Path $folder '.governance'
+    New-Item -ItemType Directory -Path $workspaceGovernance | Out-Null
+    & git -C $workspaceGovernance init --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'The fixture governance repository could not be initialized.' }
     $singleFolder = Join-Path $fixture 'single-folder'
     New-MemberRepository $singleFolder 'solo' | Out-Null
 
@@ -120,7 +124,7 @@ try {
 
     # An unregistered folder reports what it found and never guesses.
     $unbound = Resolve-VoidAgentWorkplaceBinding @resolve
-    Assert-True ($unbound.status -ceq 'workplace_binding_required' -and @($unbound.repositories).Count -eq 3) 'An unregistered folder must require a binding.'
+    Assert-True ($unbound.status -ceq 'workplace_binding_required' -and @($unbound.repositories).Count -eq 3) 'An unregistered folder must require a binding and exclude the governance repository.'
 
     # Preview writes nothing.
     $preview = Register-VoidAgentWorkplaceBinding @register -WhatIf
@@ -421,7 +425,7 @@ try {
         $scripts = Join-Path $packageRoots["$agent/alpha"] 'project-binding/scripts'
         $installedArgs = @('-WorkplacePath', $folder, '-BindingsPath', $bindings)
         $installed = Invoke-JsonCli (Join-Path $scripts 'resolve-workplace-binding.ps1') $installedArgs
-        Assert-True ($installed.status -ceq 'workplace_bound' -and @($installed.members).Count -eq 3) 'The installed resolver failed.'
+        Assert-True ($installed.status -ceq 'workplace_bound' -and @($installed.members).Count -eq 3) 'The installed resolver must exclude the governance repository from membership.'
         $installedRegistry = Join-Path $fixture "$agent-installed/bindings.json"
         $installedRegistered = Invoke-JsonCli (Join-Path $scripts 'register-workplace-binding.ps1') @('-WorkplacePath', $folder, '-WorkplaceId', 'trio', '-WorkplaceRevision', '1', '-BindingsPath', $installedRegistry)
         Assert-True ($installedRegistered.status -ceq 'registered') 'The installed registrar failed.'

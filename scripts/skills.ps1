@@ -23,6 +23,9 @@ try {
     if ($installed) {
         if ($ProfilesPath) { throw 'Installed discovery uses its pinned profiles; -ProfilesPath is source-only.' }
         $ProfilesPath = Join-Path $root 'profiles'
+        if (-not $BindingsPath) {
+            $BindingsPath = Get-VoidAgentDefaultBindingsPath -RuntimePath (Join-Path $PSScriptRoot '../runtime.json')
+        }
         $packagePath = Join-Path $PSScriptRoot '../../void-package.json'
         $package = Get-Content -Raw -LiteralPath $packagePath | ConvertFrom-Json
         if ($Agent -and $Agent -cne [string]$package.agentId) { throw 'Requested agent differs from the installed package agent.' }
@@ -41,6 +44,9 @@ try {
     }
     $result = Get-VoidAgentSkills -ProfilePath $binding.profilePath -Agent $Agent -Name $Name -InfrastructureRoot $root
     $result | Add-Member -NotePropertyName bindingCompatibility -NotePropertyValue $binding.compatibility
+    $availability = @(Get-VoidAgentCapabilityAvailability -CompositionPath $binding.compositionPath -RemoteIdentity $binding.remoteIdentity -HasGit -InfrastructureRoot $root |
+        Where-Object id -CIn $result.capabilityIds)
+    $result | Add-Member -NotePropertyName capabilities -NotePropertyValue $availability
     if ($Json) { $result | ConvertTo-Json -Depth 20 }
     else {
         "Profile: $($result.profileId)/$($result.profileRevision) | Agent: $Agent"

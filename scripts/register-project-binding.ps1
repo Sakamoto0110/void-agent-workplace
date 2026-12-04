@@ -3,8 +3,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$RepositoryPath,
 
-    [Parameter(Mandatory = $true)]
     [string]$RemoteName,
+    [switch]$Local,
 
     [Parameter(Mandatory = $true)]
     [string]$ProfileId,
@@ -27,6 +27,7 @@ Import-Module $modulePath -Force
 $parameters = @{
     RepositoryPath = $RepositoryPath
     RemoteName = $RemoteName
+    Local = $Local
     ProfileId = $ProfileId
     ProfileRevision = $ProfileRevision
     Force = $Force

@@ -35,12 +35,20 @@
             "uniqueItems": true,
             "items": { "$ref": "#/$defs/relativePath" }
           },
-          "agentSkillRequired": { "type": "boolean" }
+          "agentSkillRequired": { "type": "boolean" },
+          "requiresGit": { "type": "boolean" },
+          "remoteRequirement": { "$ref": "#/$defs/remoteRequirement" },
+          "operations": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" },
+            "additionalProperties": { "$ref": "#/$defs/remoteRequirement" }
+          }
         }
       }
     }
   },
   "$defs": {
+    "remoteRequirement": { "enum": ["none", "configured", "hosted"] },
     "relativePath": {
       "type": "string",
       "minLength": 1,
