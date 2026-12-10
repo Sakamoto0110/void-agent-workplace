@@ -37,7 +37,13 @@ may differ, but no agent-specific output translation is permitted. See the
 
 ## Current platform capabilities
 
+- [installation lifecycle](contracts/binding/installation-lifecycle.md):
+  `pause`, `pause -All` and `resume`; `update -Check`, `update`, `update -Apply`
+  and `rollback`; and `uninstall`, which previews unless `-Apply` is given;
 - project binding and skill discovery;
+- [installation check](contracts/binding/installation-check.md) (`vaw.ps1 check`)
+  for project bindings, workspace membership, selected packages, installed skill
+  catalogs, and recorded baseline state;
 - opt-in baseline management with exact artifact identity, execution-workspace
   admission, consumer adoption and governed operation receipts
   ([baseline management](docs/baseline.md));
@@ -60,7 +66,7 @@ may differ, but no agent-specific output translation is permitted. See the
 - [workspace cleanup](docs/workspace-cleanup.md) with policy-based sweeps of registered
   task output and opt-in [release of build and publish intermediates](docs/workspace-cleanup.md#build-and-publish-intermediates);
 - optional [task worktree closure](contracts/worktrees/task-closure.md) with resumable pull-request delivery and proportional evidence retention;
-- optional [workspace deployment](contracts/deployment/workspace-deployment.md) with primary-project admission, CI qualification, and baseline promotion after cutover;
+- optional [workspace deployment](contracts/deployment/workspace-deployment.md) with a designated initiating project, batch compatibility and CI gates, and automatic approved-baseline promotion after cutover;
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.
@@ -140,6 +146,10 @@ installed package with the absolute VAW command paths and binding registry. Use
 the commands in that file from any working directory and name the repository
 explicitly when working outside it. Installed binding and skill commands use the
 same registry automatically. Activate again after relocating an installation.
+
+For an existing workplace, run `vaw.ps1 update -Check`, then `vaw.ps1 update` and
+`vaw.ps1 update -Apply`, to move it to this version without uninstalling it.
+See [workplace updates](docs/agent-transition.md#update-an-installation).
 
 ## Workplace binding
 

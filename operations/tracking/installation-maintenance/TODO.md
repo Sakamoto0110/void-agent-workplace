@@ -162,3 +162,48 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Acceptance:** Select the qualified generation, verify preservation and recovery, then accept S1-S3.
 **Child report:** none
 **Evidence:** [Reconciliation evidence](EVIDENCE.md#scoped-documentation-reconciliation).
+
+
+## VAW-OPS-T018
+
+**Work ID:** VAW-OPS-T018
+**Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Status:** done
+**Acceptance:** Rename and route: top-level `pause`, `resume`, `check`, `uninstall` in `vaw.ps1` and installed packages; capability IDs and the lifecycle contract renamed; target resolution by location or explicit `-Id`.
+**Child report:** none
+
+
+## VAW-OPS-T019
+
+**Work ID:** VAW-OPS-T019
+**Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Status:** done
+**Acceptance:** `update -Check` (read-only, check code) and `update` (prepare and qualify with check-code warning, `-Unchecked` recorded).
+**Child report:** none
+
+
+## VAW-OPS-T020
+
+**Work ID:** VAW-OPS-T020
+**Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Status:** done
+**Acceptance:** `update -Apply` and `rollback`: atomic selection switch with recovery, registry pins, native exposure and automatic restore on failure.
+**Child report:** none
+
+
+## VAW-OPS-T021
+
+**Work ID:** VAW-OPS-T021
+**Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Status:** done
+**Acceptance:** `pause -All`: minimal resume-only skill package and managed native exposure swap, restored by `resume`.
+**Child report:** none
+
+
+## VAW-OPS-T022
+
+**Work ID:** VAW-OPS-T022
+**Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Status:** active
+**Acceptance:** Qualification and documentation: tests on synthetic roots, README and transition guide, version and closure records.
+**Child report:** none

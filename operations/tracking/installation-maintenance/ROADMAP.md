@@ -92,3 +92,24 @@ their inputs, and report partial completion honestly. T015-T017 form the group.
 The owner authorized implementation on 15 November 2026. A future watcher can
 invoke this same command; no background watcher or heartbeat is introduced here.
 **Evidence:** [Manual propagation acceptance](EVIDENCE.md#manual-propagation-acceptance).
+
+## VAW-OPS-R008
+
+**Work ID:** VAW-OPS-R008
+**Parent:** none
+**Status:** active
+**Acceptance:** A1-A6 below.
+**Child report:** none
+
+Give agents unambiguous installation commands, accepted by the owner on 10 December 2026
+together with the implementation authorization: `pause`, `pause -All`, `resume`, `check`,
+`update -Check`, `update`, `update -Apply`, `rollback` and `uninstall`, built on the lifecycle
+work prepared for 0.15. Rationale and decisions: [the plan](../../../docs/installation-commands-plan.md).
+The child group is T018-T022.
+
+- A1: Both pause levels refuse every changing operation; read-only operations and `resume` keep working; `pause -All` also hides discovered and native skills that VAW can identify and shows only the resume skill.
+- A2: `check` reports the full read-only verification with stable exit codes.
+- A3: `update -Check` changes nothing and returns a check code; `update` warns or refuses without a current code and records `-Unchecked`.
+- A4: `update -Apply` switches atomically, verifies the bound workplace and native exposure, and restores the previous selection on failure; `rollback` returns to it.
+- A5: `uninstall` previews by default and acts only with `-Apply`; `-IncludeGovernance` keeps both typed confirmations.
+- A6: Tests on synthetic roots cover every command from source and from an installed package; no real installation changes during qualification.

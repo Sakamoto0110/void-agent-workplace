@@ -3,6 +3,46 @@
   "schemaVersion": 1,
   "capabilities": [
     {
+      "id": "installation-pause",
+      "version": "1",
+      "contractIds": ["void.installation-pause/1"],
+      "contractPaths": ["contracts/binding/installation-lifecycle.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
+    },
+    {
+      "id": "installation-check",
+      "version": "1",
+      "contractIds": ["void.installation-check/1"],
+      "contractPaths": ["contracts/binding/installation-check.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
+    },
+    {
+      "id": "installation-update",
+      "version": "1",
+      "contractIds": ["void.installation-update/1"],
+      "contractPaths": ["contracts/binding/installation-lifecycle.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
+    },
+    {
+      "id": "installation-removal",
+      "version": "1",
+      "contractIds": ["void.installation-removal/1"],
+      "contractPaths": ["contracts/binding/installation-lifecycle.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
+    },
+    {
       "id": "workspace-deployment",
       "version": "1",
       "contractIds": ["void.workspace-deployment/1"],

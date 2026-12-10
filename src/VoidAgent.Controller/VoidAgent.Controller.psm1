@@ -6,6 +6,7 @@ Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Binding/VoidAgent.Binding.p
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Filesystem/VoidAgent.Filesystem.psm1')
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Contracts/VoidAgent.Contracts.psm1')
 Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Versioning/VoidAgent.Versioning.psm1')
+Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Activation/VoidAgent.Activation.psm1')
 $script:sessions = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $script:runtimeRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 
@@ -413,6 +414,16 @@ function Invoke-ControllerRequest {
     }
     if ($Session.completed.Contains($node.id)) {
         return Repair-ControllerRequest $Session 'already_completed' 'Operation already completed; its handler was not invoked again.'
+    }
+    if ($Session.policy.Contains('workplace') -and $Session.policy.workplace) {
+        try {
+            Assert-VoidAgentActivationAllowsWork -Path $Session.policy.workplace.path -RuntimeRoot $script:runtimeRoot
+            foreach ($root in $Session.workplaceProjectRoots) {
+                Assert-VoidAgentActivationAllowsWork -Path $root -RuntimeRoot $script:runtimeRoot
+            }
+        } catch {
+            return Repair-ControllerRequest $Session 'activation_held' $_.Exception.Message @{}
+        }
     }
     $result = Invoke-ControllerHandler $Session $node $Arguments
     if ($result.code -cne 'ok') {

@@ -20,6 +20,7 @@ try {
     $root = if ($installed) { $runtimeRoot } else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
     Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1') -Force
     Import-Module (Join-Path $root 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1') -Force
+    Import-Module (Join-Path $root 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
     if ($installed) {
         if ($ProfilesPath) { throw 'Installed discovery uses its pinned profiles; -ProfilesPath is source-only.' }
         $ProfilesPath = Join-Path $root 'profiles'
@@ -36,13 +37,21 @@ try {
     $resolve = @{ RepositoryPath = $RepositoryPath; ProfilesPath = $ProfilesPath; CompatibilityScope = 'Common' }
     if ($BindingsPath) { $resolve.BindingsPath = $BindingsPath }
     $binding = Resolve-VoidAgentBinding @resolve
+    $lifecycle = Get-VoidAgentActivationRestrictions -Path $binding.repositoryRoot -RuntimeRoot $root
+    if ($lifecycle.removed -or ($Name -and !$lifecycle.skillsEnabled)) {
+        [pscustomobject]@{status=$(if ($lifecycle.removed) { 'activation_deleted' } else { 'skills_disabled' })
+            message='VAW skills are unavailable for this activation.'; skills=@()} | ConvertTo-Json
+        exit 9
+    }
     if ($binding.status -cne 'bound_scoped') {
         $binding | ConvertTo-Json -Depth 12
         $codes = @{ remote_required = 3; binding_required = 4; binding_ambiguous = 5; profile_revision_mismatch = 6; profile_remote_mismatch = 7; profile_incompatible = 8 }
         if ($codes.ContainsKey([string]$binding.status)) { exit $codes[[string]$binding.status] }
         exit 1
     }
-    $result = Get-VoidAgentSkills -ProfilePath $binding.profilePath -Agent $Agent -Name $Name -InfrastructureRoot $root
+    $result = Get-VoidAgentSkills -ProfilePath $binding.profilePath -Agent $Agent -Name $Name -InfrastructureRoot $root `
+        -SuppressSkills:(!$lifecycle.skillsEnabled)
+    $result | Add-Member -NotePropertyName lifecycle -NotePropertyValue $lifecycle
     $result | Add-Member -NotePropertyName bindingCompatibility -NotePropertyValue $binding.compatibility
     $availability = @(Get-VoidAgentCapabilityAvailability -CompositionPath $binding.compositionPath -RemoteIdentity $binding.remoteIdentity -HasGit -InfrastructureRoot $root |
         Where-Object id -CIn $result.capabilityIds)
@@ -51,6 +60,8 @@ try {
     else {
         "Profile: $($result.profileId)/$($result.profileRevision) | Agent: $Agent"
         'Binding compatibility: common requirements only; task routes must be checked before their operations.'
+        if (!$lifecycle.skillsEnabled) { 'Skill discovery is disabled for this activation.' }
+        if ($lifecycle.paused) { 'Managed operations are paused for this activation.' }
         if (-not $result.complete) { 'Result: incomplete; inspect the diagnostics below before using an affected skill.' }
         if ($Action -eq 'list') {
             foreach ($skill in $result.skills) { "$($skill.name) [$($skill.scope)] - $($skill.description)" }

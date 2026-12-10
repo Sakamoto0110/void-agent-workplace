@@ -18,6 +18,10 @@ $infrastructureRoot = if (Test-Path -LiteralPath $runtimeRoot -PathType Containe
 }
 else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 Import-Module (Join-Path $infrastructureRoot 'src\VoidAgent.Campaigns\VoidAgent.Campaigns.psm1') -Force
+if ($Execute -or $OutputPath) {
+    Import-Module (Join-Path $infrastructureRoot 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+    Assert-VoidAgentActivationAllowsWork -Path $RepositoryPath -RuntimeRoot $infrastructureRoot
+}
 
 $record = Invoke-VoidAgentCampaign `
     -CampaignPath $CampaignPath `

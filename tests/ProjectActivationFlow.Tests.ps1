@@ -64,6 +64,32 @@ try {
         $_.id -eq 'deliver' -and $_.reason -eq 'hosted_remote_required' -and !$_.available
     }).Count -eq 1) 'The installed catalog did not distinguish local work from hosted delivery.'
     $shim = Join-Path (Split-Path -Parent $entry) 'scripts/worktree-closure.ps1'
+    $paused = Invoke-JsonCli $command @('pause','-Id','local')
+    $pausedCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+    Assert ($paused.status -ceq 'paused' -and $pausedCatalog.lifecycle.paused -and $pausedCatalog.skills.Count -eq $catalog.skills.Count) 'Pause removed the installed skill catalog.'
+    $held = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','paused-test','-Kind','implementation',
+        '-Branch','paused-test','-Path',(Join-Path $fixture 'held-worktree'),'-Reason','Exercise pause admission') 1
+    Assert ($held.message -match 'paused' -and !(Test-Path -LiteralPath (Join-Path $fixture 'held-worktree'))) 'A paused activation admitted worktree creation.'
+    $full = Invoke-JsonCli $command @('pause','-All','-Id','local')
+    $empty = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+    Assert ($full.status -ceq 'paused_all' -and !$empty.lifecycle.skillsEnabled -and $empty.lifecycle.paused -and !$empty.skills.Count -and
+        !(Compare-Object $catalog.capabilityIds $empty.capabilityIds -CaseSensitive)) 'A full pause changed capability selection or left skills discoverable.'
+    Assert (@($full.nativeExposure.unmanaged).Count -ge 1) 'A full pause did not report the native skill folder it cannot swap.'
+    $unavailable = Invoke-JsonCli $entry @('skills','show','project-binding','-RepositoryPath',$local,'-Json') 9
+    Assert ($unavailable.status -ceq 'skills_disabled') 'A hidden skill body was returned.'
+    $stillHeld = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','paused-test','-Kind','implementation',
+        '-Branch','paused-test','-Path',(Join-Path $fixture 'held-worktree'),'-Reason','Exercise full pause admission') 1
+    Assert ($stillHeld.message -match 'paused') 'A fully paused activation admitted worktree creation.'
+    $resumed = Invoke-JsonCli $command @('resume','-Id','local')
+    $enabled = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+    Assert ($resumed.status -ceq 'resumed' -and $enabled.lifecycle.skillsEnabled -and !$enabled.lifecycle.paused -and
+        $enabled.skills.Count -eq $catalog.skills.Count) 'Resume did not return operations and the installed catalog.'
+    $packagePause = Invoke-JsonCli $entry @('pause','-All','-RepositoryPath',$local)
+    $packageHidden = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+    Assert ($packagePause.status -ceq 'paused_all' -and $packagePause.id -ceq 'local' -and !$packageHidden.skills.Count) 'The installed package could not pause its own installation.'
+    $packageResume = Invoke-JsonCli $entry @('resume','-RepositoryPath',$local)
+    $packageShown = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+    Assert ($packageResume.status -ceq 'resumed' -and $packageShown.skills.Count -eq $catalog.skills.Count) 'The installed package could not resume its own installation.'
     $tree = Join-Path $fixture 'local-worktree'
     $created = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','local-test','-Kind','implementation',
         '-Branch','local-test','-Path',$tree,'-Reason','Exercise the local checkout route')
@@ -113,20 +139,17 @@ try {
             $doc.allowLocalBinding = $false
             $doc.acceptedRemoteIdentities = @($remoteContext.Remotes[0].Identity)
         } else { $doc.profileId = 'remote-example' }
+        if ($file -eq 'composition.json') { $doc.capabilities += @{id='workspace-deployment';version='1'} }
         WriteJson $path $doc
     }
-    $registryPath = Join-Path $platform 'capabilities/registry.json'
-    $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json -AsHashtable
-    ($registry.capabilities | Where-Object id -CEQ 'validation-workspace').remoteRequirement = 'hosted'
-    WriteJson $registryPath $registry
     $remotePreview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings)
     Assert ($remotePreview.bindingKind -eq 'remote' -and $remotePreview.profileId -eq 'remote-example' -and
         $remotePreview.remoteIdentity -like 'file:*') 'Preview did not select the accepted configured remote profile.'
     $localPreview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Local')
     Assert ($localPreview.bindingKind -eq 'local' -and $localPreview.profileId -eq 'local-project' -and !$localPreview.remoteIdentity) 'An explicit local plan selected the configured remote profile.'
-    $deployment = $remotePreview.capabilities | Where-Object id -CEQ 'validation-workspace'
+    $deployment = $remotePreview.capabilities | Where-Object id -CEQ 'workspace-deployment'
     Assert (!$deployment.available -and !$deployment.selected -and 'worktree-closure' -cin $remotePreview.capabilityIds) 'The default capability selection did not exclude hosted-only deployment.'
-    $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','validation-workspace') 1
+    $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','workspace-deployment') 1
     Assert ($unavailable.message -match 'hosted_remote_required') 'An explicitly unavailable capability was accepted.'
     $collisionRoot = Join-Path $remote '.governance/.local/packages/claude/project-binding'
     New-Item -ItemType Directory -Path $collisionRoot -Force | Out-Null
@@ -143,7 +166,7 @@ try {
     $complete = Invoke-JsonCli $activate $remoteArgs
     Assert ($complete.status -eq 'completed' -and $complete.setup.bindingKind -eq 'remote' -and
         $complete.setup.adapters.claude.status -eq 'validated' -and $remoteCodex -ceq (Get-FileHash $remoteManifest).Hash) 'Configured remote activation did not resume cleanly.'
-    Assert ('validation-workspace' -cnotin (Get-Content -LiteralPath $remoteManifest -Raw | ConvertFrom-Json).capabilities.id) 'The package included an unavailable capability.'
+    Assert ('workspace-deployment' -cnotin (Get-Content -LiteralPath $remoteManifest -Raw | ConvertFrom-Json).capabilities.id) 'The package included an unavailable capability.'
     Assert (Test-Path -LiteralPath $bindings -PathType Leaf) 'Remote activation did not register its binding.'
 
     Invoke-FixtureGit $filtered @('init','--quiet','-b','main')
@@ -154,5 +177,14 @@ try {
     $filteredCatalog = Invoke-JsonCli $filteredSetup.setup.adapters.codex.commandPath @('skills','list','-RepositoryPath',$filtered,'-Json')
     Assert ($filteredCatalog.capabilities.Count -eq 3 -and 'versioning' -cin $filteredCatalog.capabilityIds -and
         'worktree-closure' -cnotin $filteredCatalog.capabilityIds -and 'void-worktree-closure' -cnotin $filteredCatalog.skills.name) 'The package did not honor the explicit capability selection.'
+    $unmanaged = Join-Path $local '.agents/skills/user-managed'
+    New-Item -ItemType Directory -Path $unmanaged | Out-Null
+    Set-Content -LiteralPath (Join-Path $unmanaged 'SKILL.md') 'User-managed content'
+    $localDeleted = Invoke-JsonCli $command @('uninstall','-Id','local','-Apply')
+    Assert ($localDeleted.status -eq 'deleted' -and !(Test-Path -LiteralPath $manifest) -and !(Test-Path -LiteralPath $entry) -and
+        (Test-Path -LiteralPath (Join-Path $unmanaged 'SKILL.md')) -and (Test-Path -LiteralPath (Join-Path $local '.governance'))) 'Delete tore down the wrong native skill installation.'
+    $remoteDeleted = Invoke-JsonCli $command @('uninstall','-Id','remote','-Apply')
+    $registered = Get-Content -LiteralPath $bindings -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($remoteDeleted.status -eq 'deleted' -and !$registered.bindings.Count -and !(Test-Path -LiteralPath $remoteManifest)) 'Delete left an owned remote registration or package.'
     Write-Output "PASS: $count project activation flow assertions. Evidence: $fixture"
 } finally { $env:GIT_ALLOW_PROTOCOL = $oldProtocols }

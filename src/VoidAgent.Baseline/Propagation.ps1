@@ -336,6 +336,7 @@ function Invoke-VoidAgentBaselinePropagation {
                 if ($dependencyFailed) { $state.status='blocked';$state.summary='A required consumer dependency has not completed.';continue }
                 try {
                     Assert-BaselinePropagationPlan $context $plan
+                    Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
                     Enable-BaselineOutputLayout $context $workspace $recipe $PlanSha256 $receipt.targetGeneration $receipt.targetSnapshotId
                     $consumer = Get-BaselineConsumer $context $workspace.consumerId
                     $source = Get-BaselineWorkspaceSource $workspace $consumer
@@ -348,6 +349,7 @@ function Invoke-VoidAgentBaselinePropagation {
                         Assert-BaselineManualEffectsResolved $context $workspace.id $definition.operation
                         if (Test-BaselinePropagationStepProof $step $source $receipt.targetGeneration $receipt.targetSnapshotId $state.steps $stepIndex $workspace.id) { continue }
                         if ($step.attempts -gt 0 -and $definition.retry -ceq 'manual') { $state.status='blocked';$state.summary='The project requires manual review before replaying this step.';break }
+                        Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
                         $attemptDirectory = Join-Path $directory ('workspaces/' + $workspace.id + '/' + $definition.id + '/' + [Guid]::NewGuid().ToString('N'))
                         $step.status='running';$step.attempts++;$step.summary='Dispatching the declared step.'
                         Write-BaselinePropagationReceipt $context $receipt $directory

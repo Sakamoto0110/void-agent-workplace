@@ -260,6 +260,10 @@ function Invoke-VoidAgentWorkspaceDeployment {
     $activation = Read-DeployMap $activationPath
     $bindingsPath = $activation.bindingsPath
     if (!$bindingsPath -or !$activation.workplacePath) { throw 'The activation must identify the workplace and its binding registry.' }
+    if ($Action -ne 'status' -and $activation['infrastructureRoot']) {
+        Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Activation/VoidAgent.Activation.psm1')
+        Assert-VoidAgentActivationAllowsWork -Path $activation.workplacePath -RuntimeRoot $activation.infrastructureRoot
+    }
     if ($InstalledPackage) { Assert-DeployInstalledPackage $activation $InstalledPackage }
     $bindingArgs = @{
         WorkplacePath=$activation.workplacePath; BindingsPath=$bindingsPath
@@ -313,6 +317,11 @@ function Invoke-VoidAgentWorkspaceDeployment {
         return Read-DeployMap $statePath
     }
     $members = @(Get-DeployMembers $workplace $policy)
+    if ($activation['infrastructureRoot']) {
+        foreach ($member in $workplace.members) {
+            Assert-VoidAgentActivationAllowsWork -Path $member.repositoryRoot -RuntimeRoot $activation.infrastructureRoot
+        }
+    }
     $selected = @($request.projects | ForEach-Object profileId | Sort-Object -CaseSensitive)
     if (Compare-Object $selected @($members.id | Sort-Object -CaseSensitive) -CaseSensitive) {
         throw 'The request must select exactly one branch and commit for every member.'

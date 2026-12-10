@@ -103,6 +103,17 @@ function Read-ActivationIndex([string]$Path) {
             $entry['activationPath'] -isnot [string] -or ![IO.Path]::IsPathFullyQualified($entry.activationPath)) {
             throw "Invalid local activation index entry '$key'."
         }
+        foreach ($field in 'paused','skillsDisabled','deleted') {
+            if ($entry.Contains($field) -and $entry[$field] -isnot [bool]) {
+                throw "Invalid activation lifecycle field '$field' for '$key'."
+            }
+        }
+        if ($entry.Contains('deletionId') -and $entry.deletionId -cnotmatch '^[a-f0-9]{32}$') {
+            throw "Invalid pending deletion for '$key'."
+        }
+        if ($entry.Contains('deletionActivationHash') -and $entry.deletionActivationHash -notmatch '^[a-f0-9]{64}$') {
+            throw "Invalid activation pin for pending deletion of '$key'."
+        }
     }
     return $index
 }
@@ -166,6 +177,7 @@ function Register-VoidAgentLocalActivation {
         $Id = $Id.ToLowerInvariant()
         if ($Id -cnotmatch $idPattern) { throw 'The folder does not yield a valid activation ID. Supply -ActivationId explicitly.' }
         $old = $index.activations[$Id]
+        if ($old -and $old['deletionId']) { throw 'Finish the pending activation deletion before registering again.' }
         $moving = $old -and !$old.activationPath.Equals($activationPath,$pathComparison)
         if ($old -and ($old.type -cne $type -or ($moving -and (!$Relocate -or (Test-Path -LiteralPath $old.activationPath))))) {
             throw "Activation ID '$Id' is already registered for a different target. Choose another -ActivationId or explicitly relocate it if the old path is gone."
@@ -213,8 +225,10 @@ function Register-VoidAgentLocalActivation {
             if ($needsWrite) {
                 Write-VoidAgentJsonFile -Path $activationPath -Value $record | Out-Null
             }
-            if (!$old -or $moving) {
-                $index.activations[$Id] = @{type=$type; activationPath=$activationPath}
+            if (!$old -or $moving -or $old['deleted']) {
+                $next = if ($old -and !$old['deleted']) { $old } else { @{type=$type} }
+                $next.activationPath = $activationPath
+                $index.activations[$Id] = $next
                 Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
             }
         } finally { $localLease.Dispose() }
@@ -234,13 +248,21 @@ function Get-VoidAgentLocalActivation {
     if (!$Id) {
         $entries = @(foreach ($key in ($index.activations.Keys | Sort-Object)) {
             $entry = $index.activations[$key]
-            @{id=$key; type=$entry.type; activationPath=$entry.activationPath}
+            $unavailable = $entry['deletionId'] -or $entry['deleted']
+            @{id=$key; type=$entry.type; activationPath=$entry.activationPath
+                paused=($unavailable -or $entry['paused']); skillsEnabled=(!$unavailable -and !$entry['skillsDisabled'])
+                status=$(if ($entry['deletionId']) { 'deleting' } elseif ($entry['deleted']) { 'deleted' } else { 'registered' })}
         })
         return @{status='listed'; indexPath=$indexPath; activations=$entries}
     }
     $Id = $Id.ToLowerInvariant()
     $indexed = $index.activations[$Id]
     if (!$indexed) { return @{status='not_registered'; id=$Id; indexPath=$indexPath} }
+    if ($indexed['deletionId'] -or $indexed['deleted']) {
+        return @{status=$(if ($indexed['deletionId']) { 'deleting' } else { 'deleted' }); id=$Id; type=$indexed.type
+            root=(Get-LifecycleTargetRoot $indexed.activationPath); activationPath=$indexed.activationPath
+            paused=$true; skillsEnabled=$false}
+    }
     if (!(Test-Path -LiteralPath $indexed.activationPath -PathType Leaf)) {
         return @{status='activation_missing'; id=$Id; type=$indexed.type; activationPath=$indexed.activationPath}
     }
@@ -254,6 +276,7 @@ function Get-VoidAgentLocalActivation {
         governancePath=(Join-Path $entry.root '.governance'); activationPath=$indexed.activationPath
         installedSelection=[bool]$entry.document['packages']
         profileBinding=$entry.document['profileBinding']
+        paused=[bool]$indexed['paused']; skillsEnabled=!$indexed['skillsDisabled']
     }
 }
 
@@ -293,4 +316,10 @@ function Resolve-VoidAgentProjectPackageDestination {
     return $target
 }
 
-Export-ModuleMember -Function Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination
+. (Join-Path $PSScriptRoot 'Lifecycle.ps1')
+. (Join-Path $PSScriptRoot 'Teardown.ps1')
+. (Join-Path $PSScriptRoot 'Commands.ps1')
+Export-ModuleMember -Function Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
+    Get-VoidAgentActivationRestrictions, Assert-VoidAgentActivationAllowsWork, Invoke-VoidAgentActivationLifecycle, `
+    Resolve-VoidAgentInstallationTarget, Get-VoidAgentExposureLinks, Invoke-VoidAgentPause, Invoke-VoidAgentResume, `
+    Get-VoidAgentUpdateCheck, Invoke-VoidAgentUpdateApply, Invoke-VoidAgentRollback

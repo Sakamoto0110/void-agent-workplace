@@ -1,0 +1,317 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('status')][string]$Action,
+    [string]$RepositoryPath = (Get-Location).Path,
+    [string]$WorkspacePath,
+    [string]$BindingsPath,
+    [string]$ProfilesPath,
+    [string]$WorkplacesPath,
+    [string]$ActivationPath
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+function Read-Check([string]$Path, [hashtable]$Arguments) {
+    try {
+        $result = & $Path @Arguments | ConvertFrom-Json -AsHashtable
+        if ($result -isnot [System.Collections.IDictionary]) { throw "Invalid JSON report from '$Path'." }
+        $result
+    }
+    catch { @{ status = 'error'; message = $_.Exception.Message } }
+}
+
+function Read-Map([string]$Path) {
+    [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json -AsHashtable
+}
+
+function File-Sha256([string]$Path) {
+    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Assert-PlainPath([string]$Path) {
+    for ($part = $Path; $part; $part = [IO.Path]::GetDirectoryName($part)) {
+        $item = Get-Item -LiteralPath $part -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Inspection cannot traverse a linked package or inventory path: '$part'."
+        }
+    }
+}
+
+function Test-SelectedPackages($Selection) {
+    try {
+        $roots = @($Selection['packages'] | Where-Object { $_ })
+        if (-not $roots.Count) { return @{ state = 'inactive'; status = 'no_packages' } }
+        if (-not $Selection['packageInventoryPath'] -or -not $Selection['packageInventorySha256']) {
+            return @{ state = 'not_checked'; status = 'inventory_not_pinned'; count = $roots.Count }
+        }
+        $inventoryPath = [IO.Path]::GetFullPath([string]$Selection.packageInventoryPath)
+        Assert-PlainPath $inventoryPath
+        if ((File-Sha256 $inventoryPath) -cne $Selection.packageInventorySha256) {
+            throw 'The package inventory differs from the selected hash.'
+        }
+        $inventory = Read-Map $inventoryPath
+        if (-not $inventory['roots'] -or -not $inventory['files'] -or (Compare-Object $roots @($inventory.roots))) {
+            throw 'The package roots differ from the inventory.'
+        }
+        $files = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($root in $roots) {
+            $path = [IO.Path]::GetFullPath([string]$root)
+            Assert-PlainPath $path
+            $items = @(Get-ChildItem -LiteralPath $path -Recurse -Force)
+            if (@($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) {
+                throw "Linked entry found in package '$path'."
+            }
+            foreach ($item in ($items | Where-Object { -not $_.PSIsContainer })) {
+                if (-not $files.Add($item.FullName) -or
+                    (File-Sha256 $item.FullName) -cne $inventory.files[$item.FullName]) {
+                    throw "Missing or changed inventory entry for '$($item.FullName)'."
+                }
+            }
+        }
+        if ($files.Count -eq 0 -or $files.Count -ne $inventory.files.Count) { throw 'The package file set differs from the inventory.' }
+        @{ state = 'working'; status = 'inventory_verified'; count = $roots.Count; files = $files.Count }
+    } catch {
+        @{ state = 'broken'; status = 'inventory_invalid'; message = $_.Exception.Message }
+    }
+}
+
+function Read-SkillCatalog([string]$Scripts, [string]$Repository, [string]$Profile, [string]$Agent) {
+    $catalog = Read-Check (Join-Path $Scripts 'skills.ps1') @{ Action = 'list'; RepositoryPath = $Repository; Json = $true }
+    $complete = $catalog['complete'] -eq $true -and $catalog['profileId'] -ceq $Profile -and $catalog['agent'] -ceq $Agent
+    [ordered]@{
+        profile = $Profile; agent = $Agent; complete = $complete
+        count = @($catalog['skills'] | Where-Object { $_ }).Count
+        status = if ($complete) { 'complete' } elseif ($catalog['status']) { $catalog['status'] } else { 'incomplete' }
+        diagnostics = @($catalog['diagnostics'] | Where-Object { $_ })
+        message = $catalog['message']
+    }
+}
+
+try {
+    if ($WorkspacePath -and $PSBoundParameters.ContainsKey('RepositoryPath')) {
+        throw 'Select either -RepositoryPath or -WorkspacePath.'
+    }
+    if ($ActivationPath -and ($BindingsPath -or $ProfilesPath -or $WorkplacesPath)) {
+        throw 'Activation selection cannot be combined with explicit registry or definition paths.'
+    }
+    if ($WorkplacesPath -and -not $WorkspacePath) { throw '-WorkplacesPath requires -WorkspacePath.' }
+
+    $runtime = Join-Path $PSScriptRoot 'runtime'
+    $installed = Test-Path -LiteralPath $runtime -PathType Container
+    if ($installed -and ($ProfilesPath -or $WorkplacesPath)) { throw 'Installed inspection uses pinned definitions.' }
+    $root = if ($installed) { $runtime } else { Split-Path -Parent $PSScriptRoot }
+    Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1') -Force
+
+    $location = (Get-Location).ProviderPath
+    if ($BindingsPath) { $BindingsPath = [IO.Path]::GetFullPath($BindingsPath, $location) }
+    if ($ProfilesPath) { $ProfilesPath = [IO.Path]::GetFullPath($ProfilesPath, $location) }
+    if ($WorkplacesPath) { $WorkplacesPath = [IO.Path]::GetFullPath($WorkplacesPath, $location) }
+    if ($ActivationPath) { $ActivationPath = [IO.Path]::GetFullPath($ActivationPath, $location) }
+    $scope = if ($WorkspacePath) { 'workspace' } else { 'project' }
+    $target = [IO.Path]::GetFullPath($(if ($WorkspacePath) { $WorkspacePath } else { $RepositoryPath }), $location)
+    $repo = $null
+    if ($scope -eq 'project') {
+        try { $repo = (Get-VoidAgentRepositoryContext -RepositoryPath $target).Root } catch {}
+    }
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $context = [ordered]@{ mode = $(if ($installed) { 'installed_package' } else { 'source' }); registry = $null; activation = $null }
+    $checks = [ordered]@{
+        installation = @{ state = 'inactive'; status = 'no_selection_for_target' }
+        binding = @{ state = 'not_checked'; status = 'not_run' }
+        packages = @{ state = 'inactive'; status = 'no_package_selection' }
+        skills = @{ state = 'not_checked'; status = 'no_inspected_packages' }
+        baseline = @{ state = 'not_checked'; status = 'no_selection_for_target' }
+    }
+    $selection = $null
+    $binding = $null
+    $members = @()
+    $capabilities = @()
+    $canResolve = $true
+    $scripts = $PSScriptRoot
+    if ($BindingsPath -or $ProfilesPath -or $WorkplacesPath) {
+        $checks.installation = @{ state = 'not_checked'; status = 'explicit_context' }
+    } else {
+        $options = @{ Action = 'status'; IncludeSelection = $true }
+        if ($ActivationPath) { $options.ActivationPath = $ActivationPath }
+        $installation = Read-Check (Join-Path $PSScriptRoot 'installation.ps1') $options
+        if ($installation['activationPath']) {
+            $record = Read-Map $installation.activationPath
+            $workplace = [string]$record['workplacePath']
+            $projectRoot = [string]$record['repositoryPath']
+            $matches = if ($scope -eq 'workspace') {
+                $workplace -and $target.TrimEnd('\','/').Equals($workplace.TrimEnd('\','/'), $comparison)
+            } else {
+                $repo -and (($projectRoot -and $repo.Equals($projectRoot.TrimEnd('\','/'), $comparison)) -or
+                    ($workplace -and [string]::Equals((Split-Path -Parent $repo), $workplace.TrimEnd('\','/'), $comparison) -and
+                        -not (Split-Path -Leaf $repo).Equals('.governance', $comparison)))
+            }
+            if ($matches) {
+                $selection = $record
+                $context.mode = 'selected'
+                $context.activation = $installation.activationPath
+                $state = switch ($installation.status) {
+                    'ok' { 'working' }
+                    'warning' { 'attention' }
+                    'paused' { 'paused' }
+                    'retained' { 'inactive' }
+                    default { 'broken' }
+                }
+                $checks.installation = @{ state = $state; status = $installation.status; detail = $installation }
+                $checks.packages = Test-SelectedPackages $selection
+                $canResolve = $state -in @('working', 'attention') -and $checks.packages.state -eq 'working'
+                if ($canResolve) { $scripts = Join-Path $selection.packages[0] 'project-binding/scripts' }
+                $BindingsPath = [string]$selection['bindingsPath']
+                if (-not $BindingsPath) {
+                    $checks.installation.state = 'broken'
+                    $checks.installation.status = 'selected_registry_missing'
+                    $canResolve = $false
+                }
+            } elseif ($ActivationPath) {
+                throw 'The requested target does not belong to the specified activation.'
+            }
+        } elseif ($installation.status -ne 'unconfigured') {
+            $checks.installation = @{ state = 'broken'; status = $installation.status; message = $installation['message'] }
+            $canResolve = $false
+        }
+    }
+    if (-not $BindingsPath -and -not $selection) {
+        $BindingsPath = if ($installed) {
+            Get-VoidAgentDefaultBindingsPath -RuntimePath (Join-Path $PSScriptRoot '../runtime.json')
+        } else { Get-VoidAgentDefaultBindingsPath }
+    }
+    if ($BindingsPath) { $context.registry = [IO.Path]::GetFullPath($BindingsPath) }
+
+    $manifestRows = @()
+    if ($canResolve) {
+        $arguments = @{ BindingsPath = $BindingsPath }
+        if ($ProfilesPath) { $arguments.ProfilesPath = $ProfilesPath }
+        if ($scope -eq 'workspace') {
+            $arguments.WorkplacePath = $target
+            if ($WorkplacesPath) { $arguments.WorkplacesPath = $WorkplacesPath }
+            if ($selection) { $arguments.PackageRoot = @($selection.packages) }
+            $binding = Read-Check (Join-Path $scripts 'resolve-workplace-binding.ps1') $arguments
+            $members = @($binding['members'] | Where-Object { $_ })
+        } else {
+            $arguments.RepositoryPath = $target
+            $binding = Read-Check (Join-Path $scripts 'resolve-project-binding.ps1') $arguments
+            if ($binding.status -ceq 'bound') {
+                $members = @(@{ profileId = $binding.profileId; repositoryRoot = $binding.repositoryRoot })
+            }
+        }
+        $bindingState = switch ($binding.status) {
+            'bound' { 'working' }
+            'workplace_bound' { 'working' }
+            'binding_required' { 'inactive' }
+            'workplace_binding_required' { 'inactive' }
+            'remote_required' { 'inactive' }
+            default { 'broken' }
+        }
+        $checks.binding = @{ state = $bindingState; status = $binding.status; detail = $binding }
+
+        if ($bindingState -eq 'working' -and ($selection -or $installed)) {
+            try {
+                $packageRoots = if ($selection) { @($selection.packages) } else { @([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))) }
+                $manifestRows = @(foreach ($package in $packageRoots) {
+                    $manifest = Read-Map (Join-Path $package 'void-package.json')
+                    $member = $members | Where-Object profileId -CEQ $manifest.profileId
+                    if (-not $member) { continue }
+                    if ($manifest.profileRevision -cne $binding.profileRevision -or
+                        $manifest.agentId -cnotin @('codex', 'claude') -or
+                        ($selection -and $manifest.platformVersion -cne $selection.platformVersion)) {
+                        throw "Package '$package' differs from the bound profile or selected platform."
+                    }
+                    [ordered]@{ manifest = $manifest; scripts = Join-Path $package 'project-binding/scripts'; repository = $member.repositoryRoot }
+                })
+                if (@($manifestRows | Group-Object { "$($_.manifest.profileId)/$($_.manifest.agentId)" } | Where-Object Count -GT 1).Count) {
+                    throw 'Duplicate packages for the same project and agent.'
+                }
+                if (-not $selection) {
+                    $checks.packages = @{ state = 'present'; status = 'invoked_package_no_selected_inventory'; matching = $manifestRows.Count }
+                } elseif (-not $manifestRows.Count) {
+                    $checks.packages = @{ state = 'broken'; status = 'no_package_for_target' }
+                }
+            } catch {
+                $checks.packages = @{ state = 'broken'; status = 'package_invalid'; message = $_.Exception.Message }
+                $manifestRows = @()
+            }
+        }
+        if ($manifestRows.Count) {
+            $catalogs = @(foreach ($row in $manifestRows) {
+                Read-SkillCatalog $row.scripts $row.repository $row.manifest.profileId $row.manifest.agentId
+            })
+            $checks.skills = if (@($catalogs | Where-Object { -not $_.complete }).Count) {
+                @{ state = 'broken'; status = 'catalog_incomplete'; catalogs = $catalogs }
+            } else { @{ state = 'working'; status = 'catalogs_read'; catalogs = $catalogs } }
+        }
+    }
+
+    if ($selection) {
+        if (-not $selection['baseline']) {
+            $checks.baseline = @{ state = 'inactive'; status = 'no_baseline_selection' }
+        } elseif ($canResolve) {
+            try {
+                if ((File-Sha256 $selection.baseline.PolicyPath) -cne $selection.baseline['PolicySha256']) {
+                    throw 'The baseline policy differs from the selected hash.'
+                }
+                $baseline = Read-Check (Join-Path $scripts 'baseline.ps1') @{
+                    Action = 'status'; PolicyPath = $selection.baseline.PolicyPath; LocationsPath = $selection.baseline.LocationsPath
+                }
+                $checks.baseline = switch ($baseline.status) {
+                    'active' {
+                        @{ state = 'working'; status = 'active'; generation = $baseline.generation; snapshotId = $baseline.snapshotId
+                            propagation = $baseline['propagation']; freshness = $baseline['freshness'] }
+                    }
+                    'uninitialized' { @{ state = 'inactive'; status = 'uninitialized' } }
+                    default { @{ state = 'broken'; status = $baseline.status; message = $baseline['message'] } }
+                }
+            } catch { $checks.baseline = @{ state = 'broken'; status = 'policy_unreadable_or_changed'; message = $_.Exception.Message } }
+        }
+    }
+
+    if ($checks.binding.state -eq 'working') {
+        $definitions = if ($selection) { Join-Path $scripts 'runtime' } else { $root }
+        $catalog = Read-Map (Join-Path $definitions 'capabilities/registry.json')
+        $declared = if ($scope -eq 'workspace') { $binding.capabilities } else {
+            try {
+                $composition = Read-Map $binding.compositionPath
+                if ($composition.profileId -cne $binding.profileId -or $composition.profileRevision -cne $binding.profileRevision) {
+                    throw 'The composition differs from the bound profile and revision.'
+                }
+                $composition.capabilities | ForEach-Object { "$($_.id)/$($_.version)" }
+            } catch { $checks.composition = @{ state = 'broken'; status = 'composition_invalid'; message = $_.Exception.Message } }
+        }
+        $supported = @($catalog.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })
+        $unmatched = @($declared | Where-Object { $_ -cnotin $supported })
+        $capabilities = @(foreach ($item in $catalog.capabilities) {
+            if ($checks.Contains('composition')) { break }
+            $key = "$($item.id)/$($item.version)"
+            $enabled = $key -cin $declared
+            if ($item.id -ceq 'installation-check' -and -not $enabled) { continue }
+            $component = switch ($item.id) {
+                'project-binding' { $checks.binding }
+                'skill-discovery' { $checks.skills }
+                'baseline-management' { $checks.baseline }
+            }
+            [ordered]@{ capability = $key; selection = $(if ($enabled) { 'active' } else { 'inactive' })
+                health = $(if ($enabled -and $component) { $component.state } else { 'not_checked' }) }
+        })
+        foreach ($unknown in $unmatched) {
+            $capabilities += [ordered]@{ capability = $unknown; selection = 'active'; health = 'broken' }
+        }
+        if ($unmatched.Count) { $checks.composition = @{ state = 'broken'; status = 'unsupported_capability'; items = $unmatched } }
+    }
+
+    $states = @($checks.Values | ForEach-Object state)
+    $status = if ('broken' -in $states) { 'broken' }
+        elseif ('paused' -in $states) { 'paused' }
+        elseif ('attention' -in $states -or ($selection -and -not $canResolve -and $checks.installation.status -ne 'retained')) { 'attention' }
+        elseif ($checks.binding.state -eq 'working') { 'working' }
+        else { 'inactive' }
+    [ordered]@{ contractId = 'void.installation-check/1'; status = $status; scope = $scope
+        target = $target; context = $context; checks = $checks; capabilities = $capabilities } | ConvertTo-Json -Depth 32
+    exit @{ working = 0; inactive = 4; attention = 10; broken = 11; paused = 13 }[$status]
+} catch {
+    [ordered]@{ contractId = 'void.installation-check/1'; status = 'tool_error'; message = $_.Exception.Message } | ConvertTo-Json
+    exit 1
+}

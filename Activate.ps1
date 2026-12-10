@@ -27,7 +27,12 @@ try {
         throw 'Adapter, capability, and local binding selections apply to full standalone project activation.'
     }
     Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Force
+    Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
     $layout = Resolve-VoidAgentGovernanceLayout -Type $Type -Root $Root
+    if (!$ResolveOnly) {
+        $lifecycle = Get-VoidAgentActivationRestrictions -Path $layout.root -RuntimeRoot $PSScriptRoot
+        if ($lifecycle.deleting) { throw 'Finish the pending activation deletion before registering again.' }
+    }
     $status = 'ready'
     if ($ResolveOnly) {
         $status = 'resolved'
@@ -51,7 +56,6 @@ try {
     }
     if (!$ResolveOnly -and $layout.governanceExists -and
         $PSCmdlet.ShouldProcess($layout.governancePath,'Register local activation paths')) {
-        Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
         $registration = @{
             Type=$layout.type; Root=$layout.root
             InfrastructureRoot=$PSScriptRoot; Relocate=$Relocate

@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 $runtime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-foreach ($module in 'Binding','Contracts','Filesystem') {
+foreach ($module in 'Binding','Contracts','Filesystem','Activation') {
     Import-Module (Join-Path $runtime "src/VoidAgent.$module/VoidAgent.$module.psm1")
 }
 . (Join-Path $PSScriptRoot 'TaskWorktree.ps1')
@@ -37,6 +37,7 @@ function Invoke-VoidAgentTaskWorktree {
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
     $repository = Get-AbsoluteGitPath $RepositoryPath '--show-toplevel'
+    if ($Action -ne 'status') { Assert-VoidAgentActivationAllowsWork -Path $repository -RuntimeRoot $runtime }
     $common = Get-AbsoluteGitPath $repository '--git-common-dir'
     if ((Get-AbsoluteGitPath $repository '--absolute-git-dir') -ne $common) {
         throw 'Use the primary checkout for task records, including after local release.'

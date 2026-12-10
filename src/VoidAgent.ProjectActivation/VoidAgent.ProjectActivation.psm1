@@ -143,6 +143,7 @@ function Invoke-VoidAgentProjectActivationPlan {
     foreach ($name in 'Capability','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local') {
         if ($PSBoundParameters[$name]) { $intent[$name] = $PSBoundParameters[$name] }
     }
+    Assert-VoidAgentActivationAllowsWork -Path $RepositoryPath -RuntimeRoot $platformRoot
     $plan = Get-VoidAgentProjectActivationPlan @intent
     $agents = @(if ($Adapter) {
         $Adapter | ForEach-Object { ($_ -split ',').Trim().ToLowerInvariant() } | Select-Object -Unique
@@ -176,7 +177,8 @@ function Invoke-VoidAgentProjectActivationPlan {
 
     $result = @{
         status='incomplete'; phase='binding'; profileId=$plan.profileId; profileRevision=$plan.profileRevision
-        bindingKind=$plan.bindingKind; capabilities=$plan.capabilities; adapters=[ordered]@{}; failure=$null
+        bindingKind=$plan.bindingKind; bindingsPath=$plan.bindingsPath; remoteName=$plan.remoteName; remoteIdentity=$plan.remoteIdentity
+        capabilities=$plan.capabilities; adapters=[ordered]@{}; failure=$null
     }
     $activation = Get-VoidAgentProjectActivation -RepositoryRoot $plan.repositoryRoot
     if (!$activation -or $activation.infrastructureRoot -ne $platformRoot) {
@@ -191,6 +193,7 @@ function Invoke-VoidAgentProjectActivationPlan {
     function Save-ProjectSetup { Write-VoidAgentJsonFile -Path $statePath -Value $result | Out-Null }
     $lease = [IO.File]::Open((Join-Path $root 'project-setup.lock'),'OpenOrCreate','ReadWrite','None')
     try {
+        Assert-VoidAgentActivationAllowsWork -Path $plan.repositoryRoot -RuntimeRoot $platformRoot
         $fresh = Get-VoidAgentProjectActivationPlan @intent
         if ($fresh.profilePath -cne $plan.profilePath -or $fresh.profileRevision -cne $plan.profileRevision -or
             $fresh.bindingKind -cne $plan.bindingKind -or $fresh.remoteName -cne $plan.remoteName -or

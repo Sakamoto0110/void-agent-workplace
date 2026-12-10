@@ -92,10 +92,11 @@ remote identity and profile identity, and leave unrelated registry entries alone
 Current workplace alignment still requires the declared common profile revision
 and capability selection; this upgrade does not silently relax those rules.
 
-Prepare packages in separate destinations and validate every intended active
-agent/member package with all package roots supplied to workplace resolution.
-Use an isolated registry for the rehearsal. Bindings do not store checkout paths:
-copies of one remote can otherwise share the same machine-local entry.
+Use [workplace update preparation](agent-transition.md#update-an-installation)
+to regenerate every selected agent/member package in its final generation
+directory with the active registry pin. Validate all package roots together
+using an isolated registry for the rehearsal. Bindings do not store checkout
+paths, so copies of one remote can share the same machine-local entry.
 
 The existing bind-workplace wrapper does not send `-Force`. Revision replacements
 therefore require an explicit mapped registration step before package replacement.

@@ -17,7 +17,8 @@ param(
     [string]$InfrastructureRoot,
     [string]$ActivationPath,
     [ValidateSet('references', 'packages', 'registry', 'tree')][string]$Detail,
-    [ValidateLength(16, 16)][string]$IfNotChanged
+    [ValidateLength(16, 16)][string]$IfNotChanged,
+    [switch]$IncludeSelection
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -167,6 +168,7 @@ try {
         issues     = @($issues)
     }
     if ($copy) { $brief['note'] = 'This checkout is not the active root; nothing here is active.' }
+    if ($IncludeSelection) { $brief['activationPath'] = $activation }
     $bytes = [Text.Encoding]::UTF8.GetBytes((ToJson $brief))
     $etag = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($bytes)).Replace('-', '').ToLowerInvariant()).Substring(0, 16)
     if ($IfNotChanged -and $IfNotChanged -ceq $etag) { Send ([ordered]@{ unchanged = $true; etag = $etag }) $exitCode }

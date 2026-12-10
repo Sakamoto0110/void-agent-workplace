@@ -1,0 +1,178 @@
+function Get-LifecycleTargetRoot([string]$ActivationPath) {
+    $path = Get-ActivationPath $ActivationPath
+    $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $path))
+    if (!$root -or !(Join-Path $root '.governance/.local/activation.json').Equals($path, $pathComparison)) {
+        throw 'The activation is outside its canonical governance location.'
+    }
+    return $root
+}
+
+function Get-LifecycleInfrastructureRoot([string]$RuntimeRoot) {
+    $root = Get-ActivationPath ([IO.Path]::GetFullPath($RuntimeRoot))
+    if ([IO.Path]::GetFileName($root) -ceq 'runtime' -and
+        [IO.Path]::GetFileName((Split-Path -Parent $root)) -ceq 'scripts') {
+        $locator = Join-Path $root '../../runtime.json'
+        if (Test-Path -LiteralPath $locator -PathType Leaf) {
+            return Get-ActivationPath (Read-ActivationMap ([IO.Path]::GetFullPath($locator))).sourceRoot
+        }
+    }
+    return $root
+}
+
+function Test-LifecycleDescendant([string]$Path, [string]$Root) {
+    $prefix = if ([IO.Path]::EndsInDirectorySeparator($Root)) { $Root } else { $Root + [IO.Path]::DirectorySeparatorChar }
+    return $Path.StartsWith($prefix, $pathComparison)
+}
+
+function Get-VoidAgentActivationRestrictions {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RuntimeRoot)
+
+    $infrastructure = Get-LifecycleInfrastructureRoot $RuntimeRoot
+    $indexPath = Get-ActivationPath (Join-Path $infrastructure '.local/activations.json')
+    $index = Read-ActivationIndex $indexPath
+    $result = @{paused=$false; skillsEnabled=$true; removed=$false; deleting=$false}
+    $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path, (Get-Location).ProviderPath))
+    foreach ($entry in $index.activations.Values) {
+        if (!$entry['paused'] -and !$entry['skillsDisabled'] -and !$entry['deletionId'] -and !$entry['deleted']) { continue }
+        $root = Get-LifecycleTargetRoot $entry.activationPath
+        if (!$target.Equals($root, $pathComparison) -and
+            !($entry.type -ceq 'workspace' -and (Test-LifecycleDescendant $target $root))) { continue }
+        if ($entry['deletionId']) { $result.deleting = $true }
+        if ($entry['deletionId'] -or $entry['deleted']) { $result.removed = $true }
+        if ($entry['paused'] -or $result.removed) { $result.paused = $true }
+        if ($entry['skillsDisabled'] -or $result.removed) { $result.skillsEnabled = $false }
+    }
+    return $result
+}
+
+function Assert-VoidAgentActivationAllowsWork {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RuntimeRoot)
+
+    $state = Get-VoidAgentActivationRestrictions -Path $Path -RuntimeRoot $RuntimeRoot
+    if ($state.removed) { throw 'The VAW activation was deleted or is being deleted.' }
+    if ($state.paused) { throw 'The VAW activation is paused. Resume it before starting this operation.' }
+}
+
+function Assert-LifecycleOrdinaryTree([string]$Path) {
+    $root = Get-ActivationPath $Path
+    foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse -ErrorAction Stop) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "The governance tree contains a symbolic link or junction: '$($item.FullName)'."
+        }
+    }
+}
+
+function Invoke-VoidAgentActivationLifecycle {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$InfrastructureRoot,
+        [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$Id,
+        [Parameter(Mandatory)][ValidateSet('pause','resume','disable','enable','delete','purge')][string]$Action
+    )
+
+    $infrastructure = Get-ActivationPath $InfrastructureRoot
+    $id = $Id.ToLowerInvariant()
+    $indexPath = Get-ActivationPath (Join-Path $infrastructure '.local/activations.json')
+    $index = Read-ActivationIndex $indexPath
+    $selected = $index.activations[$id]
+    if (!$selected) { throw "No activation is registered as '$id'." }
+    $root = Get-LifecycleTargetRoot $selected.activationPath
+    $governance = Get-ActivationPath (Join-Path $root '.governance')
+    $removing = $Action -in 'delete','purge'
+    if (!$removing -and ($selected['deleted'] -or $selected['deletionId'])) {
+        throw "Activation '$id' was deleted or is being deleted."
+    }
+    if ($Action -eq 'delete' -and $selected['deleted'] -and !$selected['deletionId']) {
+        return Get-VoidAgentLocalActivation -InfrastructureRoot $infrastructure -Id $id
+    }
+    if ($selected['deletionId'] -and (!$selected['teardown'] -or $selected.teardown.action -cne $Action)) {
+        throw 'Finish the pending teardown with its original command. An earlier deletion journal requires its original runtime.'
+    }
+    $activationHash = $null
+    if (!$selected['deletionId'] -and !$selected['deleted']) {
+        $resolved = Get-VoidAgentLocalActivation -InfrastructureRoot $infrastructure -Id $id
+        if ($resolved.status -cne 'resolved') { throw "Activation '$id' could not be resolved." }
+        $activationHash = Get-VoidAgentFileHash -Path $resolved.activationPath
+    }
+    $plan = if ($removing) { Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action }
+    $snapshot = $selected | ConvertTo-Json -Depth 25 -Compress
+    if (!$PSCmdlet.ShouldProcess($governance, "VAW activation $Action")) {
+        return @{status='preview'; action=$Action; id=$id; governancePath=$governance
+            registryPaths=@($plan.registries | ForEach-Object { $_.path })
+            packagePaths=@($plan.packages | ForEach-Object { $_.path })
+            purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
+    }
+    if ($Action -eq 'purge') {
+        if ($root.Equals($infrastructure, $pathComparison) -or (Test-LifecycleDescendant $infrastructure $governance)) {
+            throw 'Purge cannot remove governance from the VAW runtime itself.'
+        }
+        if ((Read-Host "Permanently purge '$id', its managed artifacts and its governance, including tracked files? Type PURGE $id") -cne "PURGE $id") {
+            return @{status='cancelled'; id=$id}
+        }
+        if ((Read-Host "Confirm again by typing the full governance path: $governance") -cne $governance) {
+            return @{status='cancelled'; id=$id}
+        }
+    }
+
+    $lockPath = Get-ActivationPath (Join-Path (Split-Path -Parent $indexPath) 'activations.lock')
+    $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $index = Read-ActivationIndex $indexPath
+        $current = $index.activations[$id]
+        if (!$current -or ($current | ConvertTo-Json -Depth 25 -Compress) -cne $snapshot -or
+            ($activationHash -and (Get-VoidAgentFileHash -Path (Get-ActivationPath $current.activationPath)) -cne $activationHash)) {
+            throw 'The activation changed during the operation. Resolve it again before retrying.'
+        }
+        if ($removing) {
+            $fresh = Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action
+            if (($fresh | ConvertTo-Json -Depth 25 -Compress) -cne ($plan | ConvertTo-Json -Depth 25 -Compress)) {
+                throw 'The teardown target changed. Preview the operation again before retrying.'
+            }
+            Complete-LifecycleTeardown $index $indexPath $id $infrastructure $root $governance $activationHash $fresh
+            if ($Action -eq 'purge') {
+                return @{status='purged'; id=$id; type=$current.type; root=$root; governancePath=$governance}
+            }
+        } else {
+            switch ($Action) {
+                'pause' { $current.paused = $true }
+                'resume' { $current.paused = $false }
+                'disable' { $current.skillsDisabled = $true }
+                'enable' { $current.skillsDisabled = $false }
+            }
+            if (($current | ConvertTo-Json -Depth 25 -Compress) -cne $snapshot) {
+                Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
+            }
+        }
+    } finally { $lease.Dispose() }
+    return Get-VoidAgentLocalActivation -InfrastructureRoot $infrastructure -Id $id
+}
+
+function Assert-LifecyclePurgeTarget($Index, [string]$Id, [string]$Governance) {
+    foreach ($otherId in $Index.activations.Keys) {
+        if ($otherId -cne $Id -and (Test-LifecycleDescendant ([IO.Path]::GetFullPath($Index.activations[$otherId].activationPath)) $Governance)) {
+            throw "The governance directory contains another registered activation ('$otherId')."
+        }
+    }
+    if (Test-Path -LiteralPath $Governance -PathType Container) { Assert-LifecycleOrdinaryTree $Governance }
+}
+
+function Remove-LifecycleGovernance($Target, [string]$Root, [string]$Governance) {
+    $stagingRoot = Get-ActivationPath (Join-Path $Root '.local/vaw-deletions')
+    $staged = Get-ActivationPath (Join-Path $stagingRoot $Target.deletionId)
+    if (Test-Path -LiteralPath $Governance) {
+        if (Test-Path -LiteralPath $staged) { throw 'The deletion staging path is already occupied.' }
+        if ($Target['deletionActivationHash'] -and (Get-VoidAgentFileHash -Path (Get-ActivationPath $Target.activationPath)) -cne $Target.deletionActivationHash) {
+            throw 'The original activation changed after purge was recorded.'
+        }
+        Assert-LifecycleOrdinaryTree $Governance
+        Protect-ActivationFiles $stagingRoot @($staged)
+        [IO.Directory]::Move((Get-ActivationPath $Governance), (Get-ActivationPath $staged))
+    }
+    if (Test-Path -LiteralPath $staged) {
+        Assert-LifecycleOrdinaryTree $staged
+        if (!(Test-LifecycleDescendant $staged $Root) -or !(Split-Path -Parent $staged).Equals($stagingRoot, $pathComparison)) {
+            throw 'Unsafe governance staging path.'
+        }
+        Remove-Item -LiteralPath $staged -Recurse -Force -ErrorAction Stop
+    }
+}

@@ -39,6 +39,9 @@ try {
     if ($binding.status -cne 'bound') {
         throw "Project binding must resolve as 'bound'; actual status is '$($binding.status)'."
     }
+    $runtime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    Import-Module (Join-Path $runtime 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+    Assert-VoidAgentActivationAllowsWork -Path $binding.repositoryRoot -RuntimeRoot $runtime
 
     $installParameters = @{
         ProfilePath = [string]$binding.profilePath

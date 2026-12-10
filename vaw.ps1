@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation')][string]$Command,
-    [Parameter(Mandatory = $true, Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall')][string]$Command,
+    [Parameter(Position = 1)]
+    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,
@@ -27,21 +27,50 @@ param(
     [ValidateRange(0, 10000)][int]$LockTimeoutMilliseconds,
     [string]$InfrastructureRoot,
     [string]$ActivationPath,
+    [string]$DestinationRoot,
+    [string]$WorkplacesPath,
     [ValidateSet('references', 'packages', 'registry', 'tree')][string]$Detail,
     [string]$IfNotChanged,
     [string]$RequestPath,
     [string]$DeploymentId,
-    [ValidateRange(0,86400)][int]$WaitSeconds,
     [string]$ProfileId,
     [string]$ProfileRevision,
     [string[]]$Capability,
     [string]$RemoteName,
-    [switch]$Local
+    [switch]$Local,
+    [ValidateRange(0,86400)][int]$WaitSeconds,
+    [string]$Id,
+    [switch]$All,
+    [switch]$Check,
+    [string]$CheckId,
+    [switch]$Unchecked,
+    [switch]$Apply,
+    [switch]$IncludeGovernance
 )
 
 $ErrorActionPreference = 'Stop'
 try {
     $scriptName = $Command
+    $lifecycle = @{
+        pause = @('Id', 'All', 'RepositoryPath', 'WorkspacePath')
+        resume = @('Id', 'RepositoryPath', 'WorkspacePath')
+        check = @('Id', 'RepositoryPath', 'WorkspacePath', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath', 'ActivationPath')
+        update = @('Id', 'Check', 'CheckId', 'Unchecked', 'Apply', 'DestinationRoot', 'ProfilesPath', 'WorkplacesPath', 'BindingsPath', 'RepositoryPath', 'WorkspacePath')
+        rollback = @('Id', 'RepositoryPath', 'WorkspacePath')
+        uninstall = @('Id', 'IncludeGovernance', 'Apply', 'RepositoryPath', 'WorkspacePath')
+    }
+    if ($lifecycle.ContainsKey($Command)) {
+        if ($Action) { throw "'$Command' takes no action word. See 'vaw.ps1 $Command' options in the README." }
+        $parameters = @{ Verb = $Command }
+        foreach ($key in $PSBoundParameters.Keys) {
+            if ($key -eq 'Command') { continue }
+            if ($key -notin $lifecycle[$Command]) { throw "Parameter '-$key' does not belong to '$Command'." }
+            $parameters[$key] = $PSBoundParameters[$key]
+        }
+        & (Join-Path $PSScriptRoot 'scripts/lifecycle.ps1') @parameters
+        exit $LASTEXITCODE
+    }
+    if (!$Action) { throw "'$Command' needs an action, for example 'vaw.ps1 $Command status'." }
     $allowed = if ($Command -eq 'skills') {
         @('Action', 'Name', 'Agent', 'RepositoryPath', 'BindingsPath', 'ProfilesPath', 'Json')
     }
@@ -56,10 +85,20 @@ try {
     }
     elseif ($Command -eq 'deploy') {
         $scriptName = 'workspace-deployment'
-        @('Action', 'ActivationPath', 'RequestPath', 'DeploymentId', 'WaitSeconds', 'RepositoryPath')
+        @('Action', 'ActivationPath', 'RequestPath', 'DeploymentId', 'ProfilesPath', 'WorkplacesPath', 'WaitSeconds', 'RepositoryPath')
     }
     elseif ($Command -eq 'installation') {
+        if ($Action -eq 'prepare-update') {
+            # Low-level route kept for workspace activators; agents use 'vaw.ps1 update'.
+            $scriptName = 'prepare-workplace-update'
+            if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'scripts/runtime') -PathType Container) {
+                throw 'Prepare an installation update from the VAW source checkout.'
+            }
+            if (-not $DestinationRoot) { throw 'Installation prepare-update requires -DestinationRoot.' }
+            @('Action', 'ActivationPath', 'DestinationRoot', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath')
+        } else {
             @('Action', 'InfrastructureRoot', 'ActivationPath', 'Detail', 'IfNotChanged')
+        }
     }
     else {
         @('Action', 'PolicyPath', 'LocationsPath', 'CandidatePath', 'SnapshotId',
@@ -69,7 +108,7 @@ try {
     }
     $parameters = @{}
     foreach ($key in $PSBoundParameters.Keys) {
-        if ($key -eq 'Command' -or ($scriptName -eq 'plan-project-activation' -and $key -eq 'Action')) { continue }
+        if ($key -eq 'Command' -or ($scriptName -in 'prepare-workplace-update','plan-project-activation' -and $key -eq 'Action')) { continue }
         if ($key -notin $allowed) { throw "Parameter '-$key' does not belong to '$Command'." }
         $parameters[$key] = $PSBoundParameters[$key]
     }

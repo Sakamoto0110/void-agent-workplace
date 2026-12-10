@@ -247,6 +247,7 @@ function Get-VoidAgentSkills {
         [Parameter(Mandatory = $true)][ValidateSet('codex', 'claude')][string]$Agent,
         [string]$Name,
         [string[]]$CapabilityId,
+        [switch]$SuppressSkills,
         [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
     )
 
@@ -282,7 +283,9 @@ function Get-VoidAgentSkills {
         }
     }
 
-    $selection = @($plan.Skills | Where-Object { -not $Name -or $_.Name -ceq $Name } | Sort-Object Name)
+    $selection = @(if (!$SuppressSkills) {
+        $plan.Skills | Where-Object { -not $Name -or $_.Name -ceq $Name } | Sort-Object Name
+    })
     if ($Name -and $selection.Count -ne 1) {
         throw "Skill '$Name' is not available for agent '$Agent' in profile '$($plan.Profile.id)'. Use skills list."
     }
@@ -580,6 +583,9 @@ function Install-VoidAgentProfileAdapter {
             'checkdocs.ps1'
             'installation.ps1'
             'activation.ps1'
+            'inspect.ps1'
+            'lifecycle.ps1'
+            'prepare-workplace-update.ps1'
             'register-workplace-binding.ps1'
             'resolve-workplace-binding.ps1'
         )) {

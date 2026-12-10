@@ -49,6 +49,25 @@ When needed, it adds a repository-relative rule to the local Git excludes.
 Profile, workplace, and package references still resolve relative to their
 declared roots.
 
+## Manage an installation
+
+Run these from inside the project or workspace, or pass `-Id <id>` from elsewhere.
+
+```powershell
+./vaw.ps1 pause            # refuse VAW operations that change anything; skills stay visible
+./vaw.ps1 pause -All       # also hide the skills; only the resume skill stays
+./vaw.ps1 resume
+./vaw.ps1 check            # full read-only verification
+./vaw.ps1 uninstall        # preview
+./vaw.ps1 uninstall -Apply
+./vaw.ps1 uninstall -IncludeGovernance -Apply   # also removes .governance after two typed confirmations
+```
+
+Read-only operations keep working while paused. Uninstall removes the
+installation's packages, locator and owned registry entries, and keeps
+`.governance` unless `-IncludeGovernance` is given. See the
+[installation lifecycle contract](../contracts/binding/installation-lifecycle.md).
+
 ## Activate project adapters
 
 ```powershell
@@ -87,6 +106,32 @@ gone. A moved locator supplies its original ID, or the caller can specify it
 with `-ActivationId`. For a
 qualified workplace, use qualified installation to regenerate its absolute
 paths before updating the index. Multiple checkouts can use distinct IDs.
+
+## Update an installation
+
+Update a workspace installation to the platform version in the source checkout
+without uninstalling it. Run from the VAW source checkout:
+
+```powershell
+./vaw.ps1 update -Check -Id <id>                 # read-only; prints changes and a checkId
+./vaw.ps1 update -Id <id> -CheckId <checkId>     # prepare and qualify a new generation
+./vaw.ps1 update -Apply -Id <id>                 # switch; restores the previous selection on failure
+./vaw.ps1 rollback -Id <id>                      # return to the generation the last apply replaced
+```
+
+Preparation builds every selected package in a new generation under
+`.local/deployments` and changes nothing that agents run. A preparation without a
+current check code asks for confirmation interactively and is refused
+non-interactively unless `-Unchecked` is passed. Apply pins the new workplace
+revision in the registries, replaces the selection atomically, moves the native
+skill links of the installation to the new packages and verifies the binding.
+
+The low-level `./vaw.ps1 installation prepare-update -DestinationRoot <dir>`
+remains for workspace activators that run their own qualification recipe. It
+writes `prepared-update.json` with the replacement paths, inventory hash and
+selection preimage, and leaves the active selection, registry and packages in
+service. Pass `-BindingsPath` for a rehearsal registry and `-ProfilesPath` and
+`-WorkplacesPath` for updated definitions.
 
 ## Fresh and existing sessions
 

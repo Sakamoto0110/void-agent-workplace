@@ -49,12 +49,14 @@ function Get-ControllerWorkplaceGovernance {
     }
     $workspaceReads = @($resources.Values | ForEach-Object { $_.id })
     $selected = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $Session.workplaceProjectRoots = @()
     foreach ($project in $selection.projects) {
         $profileId = [string]$project.profileId
         if (-not $selected.Add($profileId)) { throw "Controller workplace repeats project '$profileId'." }
         $members = @($binding.members | Where-Object { $_.profileId -ceq $profileId })
         if ($members.Count -ne 1) { throw "Project '$profileId' is not a member of workplace '$($binding.workplaceId)'." }
         $member = $members[0]
+        $Session.workplaceProjectRoots += [string]$member.repositoryRoot
         Add-ControllerPin $Session $member.profilePath | Out-Null
         $parameters = @{
             RepositoryPath = $member.repositoryRoot

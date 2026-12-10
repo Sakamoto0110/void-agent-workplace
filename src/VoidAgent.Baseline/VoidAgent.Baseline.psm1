@@ -2,6 +2,8 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Binding\VoidAgent.Binding.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Activation/VoidAgent.Activation.psm1')
+$script:baselineRuntimeRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $script:SchemaRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\schemas\baseline'))
 
 function ConvertTo-BaselineJson {
@@ -735,6 +737,7 @@ function Sync-VoidAgentBaselineWorkspace {
     param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
+    Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
     $locks = Enter-BaselineWorkspaceLocks $context $workspace $LockTimeoutMilliseconds
     $authorityLock = $null
     try {
@@ -769,6 +772,7 @@ function Invoke-VoidAgentBaselineOperation {
     param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Operation,[string]$ArgumentsPath,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
+    Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
     $consumer = Get-BaselineConsumer $context $workspace.consumerId
     $operations = @($consumer.operations | Where-Object { $_.id -ceq $Operation })
     if ($operations.Count -ne 1) { throw "baseline_operation_unknown: $Operation" }
