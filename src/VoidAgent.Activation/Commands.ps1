@@ -339,15 +339,18 @@ function Invoke-VoidAgentUpdateApply {
         $lease.Dispose()
         throw "Update was not applied; the previous selection, registries, maintenance window and skill links were restored. $reason"
     }
-    $after = [ordered]@{}
-    foreach ($path in @($saved.Keys)) { $after[$path] = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-VoidAgentFileHash -Path $path } }
-    $historyPath = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/updates/$($target.id).json")
-    $history = if (Test-Path -LiteralPath $historyPath) { @((Read-ActivationMap $historyPath).entries) } else { @() }
-    $history += [ordered]@{ action = 'apply'; at = [DateTimeOffset]::UtcNow.ToString('o'); from = $active['artifactEdition']; to = (Split-Path -Leaf $generation)
-        recovery = $recovery; after = $after; exposure = @($exposureRows); checkId = $update['checkId']; unchecked = [bool]$update['unchecked'] }
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $historyPath)) | Out-Null
-    Write-VoidAgentJsonFile -Path $historyPath -Value ([ordered]@{ id = $target.id; entries = $history }) | Out-Null
-    $lease.Dispose()
+    try {
+        $after = [ordered]@{}
+        foreach ($path in @($saved.Keys)) { $after[$path] = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-VoidAgentFileHash -Path $path } }
+        $historyPath = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/updates/$($target.id).json")
+        # Always a list: a history written by 0.15.0.0 before this fix may hold its single entry as an object.
+        $history = [Collections.Generic.List[object]]::new()
+        if (Test-Path -LiteralPath $historyPath) { foreach ($entry in @((Read-ActivationMap $historyPath).entries)) { $history.Add($entry) } }
+        $history.Add([ordered]@{ action = 'apply'; at = [DateTimeOffset]::UtcNow.ToString('o'); from = $active['artifactEdition']; to = (Split-Path -Leaf $generation)
+            recovery = $recovery; after = $after; exposure = @($exposureRows); checkId = $update['checkId']; unchecked = [bool]$update['unchecked'] })
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $historyPath)) | Out-Null
+        Write-VoidAgentJsonFile -Path $historyPath -Value ([ordered]@{ id = $target.id; entries = $history.ToArray() }) | Out-Null
+    } finally { $lease.Dispose() }
     return [ordered]@{ status = 'applied'; id = $target.id; from = $active['artifactEdition']; to = (Split-Path -Leaf $generation)
         platformVersion = $selection.platformVersion; workplace = $check.status; skillLinks = @($exposureRows | ForEach-Object { $_.path })
         recovery = $recovery; rollback = "vaw.ps1 rollback -Id $($target.id)" }

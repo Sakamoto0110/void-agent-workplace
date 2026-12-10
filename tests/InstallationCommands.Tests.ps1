@@ -158,6 +158,14 @@ try {
     $unchecked = Vaw @('update', '-Id', 'trio', '-Unchecked')
     Assert ($unchecked.status -ceq 'prepared' -and !$unchecked.checked -and (Read-Json (Join-Path $unchecked.generation 'update.json')).unchecked) 'An explicit unchecked update was not recorded.'
 
+    # 9b. A second apply appends to the history (one entry is already recorded) and rolls back again.
+    $second = Vaw @('update', '-Apply', '-Id', 'trio')
+    $history = Get-Content -Raw -LiteralPath (Join-Path $vaw '.local/updates/trio.json') | ConvertFrom-Json
+    Assert ($second.status -ceq 'applied' -and $history.entries -is [array] -and $history.entries.Count -eq 3 -and $history.entries[2].action -ceq 'apply') 'A second apply did not append to the update history.'
+    $back = Vaw @('rollback', '-Id', 'trio')
+    Assert ($back.status -ceq 'rolled_back' -and (Hash $activationPath) -ceq $originalActivation) 'The second rollback did not restore the selection.'
+    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'The second rollback did not restore the skill link.' }
+
     # 10. Relocation moves the folder and keeps VAW -> workspace and workspace -> VAW mirrored.
     $indexPath = Join-Path $vaw '.local/activations.json'
     $selector = Join-Path $vaw '.local/installation.json'
