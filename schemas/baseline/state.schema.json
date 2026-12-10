@@ -25,7 +25,8 @@
         "approval",
         "adoption",
         "operation",
-        "registration"
+        "registration",
+        "retirement"
       ]
     },
     "scopeId": {
@@ -898,6 +899,43 @@
                   }
                 },
                 "minItems": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "recordType": {
+            "const": "retirement"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workspaceId",
+              "registrationSha256",
+              "reason"
+            ],
+            "properties": {
+              "workspaceId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+              },
+              "registrationSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
               }
             }
           }

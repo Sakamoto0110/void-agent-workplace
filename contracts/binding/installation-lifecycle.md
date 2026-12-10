@@ -145,7 +145,8 @@ Baseline stores named by a location registry keep immutable workspace
 registrations, pinned by hash. Relocation never rewrites them. The preview
 lists every registration whose root is inside the folder under
 `baselineRegistrations`. After the move, register those workspaces again with
-new IDs and sync them through the baseline commands.
+new IDs, retire the old registrations with the baseline `retire` command, and
+sync the new ones.
 
 `vaw.ps1 relocate -Undo` moves the installation back to where the last
 relocation found it. It runs as a new relocation with the same checks. It

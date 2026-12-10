@@ -516,14 +516,32 @@ function Get-BaselineConsumer {
     return $found[0]
 }
 
-function Get-BaselineWorkspace {
+function Get-BaselineRetirement {
+    # A retirement is an immutable record beside the registration it retires, pinned to that registration's bytes.
     param($Context,[string]$WorkspaceId)
+    $path = Join-Path $Context.Store ('workspaces/' + $WorkspaceId + '/retirement.json')
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    $record = Read-BaselineJson (Get-BaselinePath $path -MustExist) 'state'
+    $registration = Get-BaselinePath (Join-Path $Context.Store ('workspaces/' + $WorkspaceId + '/registration.json')) -MustExist
+    if ($record.recordType -cne 'retirement' -or $record.scopeId -cne $Context.Policy.scopeId -or $record.payload.workspaceId -cne $WorkspaceId -or
+        $record.payload.registrationSha256 -cne (Get-VoidAgentFileHash $registration)) { throw 'baseline_workspace_retirement_invalid' }
+    return $record.payload
+}
+
+function Get-BaselineWorkspace {
+    param($Context,[string]$WorkspaceId,[switch]$AllowRetired)
     if ($WorkspaceId -cnotmatch '^[a-z0-9][a-z0-9._-]{0,95}$') { throw 'baseline_workspace_id_invalid' }
     $path = Join-Path $Context.Store ('workspaces/' + $WorkspaceId + '/registration.json')
     $record = Read-BaselineJson (Get-BaselinePath $path -MustExist) 'state'
     if ($record.recordType -cne 'registration' -or $record.scopeId -cne $Context.Policy.scopeId -or $record.payload.workspace.id -cne $WorkspaceId) { throw 'baseline_workspace_registration_invalid' }
+    if (-not $AllowRetired -and $null -ne (Get-BaselineRetirement $Context $WorkspaceId)) { throw "baseline_workspace_retired: $WorkspaceId" }
     if ($record.payload.policyHash -cne $Context.PolicyHash) { throw 'baseline_workspace_policy_changed' }
     return $record.payload.workspace
+}
+
+function Test-BaselineRetired {
+    param($Context,[string]$WorkspaceId)
+    return $null -ne (Get-BaselineRetirement $Context $WorkspaceId)
 }
 
 function Get-BaselineSelection {
@@ -605,6 +623,7 @@ function Register-VoidAgentBaselineWorkspace {
             return @{status='registered';workspaceId=$workspace.id;path=$path}
         }
         foreach ($directory in Get-ChildItem -LiteralPath (Join-Path $context.Store 'workspaces') -Directory) {
+            if (Test-BaselineRetired $context $directory.Name) { continue }   # a retired root or output may be registered again under a new ID
             $other = Get-BaselineWorkspace $context $directory.Name
             if ($other.root -eq $workspace.root) { throw 'baseline_workspace_root_already_registered' }
             foreach ($output in $workspace.outputRoots) {
@@ -857,6 +876,30 @@ function Invoke-VoidAgentBaselineOperation {
     }
 }
 
+function Disable-VoidAgentBaselineWorkspace {
+    # Retires a registration: it stays as written (registrations are immutable) and an immutable retirement record
+    # beside it removes it from status, sync, invoke, propagation and registration conflicts. The root need not exist.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Reason)
+    if ([string]::IsNullOrWhiteSpace($Reason)) { throw 'baseline_argument_required: Reason' }
+    $context = Get-BaselineContext $PolicyPath $LocationsPath
+    Assert-VoidAgentActivationAllowsWork -Path $context.Store -RuntimeRoot $script:baselineRuntimeRoot
+    $lock = Enter-BaselineLock (Join-Path $context.Store 'locks/authority.lock')
+    try {
+        $workspace = Get-BaselineWorkspace $context $WorkspaceId -AllowRetired
+        $existing = Get-BaselineRetirement $context $WorkspaceId
+        if ($null -ne $existing) { return @{status='retired';workspaceId=$WorkspaceId;reason=$existing.reason;alreadyRetired=$true} }
+        $registration = Get-BaselinePath (Join-Path $context.Store ('workspaces/' + $WorkspaceId + '/registration.json')) -MustExist
+        Assert-BaselineContext $context
+        $record = New-BaselineRecord $context 'retirement' @{workspaceId=$WorkspaceId;registrationSha256=(Get-VoidAgentFileHash $registration);reason=$Reason}
+        Assert-BaselineShape $record 'state'
+        $path = Join-Path $context.Store ('workspaces/' + $WorkspaceId + '/retirement.json')
+        Write-BaselineImmutable $path $record
+        return @{status='retired';workspaceId=$WorkspaceId;consumerId=$workspace.consumerId;root=$workspace.root;reason=$Reason;path=$path;alreadyRetired=$false}
+    }
+    finally { $lock.Dispose() }
+}
+
 function Get-VoidAgentBaseline {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath)
@@ -868,6 +911,12 @@ function Get-VoidAgentBaseline {
     $workspaceRoot = Join-Path $context.Store 'workspaces'
     if (Test-Path -LiteralPath $workspaceRoot) {
         $states = @(foreach ($directory in Get-ChildItem -LiteralPath $workspaceRoot -Directory) {
+            $retirement = Get-BaselineRetirement $context $directory.Name
+            if ($null -ne $retirement) {
+                $workspace = Get-BaselineWorkspace $context $directory.Name -AllowRetired
+                @{workspaceId=$workspace.id;consumerId=$workspace.consumerId;root=$workspace.root;purpose=$workspace.purpose;status='retired';retirementReason=$retirement.reason;adoptedGeneration=$null;inUseSnapshotId=$null}
+                continue
+            }
             $workspace = Get-BaselineWorkspace $context $directory.Name
             $path = Join-Path $directory.FullName 'adoption.json'
             $adoption = if (Test-Path -LiteralPath $path) { (Read-BaselineJson $path 'state').payload } else { $null }
@@ -876,7 +925,7 @@ function Get-VoidAgentBaseline {
         })
     }
     $consumers = foreach ($consumer in $context.Policy.consumers) {
-        $workspaces = @($states | Where-Object { $_.consumerId -ceq $consumer.id -and $_.purpose -ceq 'current' })
+        $workspaces = @($states | Where-Object { $_.consumerId -ceq $consumer.id -and $_.purpose -ceq 'current' -and $_.status -cne 'retired' })
         $adopted = $workspaces.Count -gt 0 -and @($workspaces | Where-Object { $_.status -cne 'current' }).Count -eq 0
         @{consumerId=$consumer.id;required=$consumer.required;status=$(if($adopted){'adopted'}else{'pending'});workspaceCount=$workspaces.Count}
     }
@@ -891,6 +940,6 @@ function Get-VoidAgentBaseline {
 Export-ModuleMember -Function @(
     'New-VoidAgentBaselineSnapshot', 'Test-VoidAgentBaselineSnapshot',
     'Approve-VoidAgentBaseline', 'Set-VoidAgentBaseline', 'Get-VoidAgentBaseline',
-    'Register-VoidAgentBaselineWorkspace', 'Sync-VoidAgentBaselineWorkspace',
+    'Register-VoidAgentBaselineWorkspace', 'Sync-VoidAgentBaselineWorkspace', 'Disable-VoidAgentBaselineWorkspace',
     'Invoke-VoidAgentBaselineOperation', 'Invoke-VoidAgentBaselinePropagation'
 )

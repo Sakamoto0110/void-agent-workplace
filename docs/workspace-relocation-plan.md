@@ -67,10 +67,11 @@ and `output-layout.json` pins them by `registrationSha256`. The baseline also re
 register the same ID again with a different root.
 
 `relocate` therefore never rewrites them. Its preview lists them under
-`baselineRegistrations`. For Pixie, the step after the move is to register the four
-canonical consumers again under new IDs at the new roots, point the definition's
-propagation plan at those IDs, and sync them. The five retained registrations stay as
-history.
+`baselineRegistrations`. Propagation runs every `current` registration of a consumer,
+and until now nothing could retire one. VAW now has a baseline `retire` command. For
+Pixie, the step after the move is to register the four canonical consumers again under
+new IDs at the new roots, retire the old ones, and sync the new ones. The five retained
+registrations are retired too, because their roots moved.
 
 ### Outside both (follow-ups, not VAW controls)
 
@@ -152,7 +153,9 @@ prepare, apply) **before** the move, while everything is in a known-good state.
 4. `pause -All -Id pixie`.
 5. `relocate -Id pixie -To <target>` (preview, reviewed), then `-Apply`.
 6. Register the four canonical baseline consumers again under new IDs at the new roots,
-   point the propagation plan at them (definition revision 18), and sync them.
+   retire the old registrations (baseline `retire`, added for this), and sync the new
+   ones. The propagation plan addresses consumers, not workspace IDs, so it does not
+   change.
 7. `resume -Id pixie`. Then `check`, baseline status, and a baseline propagation if the
    slots are stale.
 8. Follow-ups: Codex trust entries, Claude memory folders, member documentation commits.

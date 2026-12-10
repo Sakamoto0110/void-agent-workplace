@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
     [Parameter(Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
+    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,

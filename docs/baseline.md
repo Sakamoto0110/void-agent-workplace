@@ -48,6 +48,7 @@ new types to the existing multi-agent v1 envelope.
 | `approve` | `-SnapshotId`, `-ApprovalReference` | Approval receipt for that exact snapshot and existing decision document. |
 | `activate` | `-SnapshotId`, `-ExpectedGeneration`, `-Reason` | Serialized transition to a new monotonically numbered generation. |
 | `register` | `-WorkspacePath` | Distinct execution-workspace registration; this alone is not adoption. |
+| `retire` | `-WorkspaceId`, `-Reason` | Retires a registration, for example after its folder moved. The registration stays as written. Register the workspace again under a new ID. |
 | `sync` | `-WorkspaceId` | Inspect effective inputs and record adoption/projection only on success. |
 | `invoke` | `-WorkspaceId`, `-Operation`, optional `-ArgumentsPath` | Declared operation, actual pre/post inspection and an attributed receipt. |
 | `verify` | `-SnapshotId` | Recheck captured artifact/evidence content. |

@@ -116,7 +116,10 @@ function Assert-BaselinePropagationPlan {
 function Get-BaselineRegisteredWorkspaces {
     param($Context)
     $root = Join-Path $Context.Store 'workspaces'
-    return ,@(foreach ($directory in Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name) { Get-BaselineWorkspace $Context $directory.Name })
+    return ,@(foreach ($directory in Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name) {
+        if (Test-BaselineRetired $Context $directory.Name) { continue }
+        Get-BaselineWorkspace $Context $directory.Name
+    })
 }
 
 function Get-BaselineRegistrationDigest {

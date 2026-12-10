@@ -87,6 +87,22 @@ successful effective-input inspection is required to adopt or reconcile a slot;
 ordinary execution rejects stale/unadopted stamps. Per-workspace and output
 leases reject concurrent writers. Verified immutable SDKs may be shared.
 
+### Retiring a registration
+
+Registrations are immutable, and an ID is never registered twice with a
+different root. A workspace that moved, or that is no longer used, is retired
+with `retire -WorkspaceId <id> -Reason <text>`. Retirement writes an immutable
+`retirement.json` record beside the registration. The record holds the
+registration's SHA-256 and the reason. The registration itself stays as it was
+written. The root does not need to exist.
+
+A retired registration is shown with status `retired` and no longer counts for
+its consumer. It refuses `sync` and `invoke`, and propagation skips it. Its root
+and outputs no longer conflict with new registrations, so the same folder can
+be registered again under a new ID. A retired ID cannot be used again. Retiring
+twice keeps the first record. A changed registration invalidates its
+retirement, and the store reports it.
+
 ## Trusted integration boundary
 
 An inspector or operation is launched in a separate PowerShell process with

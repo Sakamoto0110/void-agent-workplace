@@ -325,6 +325,47 @@ try {Invoke-VoidAgentBaselineOperation -PolicyPath $Policy -LocationsPath $Locat
     Write-Json $argumentsPath @{mode='source-drift'}
     Assert-Rejected {Invoke-VoidAgentBaselineOperation @common -WorkspaceId 'candidate-one' -Operation 'test' -ArgumentsPath $argumentsPath} 'source_changed_during_operation' 'Non-Git workspace content is fingerprinted independently of its parent checkout.'
 
+    # Retirement: a moved workspace is registered again under a new ID and the old immutable registration is retired.
+    $countCurrent = { @((Get-VoidAgentBaseline @common).consumers | Where-Object consumerId -ceq 'consumer')[0].workspaceCount }
+    $c0 = & $countCurrent
+    $movedOld = Copy-Value $workspace
+    $movedOld.id='moved-old'; $movedOld.root=Join-Path $runRoot 'moved-old'; $movedOld.outputRoots=@((Join-Path $movedOld.root 'build')); $movedOld.projectionPath=$null
+    [IO.Directory]::CreateDirectory($movedOld.root)|Out-Null
+    Write-Json (Join-Path $runRoot 'moved-old.json') $movedOld
+    Assert-Equal 'registered' (Register-VoidAgentBaselineWorkspace @common -WorkspacePath (Join-Path $runRoot 'moved-old.json')).status 'Registration before the move.'
+    $duplicate = Copy-Value $movedOld; $duplicate.id='same-root'; $duplicate.outputRoots=@((Join-Path $runRoot 'same-root-build'))
+    Write-Json (Join-Path $runRoot 'same-root.json') $duplicate
+    Assert-Rejected {Register-VoidAgentBaselineWorkspace @common -WorkspacePath (Join-Path $runRoot 'same-root.json')} 'root_already_registered' 'An active registration owns its root.'
+    $registrationFile = Join-Path (Join-Path $runRoot 'store') 'workspaces/moved-old/registration.json'
+    $registrationHash = (Get-FileHash -LiteralPath $registrationFile -Algorithm SHA256).Hash
+    $movedNewRoot = Join-Path $runRoot 'moved-new'
+    [IO.Directory]::Move($movedOld.root, $movedNewRoot)
+    Assert-Rejected {Sync-VoidAgentBaselineWorkspace @common -WorkspaceId 'moved-old'} 'exist|missing|not found|required' 'A registration whose root moved cannot be used.'
+    $movedNew = Copy-Value $movedOld
+    $movedNew.id='moved-new'; $movedNew.root=$movedNewRoot; $movedNew.outputRoots=@((Join-Path $movedNewRoot 'build'))
+    Write-Json (Join-Path $runRoot 'moved-new.json') $movedNew
+    Assert-Equal 'registered' (Register-VoidAgentBaselineWorkspace @common -WorkspacePath (Join-Path $runRoot 'moved-new.json')).status 'The moved workspace registers under a new ID.'
+    Assert-Equal ($c0 + 2) (& $countCurrent) 'Both registrations count as current before retirement.'
+    Assert-Rejected {Disable-VoidAgentBaselineWorkspace @common -WorkspaceId 'moved-old' -Reason ' '} 'Reason' 'A retirement needs a reason.'
+    Assert-Rejected {Disable-VoidAgentBaselineWorkspace @common -WorkspaceId 'never-registered' -Reason 'x'} 'exist|missing|not found|required' 'Only a registration can be retired.'
+    $retired = Disable-VoidAgentBaselineWorkspace @common -WorkspaceId 'moved-old' -Reason 'Workspace moved; registered again as moved-new.'
+    Assert-True ($retired.status -ceq 'retired' -and -not $retired.alreadyRetired -and (Test-Path -LiteralPath $retired.path)) 'Retirement with a missing root.'
+    Assert-Equal $registrationHash (Get-FileHash -LiteralPath $registrationFile -Algorithm SHA256).Hash 'Retirement leaves the registration as written.'
+    Assert-True (Disable-VoidAgentBaselineWorkspace @common -WorkspaceId 'moved-old' -Reason 'again').alreadyRetired 'Retiring again is idempotent and keeps the first reason.'
+    $state = @((Get-VoidAgentBaseline @common).workspaces | Where-Object workspaceId -ceq 'moved-old')[0]
+    Assert-True ($state.status -ceq 'retired' -and $state.retirementReason -like 'Workspace moved*') 'Status reports the retirement.'
+    Assert-Equal ($c0 + 1) (& $countCurrent) 'A retired registration no longer counts for its consumer.'
+    Assert-Rejected {Sync-VoidAgentBaselineWorkspace @common -WorkspaceId 'moved-old'} 'baseline_workspace_retired' 'A retired registration refuses sync.'
+    Assert-Rejected {Invoke-VoidAgentBaselineOperation @common -WorkspaceId 'moved-old' -Operation 'test' -ArgumentsPath $argumentsPath} 'baseline_workspace_retired' 'A retired registration refuses operations.'
+    $selected = & (Get-Module VoidAgent.Baseline) { param($p,$l) @(Get-BaselineRegisteredWorkspaces (Get-BaselineContext $p $l) | ForEach-Object { $_.id }) } $policyPath $locationsPath
+    Assert-True ('moved-old' -cnotin $selected -and 'moved-new' -cin $selected) 'Propagation skips the retired registration.'
+    [IO.Directory]::CreateDirectory($movedOld.root)|Out-Null
+    Assert-Equal 'registered' (Register-VoidAgentBaselineWorkspace @common -WorkspacePath (Join-Path $runRoot 'same-root.json')).status 'A retired root can be registered again under a new ID.'
+    Assert-Rejected {Register-VoidAgentBaselineWorkspace @common -WorkspacePath (Join-Path $runRoot 'moved-old.json')} 'retired' 'A retired ID is not reused.'
+    [IO.File]::WriteAllText($registrationFile, [IO.File]::ReadAllText($registrationFile).Replace('Release','Debug'))
+    Assert-Rejected {Get-VoidAgentBaseline @common} 'retirement_invalid' 'A retirement is pinned to the bytes of the registration it retires.'
+    [IO.File]::WriteAllText($registrationFile, [IO.File]::ReadAllText($registrationFile).Replace('Debug','Release'))
+
     Write-Json (Join-Path $runRoot 'RESULT.json') @{status='passed';assertions=$script:assertions;runRoot=$runRoot;limitations=@('Synthetic local-filesystem and trusted-handler tests; no product SDK or GUI acceptance.','Interruption test injects failure immediately before current replacement; it is not a power-loss/disk-durability test.')}
     Write-Output "Baseline tests passed: $script:assertions assertions. Evidence: $runRoot"
 } catch {

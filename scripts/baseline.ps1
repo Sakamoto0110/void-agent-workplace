@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('status','capture','approve','activate','register','sync','invoke','verify','propagate')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('status','capture','approve','activate','register','retire','sync','invoke','verify','propagate')][string]$Action,
     [Parameter(Mandatory)][string]$PolicyPath,
     [Parameter(Mandatory)][string]$LocationsPath,
     [string]$CandidatePath,
@@ -38,6 +38,7 @@ try {
         'approve' { @('SnapshotId','ApprovalReference') }
         'activate' { @('SnapshotId','ExpectedGeneration','Reason') }
         'register' { @('WorkspacePath') }
+        'retire' { @('WorkspaceId','Reason') }
         'sync' { @('WorkspaceId') }
         'invoke' { @('WorkspaceId','Operation') }
         'verify' { @('SnapshotId') }
@@ -59,6 +60,7 @@ try {
         'approve' { Approve-VoidAgentBaseline @common -SnapshotId $SnapshotId -ApprovalReference $ApprovalReference }
         'activate' { Set-VoidAgentBaseline @common -SnapshotId $SnapshotId -ExpectedGeneration $ExpectedGeneration -Reason $Reason }
         'register' { Register-VoidAgentBaselineWorkspace @common -WorkspacePath $WorkspacePath }
+        'retire' { Disable-VoidAgentBaselineWorkspace @common -WorkspaceId $WorkspaceId -Reason $Reason }
         'sync' { Sync-VoidAgentBaselineWorkspace @common @guard -WorkspaceId $WorkspaceId }
         'invoke' { Invoke-VoidAgentBaselineOperation @common @guard -WorkspaceId $WorkspaceId -Operation $Operation -ArgumentsPath $ArgumentsPath }
         'verify' { Test-VoidAgentBaselineSnapshot @common -SnapshotId $SnapshotId }
