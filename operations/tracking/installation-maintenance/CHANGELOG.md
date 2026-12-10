@@ -71,3 +71,13 @@
 **Work:** [VAW-OPS-R007](ROADMAP.md#vaw-ops-r007)
 **Summary:** Selected VAW0.10.1.0, profiles10 and workplace12 with manual baseline propagation, snapshot output slots and qualified same-notice retry.
 **History:** [Manual propagation closure](HISTORY.md#vaw-ops-h008)
+
+## VAW-OPS-L008
+
+**Record ID:** VAW-OPS-L008
+**Scope:** vaw-installation-maintenance
+**Change ID:** VAW-OPS-C008
+**Date:** 10/12/2026 17:10 -03:00
+**Work:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Summary:** Selected VAW 0.15.0.0 and workplace revision 16 for Pixie through `update -Check`, `update` and `update -Apply`, with native skill links moved to the new packages.
+**History:** [Installation commands closure](HISTORY.md#vaw-ops-h009)

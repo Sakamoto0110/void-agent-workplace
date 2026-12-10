@@ -160,3 +160,22 @@ release is implied. Existing product work and historical closures are preserved.
 
 The complete child group reports once as VAW-OPS-REPORT-R007-1. Existing
 campaign freezes, historical closures and unrelated product work are preserved.
+
+## VAW-OPS-H009
+
+**Record ID:** VAW-OPS-H009
+**Scope:** vaw-installation-maintenance
+**Entry kind:** closure
+**Change ID:** VAW-OPS-C008
+**Date:** 10/12/2026 17:10 -03:00
+**Work:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
+**Outcome:** completed
+**Summary:** Added unambiguous installation commands for agents and updated the Pixie installation from 0.13.0.0 to 0.15.0.0 without uninstalling it.
+**Reason:** The owner wanted capabilities and adapters added without deactivating the platform, and lifecycle names an agent cannot misread.
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
+**Limitations:** Workspace updates only; generic VAW qualification, not a workspace's own recipe; plain skill directories are reported, not swapped; four pre-existing suite failures remain.
+**Planning baseline:** [A1-A6 and T018-T022](ROADMAP.md#vaw-ops-r008).
+**Acceptance:** A1 both pause levels with read-only access and resume; A2 check; A3 checked and unchecked preparation; A4 atomic apply with restore and rollback; A5 uninstall preview and confirmations; A6 synthetic qualification from source and installed package.
+
+The complete child group reports once as VAW-OPS-REPORT-R008-1. Historical
+closures and unrelated product work are preserved.

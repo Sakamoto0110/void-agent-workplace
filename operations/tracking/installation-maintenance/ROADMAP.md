@@ -97,9 +97,9 @@ invoke this same command; no background watcher or heartbeat is introduced here.
 
 **Work ID:** VAW-OPS-R008
 **Parent:** none
-**Status:** active
+**Status:** completed
 **Acceptance:** A1-A6 below.
-**Child report:** none
+**Child report:** VAW-OPS-REPORT-R008-1
 
 Give agents unambiguous installation commands, accepted by the owner on 10 December 2026
 together with the implementation authorization: `pause`, `pause -All`, `resume`, `check`,

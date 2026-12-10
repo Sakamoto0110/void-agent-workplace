@@ -168,42 +168,47 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 
 **Work ID:** VAW-OPS-T018
 **Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
-**Status:** done
+**Status:** completed
 **Acceptance:** Rename and route: top-level `pause`, `resume`, `check`, `uninstall` in `vaw.ps1` and installed packages; capability IDs and the lifecycle contract renamed; target resolution by location or explicit `-Id`.
 **Child report:** none
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
 
 
 ## VAW-OPS-T019
 
 **Work ID:** VAW-OPS-T019
 **Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
-**Status:** done
+**Status:** completed
 **Acceptance:** `update -Check` (read-only, check code) and `update` (prepare and qualify with check-code warning, `-Unchecked` recorded).
 **Child report:** none
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
 
 
 ## VAW-OPS-T020
 
 **Work ID:** VAW-OPS-T020
 **Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
-**Status:** done
+**Status:** completed
 **Acceptance:** `update -Apply` and `rollback`: atomic selection switch with recovery, registry pins, native exposure and automatic restore on failure.
 **Child report:** none
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
 
 
 ## VAW-OPS-T021
 
 **Work ID:** VAW-OPS-T021
 **Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
-**Status:** done
+**Status:** completed
 **Acceptance:** `pause -All`: minimal resume-only skill package and managed native exposure swap, restored by `resume`.
 **Child report:** none
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
 
 
 ## VAW-OPS-T022
 
 **Work ID:** VAW-OPS-T022
 **Parent:** [VAW-OPS-R008](ROADMAP.md#vaw-ops-r008)
-**Status:** active
+**Status:** completed
 **Acceptance:** Qualification and documentation: tests on synthetic roots, README and transition guide, version and closure records.
 **Child report:** none
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).

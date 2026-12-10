@@ -239,3 +239,38 @@ The watcher can call this coordinator later but is not installed. Heartbeat,
 durable transport, producer publication, direct IDE/shell enforcement and GUI
 reopening are not part of this acceptance. Source is local and uncommitted;
 no remote release is implied. Earlier R006 closure retains its original scope.
+
+## Installation commands acceptance
+
+Source is VAW `main` 66eb408 at version 0.15.0.0, the version the owner kept
+for this work. It adds `pause`, `pause -All`, `resume`, `check`, `update -Check`,
+`update`, `update -Apply`, `rollback` and `uninstall` as verbs on `vaw.ps1`
+([plan](../../../docs/installation-commands-plan.md),
+[contract](../../../contracts/binding/installation-lifecycle.md)).
+
+- A1-A5: `InstallationCommands.Tests.ps1` (43 assertions) covers the check code,
+  refusal without a current code, stale codes, platform blocking, refusal while
+  paused, preparation, restore after a failed apply, apply, rollback and
+  `-Unchecked`. `LocalActivation` (94) and `ProjectActivationFlow` (36) cover
+  both pause levels, the native link swap, resume, target resolution and
+  uninstall preview, apply and confirmations. `IntegrationInspection` (27)
+  covers `check`.
+- A6: all of these run on synthetic roots with isolated `APPDATA` and
+  `LOCALAPPDATA`; `ProjectActivationFlow` runs `pause -All` and `resume` from an
+  installed package. Adapter/ControllerTransport, StateContinuity, Versioning
+  and WorkplaceBinding fail identically on the unchanged base 2ab7070 and are
+  outside this work.
+
+Live application on 10/12/2026: the Pixie workplace definition moved to revision
+16 pinning 0.15.0.0 (revision 15 kept at `.local/updates/pre-0.15-backup`).
+`update -Check` (`b04b1fca2bd113ca`), `update` and `update -Apply` selected
+`pixie-0.15.0.0-66eb408` with 8 packages and moved the four members'
+`.agents/skills` links from the 0.10.1 r10 packages to the new ones. Afterwards
+`installation status` was `ok`, `check` was `working` on every component, the
+governance launcher resolved `workplace_bound` and the installed catalog listed
+12 skills. Recovery is in the generation's `recovery-20261210T165800Z`; the 0.13
+generation remains. The Pixie root `.agents/skills` is a plain directory and was
+not changed.
+
+T018-T022 report once as VAW-OPS-REPORT-R008-1; parent acceptance is A1-A6.
+Not pushed; no remote release is implied.
