@@ -231,5 +231,5 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Child report:** none
 **Progress (10/12/2026):**
 - Done: definition revision 17; the live relocation (journal `.local/relocations/pixie-20261210T181201Z`, with `check` working at the new folder); Codex trust entries; Claude memory folders.
-- Baseline: `retire` was added in e6ff299 and Pixie was updated to `pixie-0.15.0.0-e6ff299`. The four canonical consumers are registered again as `pixie-*-canonical-2`, and the nine registrations with moved roots are retired. Lib, Inspector and Engine are synced `current`.
-- Open: the Editor needs `prepare-editor` before it can sync; member documentation commits; committing revision 17 in the governance repository.
+- Baseline: `retire` was added in e6ff299 and Pixie was updated to `pixie-0.15.0.0-e6ff299`. The four canonical consumers are registered again as `pixie-*-canonical-2`, and the nine registrations with moved roots are retired. Lib, Inspector and Engine are synced `current`. The Editor passed `prepare-editor` and synced `current`, and the baseline reports `fully-adopted`.
+- Open: member documentation commits; committing revision 17 in the governance repository.
