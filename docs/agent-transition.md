@@ -61,6 +61,9 @@ Run these from inside the project or workspace, or pass `-Id <id>` from elsewher
 ./vaw.ps1 uninstall        # preview
 ./vaw.ps1 uninstall -Apply
 ./vaw.ps1 uninstall -IncludeGovernance -Apply   # also removes .governance after two typed confirmations
+./vaw.ps1 relocate -To <new-folder>             # preview a move of the installation's folder
+./vaw.ps1 relocate -To <new-folder> -Apply      # move it; requires pause -All
+./vaw.ps1 relocate -Undo                        # move it back
 ```
 
 Read-only operations keep working while paused. Uninstall removes the
@@ -101,11 +104,13 @@ setup receipt and revalidates them on retry. Use `-ReplaceAdapters` when
 changing the capability selection of an installed package. Hosted worktree
 delivery and PR following require a separately authorized hosted binding.
 
-After moving a project, use `-Relocate` once the previous activation path is
-gone. A moved locator supplies its original ID, or the caller can specify it
-with `-ActivationId`. For a
-qualified workplace, use qualified installation to regenerate its absolute
-paths before updating the index. Multiple checkouts can use distinct IDs.
+To move a registered project or workspace, use `vaw.ps1 relocate`. It moves the
+folder and rewrites the VAW and installation references together. See the
+[installation lifecycle contract](../contracts/binding/installation-lifecycle.md#relocate).
+If a project folder was already moved by hand, use `-Relocate` once the previous
+activation path is gone. A moved locator supplies its original ID, or the caller
+can specify it with `-ActivationId`. This does not apply to a deployed workspace.
+Multiple checkouts can use distinct IDs.
 
 ## Update an installation
 

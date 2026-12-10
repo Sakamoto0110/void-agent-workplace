@@ -158,6 +158,99 @@ try {
     $unchecked = Vaw @('update', '-Id', 'trio', '-Unchecked')
     Assert ($unchecked.status -ceq 'prepared' -and !$unchecked.checked -and (Read-Json (Join-Path $unchecked.generation 'update.json')).unchecked) 'An explicit unchecked update was not recorded.'
 
+    # 10. Relocation moves the folder and keeps VAW -> workspace and workspace -> VAW mirrored.
+    $indexPath = Join-Path $vaw '.local/activations.json'
+    $selector = Join-Path $vaw '.local/installation.json'
+    Write-Json ([ordered]@{ schemaVersion = 1; activationPath = $activationPath }) $selector
+    $locationsPath = Join-Path $folder '.local/vaw/locations.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $locationsPath) -Force | Out-Null
+    $shared = Join-Path $fixture 'shared-store'
+    Write-Json ([ordered]@{ schemaVersion = 1; locations = [ordered]@{ store = (Join-Path $folder '.local/vaw/store'); shared = $shared } }) $locationsPath
+    $registration = Join-Path $folder '.local/vaw/store/workspaces/alpha-canonical/registration.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $registration) -Force | Out-Null
+    Write-Json ([ordered]@{ recordType = 'registration'; payload = [ordered]@{ workspace = [ordered]@{ id = 'alpha-canonical'; root = (Join-Path $folder 'alpha') } } }) $registration
+    $registrationHash = Hash $registration
+    $record = Read-Json $activationPath; $record.baseline = [ordered]@{ LocationsPath = $locationsPath }; Write-Json $record $activationPath
+    $identity = @('-c', 'user.email=t@example.invalid', '-c', 'user.name=t')
+    FixtureGit (Join-Path $folder 'alpha') ($identity + @('add', 'PROJECT.md')); FixtureGit (Join-Path $folder 'alpha') ($identity + @('commit', '--quiet', '-m', 'fixture'))
+    $outsideRepo = Join-Path $fixture 'outside-repo'
+    New-Item -ItemType Directory -Path $outsideRepo | Out-Null
+    FixtureGit $outsideRepo @('init', '--quiet'); Set-Content -LiteralPath (Join-Path $outsideRepo 'a.txt') 'a'
+    FixtureGit $outsideRepo ($identity + @('add', 'a.txt')); FixtureGit $outsideRepo ($identity + @('commit', '--quiet', '-m', 'outside'))
+    $externalWorktree = Join-Path $fixture 'external-wt'
+    FixtureGit (Join-Path $folder 'alpha') @('worktree', 'add', '--quiet', '--detach', $externalWorktree)
+    $innerWorktree = Join-Path $folder '.local/inner-wt'
+    FixtureGit $outsideRepo @('worktree', 'add', '--quiet', '--detach', $innerWorktree)
+    $nested = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $vaw 'Activate.ps1') -Type Project -Root (Join-Path $folder 'beta') -ActivationId beta-project -RegisterOnly) -join "`n" | ConvertFrom-Json -AsHashtable
+    Assert ($LASTEXITCODE -eq 0 -and $nested.activation.id -ceq 'beta-project') 'The nested project could not be registered.'
+    New-Item -ItemType Directory -Path (Join-Path $fixture 'moved') | Out-Null
+    $newFolder = Join-Path $fixture 'moved/TrioWorkspace'
+    $newActivation = Join-Path $newFolder '.governance/.local/activation.json'
+    $unchanged = { (Hash $indexPath) -ceq $indexBefore -and (Hash $activationPath) -ceq $recordBefore -and (Test-Path -LiteralPath $folder) -and !(Test-Path -LiteralPath $newFolder) }
+    $indexBefore = Hash $indexPath; $recordBefore = Hash $activationPath
+
+    $preview = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder)
+    Assert ($preview.status -ceq 'preview' -and $preview.requiresPauseAll -and $preview.vawToInstallation.index.Count -eq 2 -and
+        $preview.vawToInstallation.selector.to -eq $newActivation -and $preview.installationToVaw.records.Count -eq 2 -and
+        $preview.installationToVaw.locations.Count -eq 1) "The preview missed a mirrored reference: $($preview | ConvertTo-Json -Depth 6 -Compress)"
+    $gitRows = @($preview.gitWorktrees)
+    Assert (@($gitRows | Where-Object { $_.repository -eq (Join-Path $folder 'alpha') -and $externalWorktree -in $_.worktrees }).Count -eq 1 -and
+        @($gitRows | Where-Object { $_.repository -eq $outsideRepo -and $innerWorktree -in $_.worktrees }).Count -eq 1) 'The preview missed a worktree connection.'
+    Assert (@($preview.baselineRegistrations).Count -eq 1 -and $preview.baselineRegistrations[0].workspaceId -ceq 'alpha-canonical' -and
+        @($preview.warnings | Where-Object { $_ -match 'register those workspaces again' }).Count -eq 1) 'The preview did not report the immutable baseline registration.'
+    Assert (& $unchanged) 'The preview changed something.'
+    $unpaused = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1
+    Assert ($unpaused.message -match 'pause -All' -and (& $unchanged)) 'A relocation ran without a full pause.'
+
+    Vaw @('pause', '-All', '-Id', 'trio') | Out-Null
+    $indexBefore = Hash $indexPath
+    $occupied = Vaw @('relocate', '-Id', 'trio', '-To', $outsideRepo, '-Apply') 11
+    Assert ($occupied.status -ceq 'blocked' -and @($occupied.blockers | Where-Object { $_ -match 'already exists' }).Count -eq 1 -and (& $unchanged)) 'An occupied destination was not refused.'
+    if ($IsWindows) {
+        $handle = [IO.File]::Open((Join-Path $folder 'alpha/PROJECT.md'), 'Open', 'Read', 'None')
+        try { $busy = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1 } finally { $handle.Dispose() }
+        Assert ($busy.message -match 'in use' -and (& $unchanged)) "A folder in use was not refused cleanly: $($busy.message)"
+    }
+    $strayMember = Join-Path $folder 'stray-member'
+    New-Item -ItemType Directory -Path $strayMember | Out-Null; FixtureGit $strayMember @('init', '--quiet')
+    $failedMove = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1
+    Assert ($failedMove.message -match 'restored' -and $failedMove.message -match 'do not bind' -and (& $unchanged)) "A failed relocation was not restored: $($failedMove.message)"
+    Assert ((& git -C $externalWorktree rev-parse --is-inside-work-tree) -eq 'true' -and (& git -C $innerWorktree rev-parse --is-inside-work-tree) -eq 'true') 'A restored relocation left a broken worktree.'
+    Remove-Item -LiteralPath $strayMember -Recurse -Force
+
+    $moved = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply')
+    Assert ($moved.status -ceq 'relocated' -and (Test-Path -LiteralPath $newFolder) -and !(Test-Path -LiteralPath $folder)) 'The folder was not moved.'
+    $index = Read-Json $indexPath
+    Assert ($index.activations.trio.activationPath -eq $newActivation -and
+        $index.activations['beta-project'].activationPath -eq (Join-Path $newFolder 'beta/.governance/.local/activation.json') -and
+        (Read-Json $selector).activationPath -eq $newActivation) 'VAW still points to the old folder.'
+    $record = Read-Json $newActivation
+    $locations = Read-Json (Join-Path $newFolder '.local/vaw/locations.json')
+    Assert ($record.workplacePath -eq $newFolder -and $record.infrastructureRoot -eq $vaw -and
+        $record.baseline.LocationsPath -eq (Join-Path $newFolder '.local/vaw/locations.json') -and
+        $locations.locations.store -eq (Join-Path $newFolder '.local/vaw/store') -and $locations.locations.shared -eq $shared) 'The workspace record or its locations were not rewritten, or a path outside it was.'
+    $common = [IO.Path]::GetFullPath((& git -C $externalWorktree rev-parse --git-common-dir), $externalWorktree)
+    $inner = Join-Path $newFolder '.local/inner-wt'
+    $innerCommon = [IO.Path]::GetFullPath((& git -C $inner rev-parse --git-common-dir), $inner)
+    Assert ($common -eq (Join-Path $newFolder 'alpha/.git') -and $innerCommon -eq (Join-Path $outsideRepo '.git')) 'A worktree connection was not repaired in both directions.'
+    Assert ((Hash (Join-Path $newFolder '.local/vaw/store/workspaces/alpha-canonical/registration.json')) -ceq $registrationHash) 'An immutable baseline registration was rewritten.'
+    $resolved = Vaw @('activation', 'resolve', 'trio')
+    Assert ($resolved.root -eq $newFolder) 'The moved installation does not resolve.'
+    Vaw @('resume', '-Id', 'trio') | Out-Null
+    $movedLink = Join-Path $newFolder 'alpha/.agents/skills'
+    if ($IsWindows) { Assert ((LinkTarget $movedLink) -eq $alphaPackage) 'Resume did not restore the skill link at the new location.' }
+    $movedStatus = Vaw @('installation', 'status', '-InfrastructureRoot', $vaw, '-ActivationPath', $newActivation)
+    Assert ($movedStatus.packages.inventory -ceq 'ok') 'The moved installation lost its package inventory.'
+
+    Vaw @('pause', '-All', '-Id', 'trio') | Out-Null
+    $undone = Vaw @('relocate', '-Undo', '-Id', 'trio')
+    Assert ($undone.status -ceq 'relocation_undone' -and (Test-Path -LiteralPath $folder) -and !(Test-Path -LiteralPath $newFolder) -and
+        (Read-Json $activationPath).workplacePath -eq $folder -and (Read-Json $indexPath).activations.trio.activationPath -eq $activationPath) 'Undo did not move the installation back.'
+    $twice = Vaw @('relocate', '-Undo', '-Id', 'trio') 1
+    Assert ($twice.message -match 'already undid') 'A second undo was not refused.'
+    Vaw @('resume', '-Id', 'trio') | Out-Null
+    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'The skill link is wrong after undo and resume.' }
+
     Write-Output "PASS: $script:count installation command assertions"
 }
 finally {

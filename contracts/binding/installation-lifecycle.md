@@ -1,7 +1,7 @@
 # Installation lifecycle
 
-Contract IDs: `void.installation-pause/1`, `void.installation-update/1`, and
-`void.installation-removal/1`. The read-only verification is
+Contract IDs: `void.installation-pause/1`, `void.installation-update/1`,
+`void.installation-relocation/1`, and `void.installation-removal/1`. The read-only verification is
 [`void.installation-check/1`](installation-check.md).
 
 These commands act on one registered installation: a project or workspace in
@@ -14,7 +14,7 @@ acted on.
 Commands are verbs on the script itself. They run from the VAW source checkout
 and from an installed adapter package. Exit codes are `0` done, `1` error, `2`
 cancelled, `7` update not checked or check stale, `10` update available, and
-`11` update blocked.
+`11` update or relocation blocked.
 
 ## Pause and resume
 
@@ -92,6 +92,64 @@ Updates are prepared from the source checkout. A workspace's own qualification
 recipe, such as staged evidence scripts, is outside this contract. The low-level
 `vaw.ps1 installation prepare-update -DestinationRoot <dir>` remains available
 for workspace activators that need it.
+
+## Relocate
+
+An installation works only while two absolute references mirror each other.
+VAW finds the installation through its activation index entry and, when it is
+the selected installation, through `.local/installation.json`. The
+installation finds VAW through its own activation record, which names
+`infrastructureRoot`, its packages and its registries. `vaw.ps1 relocate`
+moves the installation's folder and changes both directions together.
+
+`vaw.ps1 relocate -To <folder>` is read-only. It reports the following:
+
+- every index entry at or below the folder, including projects registered
+  inside a workspace, and the selector;
+- every string in those activation records that names the folder or a path
+  below it;
+- the location registries those records name in keys ending with
+  `LocationsPath`;
+- recorded paused skill links;
+- skill links whose target is inside the folder;
+- the Git worktree connections to repair.
+
+Worktree connections cover worktrees of repositories in the folder or its
+direct children, and linked worktrees up to three levels deep whose repository
+is outside the folder. The report also lists blockers and warnings. Blockers
+are an existing destination, a missing parent, another volume, a nested
+destination, a reparse point, a deleted installation, a record that belongs to
+another VAW, and a paused or failed maintenance window. Warnings include
+selected package files that name the old folder.
+
+`-Apply` requires `pause -All` on the installation and takes the update lock.
+It records a journal with a copy of every control it will change under
+`.local/relocations/<id>-<time>`. It then moves the folder with a single rename
+on the same volume. It never copies. It rewrites the planned files and
+repairs every worktree connection in both directions. Finally it verifies the
+result:
+
+- every moved index entry resolves to its record at the new path, and that
+  record names the same VAW;
+- each worktree reaches its repository;
+- for a workspace with selected packages, the packages' own resolver binds the
+  new folder.
+
+A folder held open by another process is refused before anything changes. If
+any later step fails, the files are restored from the journal, the folder is
+moved back and the worktrees are repaired again. Paths outside the folder are
+never rewritten. Evidence and receipts that name the old folder stay as
+written. The journal maps the old folder to the new one.
+
+Baseline stores named by a location registry keep immutable workspace
+registrations, pinned by hash. Relocation never rewrites them. The preview
+lists every registration whose root is inside the folder under
+`baselineRegistrations`. After the move, register those workspaces again with
+new IDs and sync them through the baseline commands.
+
+`vaw.ps1 relocate -Undo` moves the installation back to where the last
+relocation found it. It runs as a new relocation with the same checks. It
+refuses to undo an undo. Resume the installation after either command.
 
 ## Uninstall
 

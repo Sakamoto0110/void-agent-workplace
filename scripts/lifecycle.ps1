@@ -9,13 +9,15 @@ Installation commands for agents (VAW-OPS-R008). Called by vaw.ps1:
   vaw.ps1 update -Apply [-DestinationRoot <dir>]   switch to the prepared generation; restores on failure
   vaw.ps1 rollback [-Id <id>]
   vaw.ps1 uninstall [-IncludeGovernance] [-Apply] [-Id <id>]   preview unless -Apply
+  vaw.ps1 relocate -To <folder> [-Apply] [-Id <id>]   move the folder; preview unless -Apply (needs pause -All)
+  vaw.ps1 relocate -Undo [-Id <id>]       move it back
 
 Without -Id the installation is the one containing the current directory. Exit codes:
-0 done, 1 error, 2 cancelled, 7 update not checked or check stale, 10 update available, 11 update blocked.
+0 done, 1 error, 2 cancelled, 7 update not checked or check stale, 10 update available, 11 update or relocation blocked.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('pause', 'resume', 'check', 'update', 'rollback', 'uninstall')][string]$Verb,
+    [Parameter(Mandatory)][ValidateSet('pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Verb,
     [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$Id,
     [switch]$All,
     [switch]$Check,
@@ -29,7 +31,9 @@ param(
     [string]$BindingsPath,
     [string]$RepositoryPath,
     [string]$WorkspacePath,
-    [string]$ActivationPath
+    [string]$ActivationPath,
+    [string]$To,
+    [switch]$Undo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +81,12 @@ try {
             exit $LASTEXITCODE
         }
         'rollback' { Send (Invoke-VoidAgentRollback @scope) 0 }
+        'relocate' {
+            if ($Undo) { Send (Undo-VoidAgentRelocation @scope) 0 }
+            if (!$To) { throw "relocate needs -To <new folder> (or -Undo)." }
+            $result = Invoke-VoidAgentRelocation @scope -To $To -Apply:$Apply
+            Send $result $(if ($result.status -ceq 'blocked') { 11 } else { 0 })
+        }
         'uninstall' {
             $target = Resolve-VoidAgentInstallationTarget @scope
             $action = if ($IncludeGovernance) { 'purge' } else { 'delete' }

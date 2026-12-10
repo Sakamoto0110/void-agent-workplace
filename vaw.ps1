@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall')][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
     [Parameter(Position = 1)]
     [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
     [string]$Action,
@@ -45,7 +45,9 @@ param(
     [string]$CheckId,
     [switch]$Unchecked,
     [switch]$Apply,
-    [switch]$IncludeGovernance
+    [switch]$IncludeGovernance,
+    [string]$To,
+    [switch]$Undo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +60,7 @@ try {
         update = @('Id', 'Check', 'CheckId', 'Unchecked', 'Apply', 'DestinationRoot', 'ProfilesPath', 'WorkplacesPath', 'BindingsPath', 'RepositoryPath', 'WorkspacePath')
         rollback = @('Id', 'RepositoryPath', 'WorkspacePath')
         uninstall = @('Id', 'IncludeGovernance', 'Apply', 'RepositoryPath', 'WorkspacePath')
+        relocate = @('Id', 'To', 'Apply', 'Undo', 'RepositoryPath', 'WorkspacePath')
     }
     if ($lifecycle.ContainsKey($Command)) {
         if ($Action) { throw "'$Command' takes no action word. See 'vaw.ps1 $Command' options in the README." }

@@ -39,7 +39,9 @@ may differ, but no agent-specific output translation is permitted. See the
 
 - [installation lifecycle](contracts/binding/installation-lifecycle.md):
   `pause`, `pause -All` and `resume`; `update -Check`, `update`, `update -Apply`
-  and `rollback`; and `uninstall`, which previews unless `-Apply` is given;
+  and `rollback`; `relocate`, which moves the installation's folder and keeps the
+  VAW and installation paths mirrored; and `uninstall`, which previews unless
+  `-Apply` is given;
 - project binding and skill discovery;
 - [installation check](contracts/binding/installation-check.md) (`vaw.ps1 check`)
   for project bindings, workspace membership, selected packages, installed skill

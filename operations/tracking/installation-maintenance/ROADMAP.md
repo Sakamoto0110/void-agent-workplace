@@ -113,3 +113,23 @@ The child group is T018-T022.
 - A4: `update -Apply` switches atomically, verifies the bound workplace and native exposure, and restores the previous selection on failure; `rollback` returns to it.
 - A5: `uninstall` previews by default and acts only with `-Apply`; `-IncludeGovernance` keeps both typed confirmations.
 - A6: Tests on synthetic roots cover every command from source and from an installed package; no real installation changes during qualification.
+
+## VAW-OPS-R009
+
+**Work ID:** VAW-OPS-R009
+**Parent:** none
+**Status:** active
+**Acceptance:** M1-M4 below.
+**Child report:** none
+
+Move a registered project or workspace folder while keeping the absolute references
+VAW -> installation and installation -> VAW mirrored. The owner accepted this on
+10 December 2026 and chose the generic `vaw.ps1 relocate` verb. The first use is moving
+the Pixie workspace out of VAW to `C:\Users\Nekovih\dev\PixieEngineWorkspace`.
+Plan: [workspace relocation](../../../docs/workspace-relocation-plan.md). The child
+group is T023-T024.
+
+- M1: The preview is read-only. It lists every live reference in both directions, the worktree connections and the blockers.
+- M2: `-Apply` requires `pause -All`. It moves the folder with a single same-volume rename, rewrites both directions together, repairs worktrees both ways, and verifies the mirror and the binding. It restores everything on failure and refuses a folder in use without changing anything.
+- M3: `-Undo` moves back with the same checks once. Evidence outside the folder is never rewritten.
+- M4: Pixie runs from the new folder with `installation status` ok and `check` working. The definition no longer assumes a folder inside VAW.

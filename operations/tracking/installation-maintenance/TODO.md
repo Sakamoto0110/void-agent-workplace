@@ -212,3 +212,20 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Acceptance:** Qualification and documentation: tests on synthetic roots, README and transition guide, version and closure records.
 **Child report:** none
 **Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
+
+## VAW-OPS-T023
+
+**Work ID:** VAW-OPS-T023
+**Parent:** [VAW-OPS-R009](ROADMAP.md#vaw-ops-r009)
+**Status:** completed
+**Acceptance:** Generic `relocate` verb with preview, apply, undo, journal and automatic restore. Covered by tests on synthetic roots with a nested project, inner and outer worktrees, an occupied destination, a folder in use and a failing verification.
+**Child report:** none
+
+
+## VAW-OPS-T024
+
+**Work ID:** VAW-OPS-T024
+**Parent:** [VAW-OPS-R009](ROADMAP.md#vaw-ops-r009)
+**Status:** planned
+**Acceptance:** Pixie workplace definition revision 17 without the `VawRoot\projects\Pixie` assumption, then the live relocation to `dev\PixieEngineWorkspace`, then registering the four canonical baseline consumers again under new IDs, then the outside follow-ups: Codex trust entries, Claude memory folders and member documentation.
+**Child report:** none

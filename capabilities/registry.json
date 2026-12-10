@@ -33,6 +33,16 @@
       "remoteRequirement": "none"
     },
     {
+      "id": "installation-relocation",
+      "version": "1",
+      "contractIds": ["void.installation-relocation/1"],
+      "contractPaths": ["contracts/binding/installation-lifecycle.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": false,
+      "remoteRequirement": "none"
+    },
+    {
       "id": "installation-removal",
       "version": "1",
       "contractIds": ["void.installation-removal/1"],
