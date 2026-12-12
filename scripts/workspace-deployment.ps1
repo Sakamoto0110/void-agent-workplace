@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('run','status','requalify','cancel')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('run','status','cleanup-plan','requalify','cancel')][string]$Action,
     [Parameter(Mandatory)][string]$ActivationPath,
     [string]$RequestPath,
     [ValidatePattern('^[a-z0-9][a-z0-9_-]{0,79}$')][string]$DeploymentId,
@@ -41,7 +41,7 @@ try {
         Start-Sleep -Seconds ([Math]::Min(60,$remaining))
     } while ($true)
     $result | ConvertTo-Json -Depth 60
-    if ($Action -ne 'status' -and $result.status -notin 'completed','no_op','cancelled') { exit 1 }
+    if ($Action -notin 'status','cleanup-plan' -and $result.status -notin 'completed','no_op','cancelled') { exit 1 }
     exit 0
 } catch {
     @{status='error';message=$_.Exception.Message} | ConvertTo-Json

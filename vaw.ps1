@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'worktree-release', 'worktree-links', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
     [Parameter(Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'invoke', 'verify', 'propagate', 'run', 'requalify', 'cancel', 'resolve', 'plan')]
+    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'enable', 'disable', 'invoke', 'verify', 'propagate', 'run', 'cleanup-plan', 'requalify', 'cancel', 'resolve', 'plan', 'use', 'release-use', 'handoff', 'accept', 'reopen', 'close')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,
@@ -33,6 +33,14 @@ param(
     [string]$IfNotChanged,
     [string]$RequestPath,
     [string]$DeploymentId,
+    [string]$WorktreePath,
+    [string]$Owner,
+    [string]$OwnerTokenSha256,
+    [string]$ExitCondition,
+    [string]$Commit,
+    [string]$Handoff,
+    [string]$LeaseId,
+    [switch]$ConfirmIdle,
     [string]$ProfileId,
     [string]$ProfileRevision,
     [string[]]$Capability,
@@ -89,6 +97,12 @@ try {
     elseif ($Command -eq 'deploy') {
         $scriptName = 'workspace-deployment'
         @('Action', 'ActivationPath', 'RequestPath', 'DeploymentId', 'ProfilesPath', 'WorkplacesPath', 'WaitSeconds', 'RepositoryPath')
+    }
+    elseif ($Command -eq 'worktree-release') {
+        @('Action','Id','RepositoryPath','WorktreePath','Owner','OwnerTokenSha256','Reason','ExitCondition','Commit','Handoff','LeaseId','ConfirmIdle')
+    }
+    elseif ($Command -eq 'worktree-links') {
+        @('Action','RepositoryPath')
     }
     elseif ($Command -eq 'installation') {
         if ($Action -eq 'prepare-update') {

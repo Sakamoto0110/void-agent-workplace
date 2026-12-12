@@ -53,6 +53,26 @@
       "remoteRequirement": "none"
     },
     {
+      "id": "worktree-links",
+      "version": "1",
+      "contractIds": ["void.worktree-links/1"],
+      "contractPaths": ["contracts/worktrees/worktree-links.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": false,
+      "requiresGit": true,
+      "remoteRequirement": "none"
+    },
+    {
+      "id": "worktree-release",
+      "version": "1",
+      "contractIds": ["void.worktree-release/1"],
+      "contractPaths": ["contracts/worktrees/worktree-release.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none"
+    },
+    {
       "id": "workspace-deployment",
       "version": "1",
       "contractIds": ["void.workspace-deployment/1"],
@@ -61,17 +81,6 @@
       "agentSkillRequired": true,
       "requiresGit": true,
       "remoteRequirement": "hosted"
-    },
-    {
-      "id": "worktree-closure",
-      "version": "1",
-      "contractIds": ["void.worktree-closure/1"],
-      "contractPaths": ["contracts/worktrees/task-closure.md"],
-      "schemaPaths": ["schemas/platform/worktree-closure-policy.schema.json", "schemas/platform/task-worktree.schema.json"],
-      "agentSkillRequired": true,
-      "requiresGit": true,
-      "remoteRequirement": "none",
-      "operations": { "deliver": "hosted", "follow": "hosted" }
     },
     {
       "id": "baseline-propagation",

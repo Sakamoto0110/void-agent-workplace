@@ -13,6 +13,37 @@ substitute for actual owner approval or proof of native filesystem enforcement.
 Do not turn a settings exception into permission for builds, source copies,
 unrelated configuration changes or push/publication.
 
+## Retired worktree closure and owner hold on deployment
+
+`worktree-closure/1` is permanently retired. Every agent, adapter, and session
+must preserve the legacy freeze marker at `.local/frozen-capabilities/worktree-closure`.
+Never invoke the retired capability or select a package that declares it,
+including through an installation rollback. Keep archived packages and records
+as recovery evidence.
+
+The independent owner hold at `.local/frozen-capabilities/workspace-deployment`
+blocks deployment mutations. Read-only deployment status and cleanup reports
+remain available. Only the VAW owner may explicitly release the deployment hold
+after the requested workspace policy has been validated. Preserve both protections
+in new sessions and installation transitions.
+
+The owner had treated Git worktrees and branches as interchangeable. That
+misunderstanding led to the development of a capability with the potential to
+cause severe harm by deleting branches.
+
+## Branches, worktrees, and validation output
+
+Use the [workspace lifecycle plan](docs/workspace-lifecycle-plan.md). Start
+task edits on a named topic branch and reserve the default integration branch
+for synchronization and reviewed merges. Reuse the task checkout. When an
+additional worktree is necessary, record its purpose, owner, and exit condition
+before creating it. A checkout ending and a branch becoming eligible for
+retirement are separate events. Keep branch retirement in report mode.
+
+Use `vaw.ps1 worktree-release` for assigned checkouts. The assigned worker releases
+the checkout only after the coordinator accepts its exact committed handoff and
+all uses have ended. Follow the [worktree release contract](contracts/worktrees/worktree-release.md).
+
 ## Installation-maintenance scope
 
 For the installation-maintenance scope under operations/tracking/installation-maintenance,

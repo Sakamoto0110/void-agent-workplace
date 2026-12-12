@@ -10,8 +10,8 @@ function Assert-Equal { param($Expected, $Actual, [string]$Message) $script:asse
 $versionPath = Join-Path $PSScriptRoot '..\version.json'
 $version = Read-VoidAgentVersion -Path $versionPath
 Assert-Equal 'void-agent-workplace' $version.productId 'Product ID mismatch.'
-Assert-Equal '0.13.0.0' $version.version 'Canonical VAW version mismatch.'
-Assert-Equal '0.13.0' (Get-VoidAgentPublicVersion -Version $version.version) 'Public projection mismatch.'
+Assert-True ($version.version -cmatch '^[0-9]+(?:\.[0-9]+){3}$') 'Canonical VAW version must have four components.'
+Assert-Equal '0.13.0' (Get-VoidAgentPublicVersion -Version '0.13.0.1') 'Public projection mismatch.'
 Assert-Equal '2.0.0.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component major) 'Major increment mismatch.'
 Assert-Equal '1.3.0.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component minor) 'Minor increment mismatch.'
 Assert-Equal '1.2.4.0' (Get-VoidAgentNextVersion -Version '1.2.3.4' -Component patch) 'Patch increment mismatch.'
@@ -33,7 +33,9 @@ New-Item -ItemType Directory -Path $resolvedTestRoot | Out-Null
 
 try {
     $copyPath = Join-Path $resolvedTestRoot 'version.json'
-    Copy-Item -LiteralPath $versionPath -Destination $copyPath
+    $fixtureVersion = Get-Content -LiteralPath $versionPath -Raw | ConvertFrom-Json
+    $fixtureVersion.version = '0.13.0.0'
+    $fixtureVersion | ConvertTo-Json | Set-Content -LiteralPath $copyPath -Encoding utf8NoBOM
     $whatIf = Update-VoidAgentVersion `
         -Path $copyPath -Component revision -ExpectedVersion '0.13.0.0' -WhatIf
     Assert-Equal 'would_update' $whatIf.status 'WhatIf status mismatch.'

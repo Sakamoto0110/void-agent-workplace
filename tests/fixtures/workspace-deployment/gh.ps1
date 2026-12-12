@@ -32,6 +32,8 @@ if ($cli[0] -eq 'pr') {
         }
         default { throw 'Unexpected fixture PR operation.' }
     }
+} elseif ($kind -ceq "repos/fixture/$name") {
+    @{delete_branch_on_merge=[bool]$state['deleteBranchOnMerge']} | ConvertTo-Json -Compress
 } elseif ($kind -match '/commits/([a-f0-9]{40})/check-runs\?') {
     $run = @{name='build';app=@{id=123};head_sha=$Matches[1];status='completed';conclusion=$state.check}
     ConvertTo-Json -InputObject @(@{check_runs=@($run)}) -Depth 12 -Compress

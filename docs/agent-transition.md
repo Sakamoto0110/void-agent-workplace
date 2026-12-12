@@ -130,6 +130,8 @@ current check code asks for confirmation interactively and is refused
 non-interactively unless `-Unchecked` is passed. Apply pins the new workplace
 revision in the registries, replaces the selection atomically, moves the native
 skill links of the installation to the new packages and verifies the binding.
+Apply and rollback refuse a generation that declares a retired capability.
+Use a compatible generation for recovery and preserve earlier package archives.
 
 The low-level `./vaw.ps1 installation prepare-update -DestinationRoot <dir>`
 remains for workspace activators that run their own qualification recipe. It

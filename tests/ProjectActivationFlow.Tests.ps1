@@ -59,17 +59,18 @@ try {
     Assert (!(Test-Path -LiteralPath $bindings)) 'Local activation wrote a remote binding.'
     $entry = $selected.setup.adapters.codex.commandPath
     $catalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
-    $closure = @($catalog.capabilities | Where-Object id -eq 'worktree-closure')[0]
-    Assert ($catalog.complete -and $closure.available -and @($closure.operations | Where-Object {
-        $_.id -eq 'deliver' -and $_.reason -eq 'hosted_remote_required' -and !$_.available
-    }).Count -eq 1) 'The installed catalog did not distinguish local work from hosted delivery.'
-    $shim = Join-Path (Split-Path -Parent $entry) 'scripts/worktree-closure.ps1'
+    $manifest = Join-Path $selected.setup.adapters.codex.destinationRoot 'void-package.json'
+    $package = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    $localProfile = Get-Content -LiteralPath (Join-Path $platform 'profiles/local-project/profile.json') -Raw | ConvertFrom-Json
+    Assert ($catalog.complete -and $package.profileRevision -ceq $localProfile.revision -and
+        'validation-workspace' -cin $catalog.capabilityIds -and 'worktree-closure' -cnotin $package.capabilities.id -and
+        'void-worktree-closure' -cnotin $catalog.skills.name) 'The local package did not honor the migrated profile.'
+    $additionalAdapter = @('-Type','Project','-Root',$local,'-Adapter','claude','-BindingsPath',$bindings)
     $paused = Invoke-JsonCli $command @('pause','-Id','local')
     $pausedCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($paused.status -ceq 'paused' -and $pausedCatalog.lifecycle.paused -and $pausedCatalog.skills.Count -eq $catalog.skills.Count) 'Pause removed the installed skill catalog.'
-    $held = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','paused-test','-Kind','implementation',
-        '-Branch','paused-test','-Path',(Join-Path $fixture 'held-worktree'),'-Reason','Exercise pause admission') 1
-    Assert ($held.message -match 'paused' -and !(Test-Path -LiteralPath (Join-Path $fixture 'held-worktree'))) 'A paused activation admitted worktree creation.'
+    $held = Invoke-JsonCli $activate $additionalAdapter 1
+    Assert ($held.message -match 'paused' -and !(Test-Path -LiteralPath (Join-Path $local '.governance/.local/packages/claude'))) 'A paused activation admitted adapter installation.'
     $full = Invoke-JsonCli $command @('pause','-All','-Id','local')
     $empty = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($full.status -ceq 'paused_all' -and !$empty.lifecycle.skillsEnabled -and $empty.lifecycle.paused -and !$empty.skills.Count -and
@@ -77,9 +78,8 @@ try {
     Assert (@($full.nativeExposure.unmanaged).Count -ge 1) 'A full pause did not report the native skill folder it cannot swap.'
     $unavailable = Invoke-JsonCli $entry @('skills','show','project-binding','-RepositoryPath',$local,'-Json') 9
     Assert ($unavailable.status -ceq 'skills_disabled') 'A hidden skill body was returned.'
-    $stillHeld = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','paused-test','-Kind','implementation',
-        '-Branch','paused-test','-Path',(Join-Path $fixture 'held-worktree'),'-Reason','Exercise full pause admission') 1
-    Assert ($stillHeld.message -match 'paused') 'A fully paused activation admitted worktree creation.'
+    $stillHeld = Invoke-JsonCli $activate $additionalAdapter 1
+    Assert ($stillHeld.message -match 'paused') 'A fully paused activation admitted adapter installation.'
     $resumed = Invoke-JsonCli $command @('resume','-Id','local')
     $enabled = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($resumed.status -ceq 'resumed' -and $enabled.lifecycle.skillsEnabled -and !$enabled.lifecycle.paused -and
@@ -90,18 +90,6 @@ try {
     $packageResume = Invoke-JsonCli $entry @('resume','-RepositoryPath',$local)
     $packageShown = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($packageResume.status -ceq 'resumed' -and $packageShown.skills.Count -eq $catalog.skills.Count) 'The installed package could not resume its own installation.'
-    $tree = Join-Path $fixture 'local-worktree'
-    $created = Invoke-JsonCli $shim @('-Action','create','-RepositoryPath',$local,'-Task','local-test','-Kind','implementation',
-        '-Branch','local-test','-Path',$tree,'-Reason','Exercise the local checkout route')
-    Assert ($created.status -eq 'created') 'The local worktree capability could not create a task.'
-    Add-Content -LiteralPath (Join-Path $tree 'README.md') 'Reviewed local work'
-    Invoke-FixtureGit $tree @('add','--','README.md')
-    $closed = Invoke-JsonCli $shim @('-Action','close','-RepositoryPath',$local,'-Task','local-test','-Message','Commit reviewed local work')
-    Assert ($closed.status -eq 'held' -and $closed.reason -eq 'local_implementation' -and
-        $closed.commit -ceq (& git -C $tree rev-parse HEAD) -and (Test-Path -LiteralPath $tree)) 'Local close did not retain the reviewed commit and worktree.'
-    $follow = Invoke-JsonCli $shim @('-Action','follow','-RepositoryPath',$local,'-Task','local-test') 1
-    Assert ($follow.message -match 'hosted remote binding is required') 'A local checkout reached the hosted follow route.'
-    $manifest = Join-Path $selected.setup.adapters.codex.destinationRoot 'void-package.json'
     $codexBefore = (Get-FileHash $manifest).Hash
     Invoke-FixtureGit $local @('remote','add','origin','https://example.invalid/local/fixture.git')
     Invoke-FixtureGit $local @('worktree','add','--quiet','--detach',$inherited)
@@ -148,7 +136,8 @@ try {
     $localPreview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Local')
     Assert ($localPreview.bindingKind -eq 'local' -and $localPreview.profileId -eq 'local-project' -and !$localPreview.remoteIdentity) 'An explicit local plan selected the configured remote profile.'
     $deployment = $remotePreview.capabilities | Where-Object id -CEQ 'workspace-deployment'
-    Assert (!$deployment.available -and !$deployment.selected -and 'worktree-closure' -cin $remotePreview.capabilityIds) 'The default capability selection did not exclude hosted-only deployment.'
+    Assert (!$deployment.available -and !$deployment.selected -and 'versioning' -cin $remotePreview.capabilityIds -and
+        'worktree-closure' -cnotin $remotePreview.capabilityIds) 'The default capability selection did not honor the profile and hosting requirements.'
     $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','workspace-deployment') 1
     Assert ($unavailable.message -match 'hosted_remote_required') 'An explicitly unavailable capability was accepted.'
     $collisionRoot = Join-Path $remote '.governance/.local/packages/claude/project-binding'

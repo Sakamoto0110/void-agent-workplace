@@ -9,8 +9,8 @@ Consumer profiles belong to their workspace, outside this repository. Generic
 behavior is validated with synthetic profiles and does not depend on consumer
 names, paths, or policy. See [external profiles](docs/external-profiles.md).
 
-The current canonical VAW version is `0.13.0.0`; its usual public projection is
-`0.13.0`. Internal provenance always retains all four components.
+The current canonical VAW version is `0.16.0.0`; its usual public projection is
+`0.16.0`. Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -67,7 +67,10 @@ may differ, but no agent-specific output translation is permitted. See the
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
 - [workspace cleanup](docs/workspace-cleanup.md) with policy-based sweeps of registered
   task output and opt-in [release of build and publish intermediates](docs/workspace-cleanup.md#build-and-publish-intermediates);
-- optional [task worktree closure](contracts/worktrees/task-closure.md) with resumable pull-request delivery and proportional evidence retention;
+- [workspace lifecycle plan](docs/workspace-lifecycle-plan.md) for branch and
+  worktree policy, shared validation inputs, and fixture retention;
+- [project-local worktree links](contracts/worktrees/worktree-links.md) for live
+  access to Codex and Claude checkouts under the project's `worktrees/` folder;
 - optional [workspace deployment](contracts/deployment/workspace-deployment.md) with a designated initiating project, batch compatibility and CI gates, and automatic approved-baseline promotion after cutover;
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and

@@ -4,31 +4,42 @@ Contract ID `void.workspace-deployment/1`. A selected workplace policy owns
 admission and the combined release. It identifies one primary member by profile
 ID and lists all members in dependency order. Add a `workspaceDeployment` role
 to the workplace definition's governance authority and select
-`workspace-deployment/1`, `worktree-closure/1`, `baseline-management/1`, and
-`baseline-propagation/1` in each member profile. Each member's worktree policy
-must mark `workspaceDeployment: true`. An enrolled implementation task uses the
-workspace route for delivery, merge and release. Test worktree actions and
-standalone worktree policies keep their existing behavior.
+`workspace-deployment/1`, `baseline-management/1`, and
+`baseline-propagation/1` in each member profile. Set each policy member's
+`delivery` to its bound GitHub repository, remote, base branch, required CI
+checks, and merge method.
 
 Start or resume from the primary bound repository. Run the installed
 `project-binding/vaw.ps1 deploy run -ActivationPath <selection> -RequestPath
 <request>` or `deploy status -ActivationPath <selection> -DeploymentId <id>`.
-The request names every member and its exact branch and commit. Topic entries
-name an existing task worktree and may supply the commit message for reviewed
-staged changes. Unchanged entries name the observed remote base. Other bound
-members receive `no_op` before the coordinator writes anything. An incomplete
-run exits nonzero and reports the phase, confirmed project results, and any
+Omit `-DeploymentId` from `deploy status` to inspect the workspace's policy and
+baseline configuration and independent deployment hold. This observation describes the
+installation selection. Deployment validates the policy and exact request at
+admission.
+Set `sourceMode` to `reconciled-branch`. The request names every member and its
+exact branch and commit. The coordinator supplies a reviewed, committed topic
+tip after reconciling its contributors. The local topic ref identifies the
+source independently of checkout lifetime. Unchanged entries name the observed
+remote base. Other bound members receive `no_op` before the coordinator
+writes anything. An incomplete run exits nonzero and reports the phase,
+confirmed project results, and any
 pending checks or failure. Resume with the identical request.
 Use `-WaitSeconds` for a bounded wait while checks are pending. Use
 `deploy requalify` with the original request to refresh candidate evidence against
 advanced bases before cutover. `deploy cancel` releases the deployment slot
-before delivery intent while preserving its worktrees and evidence.
+before delivery intent while preserving its worktrees and evidence. The
+installation holds deployment mutations while the owner marker at
+`.local/frozen-capabilities/workspace-deployment` exists.
 
-The workspace-wide lease serializes deploy effects. Task and repository leases
-protect local Git actions. The coordinator observes all PRs before attempting
-any merge and checks the exact current head and observed base before each
-merge. The provider controls review and merge admission. Independent remote
-repositories do not provide one atomic merge. The final integrated
+The workspace-wide lease serializes deploy effects. A repository lease
+protects each local base synchronization. After candidate qualification, the coordinator
+publishes only the selected reconciled commit and opens a pull request against
+the configured base. It observes all PRs before attempting any merge and
+checks the exact current head and observed base before each merge. It requires
+confirmation that GitHub's automatic branch deletion is disabled before
+delivery and each merge, and checks that the topic still points to the exact
+delivery commit after GitHub confirms the merge. The provider controls review
+and merge admission. Independent remote repositories do not provide one atomic merge. The final integrated
 qualification always rebuilds from the observed integrated source identities.
 
 ## Workspace-owned handlers
@@ -70,10 +81,36 @@ Cutover and promotion are separate recorded effects. A confirmed cutover invokes
 baseline propagation with the exact approved snapshot and the original expected
 generation. The baseline coordinator journals activation and resumes the same
 target. The deployment reports completion only after verified current adoption.
-Task checkout cleanup is conditional on confirmed integration, synchronization,
-reachability and existing worktree preservation rules. Remote topics are kept by
-default. A workspace owner decision may be selected explicitly through
-`remoteTopicDeletionApproval`. The hash-pinned decision identifies the
-contract, workplace ID, exact allowed profile IDs, owner reference, and
-`delete-owned-remote-topics` operation. The runtime compares the remote ref
-against the delivered head and uses that exact value as its deletion lease.
+Worktree and branch retirement belong to the
+[workspace lifecycle plan](../../docs/workspace-lifecycle-plan.md). Completing
+or replaying a deployment preserves task checkouts and local and remote topic
+branches.
+
+## Post-deployment review
+
+From the selected package, use `deploy cleanup-plan -ActivationPath <selection>
+-DeploymentId <id>` to inspect the local delivery branches and their registered
+worktrees. Each member may set `postDeployment.localBranch` and
+`postDeployment.worktrees` to `report` or `retain`. Both default to `report`.
+`retain` records the workspace's decision to keep that resource. The report
+always records remote delivery branches as retained. Its scope is the delivery
+branch recorded for each member. Worker branches and detached worktrees stay
+under their own workflow.
+
+The command is read-only and available during the deployment hold.
+Incomplete and legacy deployments return a hold. For a completed deployment,
+the report verifies the exact merged PR against the current remote base using
+locally available Git objects. A local delivery branch is marked `review` only
+when its recorded commit is still the local and remote tip, its merge is
+verified, and Git shows no checkout of that branch. A worktree marked `clean`
+passed Git's tracked and untracked file checks. Git cannot establish whether
+an agent, process, or other consumer is using a branch or checkout. `review`
+requires that separate confirmation and conveys no authorization to delete.
+
+## Existing deployments
+
+Use `deploy status` to read legacy records. Requests with task worktree fields
+and policies with remote-topic deletion approval belong to the legacy flow.
+Before starting a reconciled-branch delivery, the operator reconciles any
+pending legacy delivery against its recorded provider and baseline effects.
+Use a new reviewed policy and request with a new deployment ID.

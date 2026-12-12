@@ -246,6 +246,18 @@ function Find-VoidAgentPreparedUpdate($Target, [string]$DestinationRoot) {
     return $candidates[0].FullName
 }
 
+function Assert-VoidAgentSelectablePackages($Selection) {
+    $packages = @($Selection['packages'] | Where-Object { $_ })
+    if (!$packages.Count) { throw 'The installation selection must identify its packages.' }
+    foreach ($package in $packages) {
+        $manifest = Read-ActivationMap (Join-Path $package 'void-package.json')
+        if (!$manifest.Contains('capabilities')) { throw "The package at '$package' has no capability inventory." }
+        if ('worktree-closure' -in $manifest.capabilities.id) {
+            throw "The package at '$package' selects retired capability worktree-closure/1. Choose a compatible generation."
+        }
+    }
+}
+
 function Invoke-VoidAgentUpdateApply {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path, [string]$DestinationRoot)
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
@@ -263,6 +275,7 @@ function Invoke-VoidAgentUpdateApply {
     foreach ($file in @($inventory.files.Keys)) {
         if ((Get-VoidAgentFileHash -Path $file) -cne $inventory.files[$file]) { throw "A prepared package file changed: '$file'." }
     }
+    Assert-VoidAgentSelectablePackages $selection
     $active = Read-ActivationMap $activationPath
     $registries = @(Get-VoidAgentRegistryPaths $active | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     $window = Join-Path $target.infrastructureRoot '.local/maintenance-window.json'
@@ -361,25 +374,34 @@ function Invoke-VoidAgentRollback {
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
     Assert-VoidAgentActivationAllowsWork -Path $target.root -RuntimeRoot $target.infrastructureRoot
     $historyPath = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/updates/$($target.id).json")
-    if (!(Test-Path -LiteralPath $historyPath)) { throw "No applied update is recorded for '$($target.id)'." }
-    $record = Read-ActivationMap $historyPath
-    $entries = @($record.entries)
-    $last = $entries[-1]
-    if ($last.action -cne 'apply') { throw 'The last recorded update was already rolled back.' }
-    $controls = Read-ActivationMap (Join-Path $last.recovery 'controls.json')
-    foreach ($path in @($last.after.Keys)) {
-        $now = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-VoidAgentFileHash -Path $path }
-        if ([string]$now -cne [string]$last.after[$path]) { throw "'$path' changed after the update; rollback would overwrite newer state." }
-    }
+    $activationPath = Get-ActivationPath $target.activationPath
+    $maintenanceWindow = Get-ActivationPath (Join-Path $target.infrastructureRoot '.local/maintenance-window.json')
     $lease = [IO.File]::Open((Get-ActivationPath (Join-Path $target.infrastructureRoot '.local/update.lock')), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
-        foreach ($path in @($controls.saved.Keys)) {
+        if ((Test-Path -LiteralPath $maintenanceWindow -PathType Leaf) -and
+            (Read-ActivationMap $maintenanceWindow)['status'] -in 'paused','failed') {
+            throw 'Rollback is held by the installation maintenance window.'
+        }
+        if (!(Test-Path -LiteralPath $historyPath)) { throw "No applied update is recorded for '$($target.id)'." }
+        $entries = @((Read-ActivationMap $historyPath).entries)
+        $last = $entries[-1]
+        if ($last.action -cne 'apply') { throw 'The last recorded update was already rolled back.' }
+        $controls = Read-ActivationMap (Join-Path $last.recovery 'controls.json')
+        foreach ($path in @($last.after.Keys | Where-Object { ![string]::Equals($_, $maintenanceWindow, $pathComparison) })) {
+            $now = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-VoidAgentFileHash -Path $path }
+            if ([string]$now -cne [string]$last.after[$path]) { throw "'$path' changed after the update; rollback would overwrite newer state." }
+        }
+        $savedActivation = $controls.saved[$activationPath]
+        if (!$savedActivation) { throw 'Rollback has no saved installation selection.' }
+        Assert-VoidAgentSelectablePackages (Read-ActivationMap $savedActivation)
+        # The maintenance window is shared by all installations at this root.
+        foreach ($path in @($controls.saved.Keys | Where-Object { ![string]::Equals($_, $maintenanceWindow, $pathComparison) })) {
             if ($controls.saved[$path]) { [IO.File]::Copy($controls.saved[$path], $path, $true) }
             elseif (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
         }
         foreach ($row in @($last.exposure)) { Set-VoidAgentLink $row.path $row.from }
+        $entries += [ordered]@{ action = 'rollback'; at = [DateTimeOffset]::UtcNow.ToString('o'); from = $last.to; to = $last.from; recovery = $last.recovery }
+        Write-VoidAgentJsonFile -Path $historyPath -Value ([ordered]@{ id = $target.id; entries = $entries }) | Out-Null
     } finally { $lease.Dispose() }
-    $entries += [ordered]@{ action = 'rollback'; at = [DateTimeOffset]::UtcNow.ToString('o'); from = $last.to; to = $last.from; recovery = $last.recovery }
-    Write-VoidAgentJsonFile -Path $historyPath -Value ([ordered]@{ id = $target.id; entries = $entries }) | Out-Null
     return [ordered]@{ status = 'rolled_back'; id = $target.id; from = $last.to; to = $last.from; skillLinks = @($last.exposure | ForEach-Object { $_.path }) }
 }

@@ -1,10 +1,12 @@
 Set-StrictMode -Version Latest
 $runtimeRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-foreach ($module in 'Filesystem','Contracts','Workplace','Binding','Baseline','Worktrees') {
+foreach ($module in 'Filesystem','Contracts','Workplace','Binding','Baseline') {
     Import-Module (Join-Path $runtimeRoot "src/VoidAgent.$module/VoidAgent.$module.psm1")
 }
 . (Join-Path $PSScriptRoot 'Git.ps1')
+. (Join-Path $PSScriptRoot 'Delivery.ps1')
 . (Join-Path $PSScriptRoot 'Qualification.ps1')
+. (Join-Path $PSScriptRoot 'ClosingPlan.ps1')
 
 function Assert-DeployPath([string]$Path) {
     for ($part = [IO.DirectoryInfo]::new($Path); $part; $part = $part.Parent) {
@@ -84,7 +86,8 @@ function Confirm-DeployCutoverSelection($Receipt) {
     foreach ($member in $members) {
         $newMember = @($binding.members | Where-Object profileId -CEQ $member.id)
         if ($newMember.Count -ne 1 -or $newMember[0].repositoryRoot -ne $member.root -or
-            (Get-VoidAgentFileHash -Path (Join-Path (Split-Path -Parent $newMember[0].profilePath) 'worktree-closure.json')) -cne $member.policy.sha256) {
+            $newMember[0].remoteName -cne $member.remote -or
+            $newMember[0].remoteIdentity -ine "remote:github.com/$($member.delivery.repository)") {
             throw "The new installation changed deployment authority for '$($member.id)'."
         }
     }
@@ -113,31 +116,25 @@ function Get-DeployMembers($Workplace, $Policy) {
         $profileRoot = Split-Path -Parent $bound[0].profilePath
         $profile = Read-DeployMap $bound[0].profilePath
         $composition = Read-DeployMap (Resolve-VoidAgentContainedPath -Root $profileRoot -RelativePath $profile.composition)
-        foreach ($capability in 'workspace-deployment','worktree-closure','baseline-management','baseline-propagation') {
+        foreach ($capability in 'workspace-deployment','baseline-management','baseline-propagation') {
             if (@($composition.capabilities | Where-Object { $_.id -ceq $capability -and $_.version -ceq '1' }).Count -ne 1) {
                 throw "Profile '$id' must select '$capability/1' for workspace deployment."
             }
         }
-        $profilePolicyPath = Join-Path $profileRoot 'worktree-closure.json'
-        $profilePolicy = Read-DeployMap $profilePolicyPath 'worktree-closure-policy'
-        $delivery = $profilePolicy.delivery
-        if (!$profilePolicy.workspaceDeployment -or !$delivery -or !$delivery.mergeMethod -or !$delivery.expectedChecks.Count -or
-            $bound[0].remoteIdentity -ine "remote:github.com/$($delivery.repository)" -or $bound[0].remoteName -cne $delivery.remote) {
+        $delivery = $definition.delivery
+        if ($bound[0].remoteIdentity -ine "remote:github.com/$($delivery.repository)" -or $bound[0].remoteName -cne $delivery.remote) {
             throw "Incomplete or unbound workspace delivery authority for '$id'."
         }
         $root = [IO.Path]::GetFullPath($bound[0].repositoryRoot)
-        $url = @(Invoke-DeployGit $root @('remote','get-url','--all',$delivery.remote))
-        if ($url.Count -ne 1 -or $url[0] -cnotmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/?)' -or
-            (ConvertTo-VoidAgentRemoteIdentity -RemoteUrl $url[0]) -ine $bound[0].remoteIdentity) {
-            throw "Invalid bound fetch destination for '$id'."
-        }
+        $url = Get-DeployBoundUrl $root $delivery
+        $pushUrl = Get-DeployBoundUrl $root $delivery -Push
         if ((Invoke-DeployGit $root @('check-ref-format','--branch',$delivery.base)) -cne $delivery.base) {
             throw "Invalid base branch for '$id'."
         }
         @{
             id=$id; consumer=$definition.consumerId; dependsOn=@($definition.dependsOn); root=$root
-            baseBranch=$delivery.base; remote=$delivery.remote; url=$url[0]
-            policy=@{path=$profilePolicyPath;sha256=(Get-VoidAgentFileHash -Path $profilePolicyPath)}
+            baseBranch=$delivery.base; remote=$delivery.remote; url=$url; pushUrl=$pushUrl; delivery=$delivery
+            postDeployment=$definition['postDeployment']
         }
     }
 }
@@ -145,8 +142,10 @@ function Get-DeployMembers($Workplace, $Policy) {
 function Assert-DeployAuthority {
     Assert-DeployFiles $authorityFiles
     foreach ($member in $members) {
-        $remote = @(Invoke-DeployGit $member.root @('remote','get-url','--all',$member.remote))
-        if ($remote.Count -ne 1 -or $remote[0] -cne $member.url) { throw "Bound remote changed for '$($member.id)'." }
+        if ((Get-DeployBoundUrl $member.root $member.delivery) -cne $member.url -or
+            (Get-DeployBoundUrl $member.root $member.delivery -Push) -cne $member.pushUrl) {
+            throw "Bound remote changed for '$($member.id)'."
+        }
     }
 }
 
@@ -180,13 +179,15 @@ function Invoke-DeployDelivery {
     Assert-DeployFiles $state.candidate.evidence
     if ($state.phase -eq 'delivery') {
         foreach ($member in $members) {
+            if ($state.projects[$member.id].topic) { Assert-DeployBranchRetention $member }
+        }
+        foreach ($member in $members) {
             $item = $state.projects[$member.id]
-            if (!$item.task -or $item.delivered) { continue }
+            if (!$item.topic -or $item.delivered) { continue }
             Assert-DeployRefs
-            $published = Invoke-DeployTask $member $item publish $item.head $item.base
-            if ($published.status -cne 'delivered') { throw "Delivery did not complete for '$($member.id)'." }
+            $published = Publish-DeployTopic $member $item
             $item.delivered = $true
-            $item.pr = $published.pr
+            $item.pr = $published.number
             Save-DeployState
         }
         $state.phase = 'integration'
@@ -195,8 +196,8 @@ function Invoke-DeployDelivery {
     $pending = [ordered]@{}
     foreach ($member in $members) {
         $item = $state.projects[$member.id]
-        if (!$item.task) { continue }
-        $observation = Invoke-DeployTask $member $item observe $item.head
+        if (!$item.topic) { continue }
+        $observation = Get-DeployMergeResult $member $item
         Save-DeployPullResult $item $observation
         if ($observation.status -cnotin 'ready','merged') { $pending[$member.id] = $observation.status }
     }
@@ -207,12 +208,12 @@ function Invoke-DeployDelivery {
     }
     foreach ($member in $members) {
         $item = $state.projects[$member.id]
-        if (!$item.task -or $item.mergeCommit) { continue }
+        if (!$item.topic -or $item.mergeCommit) { continue }
         Assert-DeployAuthority
         Assert-DeployGeneration
         Assert-DeployFiles $state.candidate.evidence
         Assert-DeployRefs
-        $merged = Invoke-DeployTask $member $item merge $item.head
+        $merged = Get-DeployMergeResult $member $item -Merge
         Save-DeployPullResult $item $merged
         if ($merged.status -ne 'merged') {
             $pending[$member.id] = $merged.status
@@ -227,25 +228,10 @@ function Invoke-DeployDelivery {
     return $true
 }
 
-function Invoke-DeployCleanup {
-    foreach ($member in $members) {
-        $item = $state.projects[$member.id]
-        if (!$item.task -or ($item.cleanup -and $item.cleanup.status -eq 'released')) { continue }
-        try {
-            Assert-DeployAuthority
-            $tip = Get-DeployBase $member
-            Assert-DeployCheckout $member.root $member.baseBranch -Clean
-            if ((Invoke-DeployGit $member.root @('rev-parse','HEAD')) -cne $tip) { throw 'Base is no longer synchronized.' }
-            $item.cleanup = Invoke-DeployTask $member $item release $item.head $tip
-        } catch { $item.cleanup = @{status='held';reason=$_.Exception.Message} }
-        Save-DeployState
-    }
-}
-
 function Invoke-VoidAgentWorkspaceDeployment {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][ValidateSet('run','status','requalify','cancel')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('run','status','cleanup-plan','requalify','cancel')][string]$Action,
         [Parameter(Mandatory)][string]$ActivationPath,
         [string]$RequestPath,
         [ValidatePattern('^[a-z0-9][a-z0-9_-]{0,79}$')][string]$DeploymentId,
@@ -256,11 +242,16 @@ function Invoke-VoidAgentWorkspaceDeployment {
     )
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
+    $readOnly = $Action -in 'status','cleanup-plan'
+    $deploymentHeld = Test-VoidAgentCapabilityFreeze -Capability 'workspace-deployment' -RuntimeRoot $runtimeRoot
+    if (!$readOnly -and $deploymentHeld) {
+        throw 'Workspace deployment mutations are held by the owner.'
+    }
     $activationPath = [IO.Path]::GetFullPath($ActivationPath)
     $activation = Read-DeployMap $activationPath
     $bindingsPath = $activation.bindingsPath
     if (!$bindingsPath -or !$activation.workplacePath) { throw 'The activation must identify the workplace and its binding registry.' }
-    if ($Action -ne 'status' -and $activation['infrastructureRoot']) {
+    if (!$readOnly -and $activation['infrastructureRoot']) {
         Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Activation/VoidAgent.Activation.psm1')
         Assert-VoidAgentActivationAllowsWork -Path $activation.workplacePath -RuntimeRoot $activation.infrastructureRoot
     }
@@ -278,12 +269,28 @@ function Invoke-VoidAgentWorkspaceDeployment {
     $role = @(if ($workplace.PSObject.Properties['governance']) {
         $workplace.governance.authority | Where-Object role -CEQ 'workspaceDeployment'
     })
+    if ($Action -eq 'status' -and !$DeploymentId) {
+        $baselineFields = @('PolicyPath','PolicySha256','LocationsPath','propagation')
+        $missing = @(
+            if ($role.Count -ne 1) { 'workspace_deployment_policy' }
+            if ($baselineFields | Where-Object { !$activation['baseline'] -or !$activation['baseline'][$_] }) {
+                'baseline_configuration'
+            }
+        )
+        return @{
+            status = if ($missing.Count) { 'configuration_required' } elseif ($deploymentHeld) { 'held' } else { 'configured' }
+            workspaceId = $workplace.workplaceId
+            deploymentHeld = $deploymentHeld
+            worktreeClosureFrozen = (Test-VoidAgentCapabilityFreeze -Capability 'worktree-closure' -RuntimeRoot $runtimeRoot)
+            missing = $missing
+        }
+    }
     if ($role.Count -ne 1) { throw 'The bound workplace has no selected workspace deployment policy.' }
     $policyPath = $role[0].path
-    $policy = Read-DeployMap $policyPath 'workspace-deployment-policy'
+    $policy = Read-DeployMap $policyPath $(if ($Action -ne 'status') { 'workspace-deployment-policy' })
     $primary = @($workplace.members | Where-Object profileId -CEQ $policy.primaryProfileId)
     if ($primary.Count -ne 1) { throw "Invalid primary deployment profile '$($policy.primaryProfileId)'." }
-    if ($Action -ne 'status') {
+    if (!$readOnly) {
         if ($activation['infrastructureRoot']) {
             $window = Join-Path $activation['infrastructureRoot'] '.local/maintenance-window.json'
             if ((Test-Path -LiteralPath $window) -and (Read-DeployMap $window).status -cin 'paused','failed') {
@@ -312,9 +319,11 @@ function Invoke-VoidAgentWorkspaceDeployment {
     $deploymentRoot = Join-Path $store $DeploymentId
     $statePath = Join-Path $deploymentRoot 'state.json'
     Assert-DeployPath $statePath
-    if ($Action -eq 'status') {
+    if ($readOnly) {
         if (!(Test-Path -LiteralPath $statePath)) { return @{status='not_started';id=$DeploymentId;primaryProject=$policy.primaryProfileId} }
-        return Read-DeployMap $statePath
+        $record = Read-DeployMap $statePath
+        if ($Action -eq 'status') { return $record }
+        return Get-DeployClosingPlan $record $workplace $policyPath $deploymentHeld
     }
     $members = @(Get-DeployMembers $workplace $policy)
     if ($activation['infrastructureRoot']) {
@@ -329,19 +338,6 @@ function Invoke-VoidAgentWorkspaceDeployment {
     $policyDirectory = Split-Path -Parent $policyPath
     $qualificationHandler = Get-DeployPinnedFile $policyDirectory $policy.qualification.path $policy.qualification.sha256
     $cutoverHandler = Get-DeployPinnedFile $policyDirectory $policy.cutover.path $policy.cutover.sha256
-    $remoteCleanup = $null
-    $remoteCleanupPin = $null
-    if ($policy['remoteTopicDeletionApproval']) {
-        $approval = $policy['remoteTopicDeletionApproval']
-        $remoteCleanupPin = Get-DeployPinnedFile $policyDirectory $approval.path $approval.sha256
-        $remoteCleanup = Read-DeployMap $remoteCleanupPin.path
-        if ($remoteCleanup.contractId -cne 'void.workspace-deployment/1' -or
-            $remoteCleanup.workplaceId -cne $workplace.workplaceId -or $remoteCleanup.operation -cne 'delete-owned-remote-topics' -or
-            !$remoteCleanup.reference -or !@($remoteCleanup.profileIds).Count -or
-            @($remoteCleanup.profileIds | Where-Object { $_ -cnotin $members.id }).Count) {
-            throw 'Remote topic cleanup does not have matching workplace owner authority.'
-        }
-    }
     $baselinePaths = @{PolicyPath=$activation.baseline.PolicyPath;LocationsPath=$activation.baseline.LocationsPath}
     $propagation = $activation.baseline.propagation
     $activationPin = @{path=$activationPath;sha256=(Get-VoidAgentFileHash -Path $activationPath)}
@@ -353,11 +349,9 @@ function Invoke-VoidAgentWorkspaceDeployment {
         @{path=$propagation.PlanPath;sha256=$propagation.PlanSha256}
         $qualificationHandler
         $cutoverHandler
-        if ($remoteCleanupPin) { $remoteCleanupPin }
         foreach ($inputPin in @($policy['inputs'] | Where-Object { $_ })) {
             Get-DeployPinnedFile $policyDirectory $inputPin.path $inputPin.sha256
         }
-        foreach ($member in $members) { $member.policy }
     )
     $authorityFiles = @($activationPin,@{path=$workplace.definitionPath;sha256=$workplace.governance.definitionSha256}) + $deploymentPins
     Assert-DeployAuthority
@@ -371,6 +365,9 @@ function Invoke-VoidAgentWorkspaceDeployment {
     try {
         if (Test-Path -LiteralPath $statePath) {
             $state = Read-DeployMap $statePath
+            if ($state['sourceMode'] -cne 'reconciled-branch') {
+                throw 'This legacy deployment is read-only. Reconcile its recorded effects before opening a new delivery.'
+            }
             if ($state.id -cne $DeploymentId -or $state.workspaceId -cne $workplace.workplaceId -or
                 $state.requestHash -cne $requestHash -or $state.authorityHash -cne $authorityHash) {
                 throw 'Deployment identity or authority changed. Preserve the recorded effects.'
@@ -379,7 +376,7 @@ function Invoke-VoidAgentWorkspaceDeployment {
             if ($state.phase -cne 'cutover_pending' -and $activationPin.sha256 -cne $expectedSelection) {
                 throw 'The selected installation changed outside the approved deployment cutover.'
             }
-            if ($state.status -eq 'completed') { Invoke-DeployCleanup; return $state }
+            if ($state.status -eq 'completed') { return $state }
             if ($state.status -eq 'cancelled') { return $state }
             if ($Action -eq 'cancel') {
                 if ($state.phase -cnotin 'preflight','qualification') { throw 'Deployment has delivery intent or effects and cannot be cancelled automatically.' }
@@ -407,6 +404,7 @@ function Invoke-VoidAgentWorkspaceDeployment {
             Assert-DeployCoverage $current $members
             $state = @{
                 contractId='void.workspace-deployment/1'; id=$DeploymentId; workspaceId=$workplace.workplaceId
+                sourceMode='reconciled-branch'
                 primaryProject=$policy.primaryProfileId; requestHash=$requestHash; authorityHash=$authorityHash
                 activationBefore=$activationPin.sha256; activationAfter=$null
                 policySha256=(Get-VoidAgentFileHash -Path $policyPath); expectedGeneration=$current.generation
@@ -496,7 +494,6 @@ function Invoke-VoidAgentWorkspaceDeployment {
                 $state.status = 'completed'
                 $state.phase = 'completed'
                 Save-DeployState
-                Invoke-DeployCleanup
             }
         } catch {
             $state.failure = $_.Exception.Message

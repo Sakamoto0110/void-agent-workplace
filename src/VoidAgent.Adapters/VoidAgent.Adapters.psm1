@@ -284,7 +284,7 @@ function Get-VoidAgentSkills {
     }
 
     $selection = @(if (!$SuppressSkills) {
-        $plan.Skills | Where-Object { -not $Name -or $_.Name -ceq $Name } | Sort-Object Name
+        $plan.Skills | Where-Object { !$Name -or $_.Name -ceq $Name } | Sort-Object Name
     })
     if ($Name -and $selection.Count -ne 1) {
         throw "Skill '$Name' is not available for agent '$Agent' in profile '$($plan.Profile.id)'. Use skills list."
@@ -578,8 +578,9 @@ function Install-VoidAgentProfileAdapter {
             'baseline.ps1'
             'shared-store.ps1'
             'workspace-cleanup.ps1'
-            'worktree-closure.ps1'
             'workspace-deployment.ps1'
+            'worktree-release.ps1'
+            'worktree-links.ps1'
             'checkdocs.ps1'
             'installation.ps1'
             'activation.ps1'

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "local-project",
-  "revision": "1",
+  "revision": "2",
   "displayName": "Local Git project",
   "composition": "composition.json",
   "adapterRegistry": "adapter-registry.json",

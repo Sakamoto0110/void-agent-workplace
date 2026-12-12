@@ -12,21 +12,63 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["profileId", "consumerId", "dependsOn"],
+        "required": ["profileId", "consumerId", "dependsOn", "delivery"],
         "properties": {
           "profileId": { "$ref": "#/$defs/id" },
           "consumerId": { "$ref": "#/$defs/id" },
-          "dependsOn": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
+          "dependsOn": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+          "delivery": { "$ref": "#/$defs/delivery" },
+          "postDeployment": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["localBranch", "worktrees"],
+            "properties": {
+              "localBranch": { "enum": ["report", "retain"] },
+              "worktrees": { "enum": ["report", "retain"] }
+            }
+          }
         }
       }
     },
     "qualification": { "$ref": "#/$defs/handler" },
     "cutover": { "$ref": "#/$defs/handler" },
-    "inputs": { "type": "array", "items": { "$ref": "#/$defs/handler" } },
-    "remoteTopicDeletionApproval": { "$ref": "#/$defs/handler" }
+    "inputs": { "type": "array", "items": { "$ref": "#/$defs/handler" } }
   },
   "$defs": {
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "repository", "remote", "base", "expectedChecks", "mergeMethod"],
+      "properties": {
+        "provider": { "const": "github" },
+        "repository": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*$" },
+        "remote": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "base": { "type": "string", "minLength": 1 },
+        "mergeMethod": { "enum": ["merge", "squash", "rebase"] },
+        "expectedChecks": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object", "additionalProperties": false, "required": ["name", "appId"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "appId": { "type": "integer", "minimum": 1 }
+                }
+              },
+              {
+                "type": "object", "additionalProperties": false, "required": ["context", "creatorId"],
+                "properties": {
+                  "context": { "type": "string", "minLength": 1 },
+                  "creatorId": { "type": "integer", "minimum": 1 }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "handler": {
       "type": "object",
       "additionalProperties": false,

@@ -1,12 +1,11 @@
 {
   "schemaVersion": 1,
   "profileId": "local-project",
-  "profileRevision": "1",
+  "profileRevision": "2",
   "capabilities": [
     { "id": "project-binding", "version": "2" },
     { "id": "skill-discovery", "version": "1" },
     { "id": "versioning", "version": "2" },
-    { "id": "validation-workspace", "version": "1" },
-    { "id": "worktree-closure", "version": "1" }
+    { "id": "validation-workspace", "version": "1" }
   ]
 }

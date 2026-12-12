@@ -134,9 +134,8 @@ must be reported as unavailable, rather than silently replaced.
 
 Before creating a separate folder, clone, worktree, or build tree to validate or
 test, load `void-validation-workspace` when the catalog lists it.
-If this task will create a temporary Git worktree, load `void-worktree-closure`
-when listed and use its creation entrypoint. Reuse it at the end of the creating
-task. Ordinary work in an existing checkout triggers neither closure nor a sweep.
+Record the purpose, owner, and exit condition before creating an additional
+worktree. Keep worktree closure and branch retirement separate decisions.
 
 Before an agent-run build or publish creates disposable intermediates, load
 `void-workspace-cleanup` when listed, including after the delivery worktree is gone.

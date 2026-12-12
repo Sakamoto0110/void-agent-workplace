@@ -4,20 +4,20 @@
   "agentId": "codex",
   "skills": [
     {
+      "id": "void-worktree-release",
+      "path": "skills/void-worktree-release",
+      "declaredName": "void-worktree-release",
+      "capabilities": [{ "id": "worktree-release", "version": "1" }],
+      "readContracts": ["void.worktree-release/1"],
+      "writeContracts": ["void.worktree-release/1"]
+    },
+    {
       "id": "void-workspace-deployment",
       "path": "skills/void-workspace-deployment",
       "declaredName": "void-workspace-deployment",
       "capabilities": [{ "id": "workspace-deployment", "version": "1" }],
       "readContracts": ["void.workspace-deployment/1"],
       "writeContracts": ["void.workspace-deployment/1"]
-    },
-    {
-      "id": "void-worktree-closure",
-      "path": "skills/void-worktree-closure",
-      "declaredName": "void-worktree-closure",
-      "capabilities": [{ "id": "worktree-closure", "version": "1" }],
-      "readContracts": ["void.worktree-closure/1"],
-      "writeContracts": ["void.worktree-closure/1"]
     },
     {
       "id": "void-baseline-propagation",

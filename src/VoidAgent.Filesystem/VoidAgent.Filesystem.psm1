@@ -168,11 +168,30 @@ function Get-VoidAgentFileHash {
     return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
 }
 
+function Test-VoidAgentCapabilityFreeze {
+    param(
+        [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Capability,
+        [Parameter(Mandatory)][string]$RuntimeRoot
+    )
+    $root = [IO.Path]::GetFullPath($RuntimeRoot)
+    if ((Split-Path -Leaf $root) -ceq 'runtime' -and
+        (Split-Path -Leaf (Split-Path -Parent $root)) -ceq 'scripts') {
+        $locator = Join-Path $root '../../runtime.json'
+        $source = (Read-VoidAgentJsonFile -Path $locator).Value.sourceRoot
+        if (![IO.Path]::IsPathFullyQualified([string]$source)) {
+            throw 'The installed runtime is missing its absolute source root.'
+        }
+        $root = [IO.Path]::GetFullPath($source)
+    }
+    return Test-Path -LiteralPath (Join-Path $root ".local/frozen-capabilities/$Capability")
+}
+
 Export-ModuleMember -Function @(
     'Get-VoidAgentDataRoot',
     'Get-VoidAgentFileHash',
     'Read-VoidAgentJsonFile',
     'Resolve-VoidAgentContainedPath',
+    'Test-VoidAgentCapabilityFreeze',
     'Test-VoidAgentRelativePath',
     'Write-VoidAgentJsonFile'
 )

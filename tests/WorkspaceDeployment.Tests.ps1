@@ -85,16 +85,11 @@ try {
             $data = ReadJson $path
             $data.profileId = $name
             if ($doc -eq 'composition.json') {
-                foreach ($cap in 'workspace-deployment','worktree-closure','baseline-management','baseline-propagation') {
+                foreach ($cap in 'workspace-deployment','baseline-management','baseline-propagation') {
                     $data.capabilities += @{id=$cap;version='1'}
                 }
             }
             WriteJson $path $data
-        }
-        WriteJson (Join-Path $memberProfile 'worktree-closure.json') @{
-            contractId='void.worktree-closure/1'; workspaceDeployment=$true
-            delivery=@{provider='github';remote='origin';repository="fixture/$name";base='main'
-                expectedChecks=@(@{name='build';appId=123});mergeMethod='merge'}
         }
         WriteJson (Join-Path $fixture "$name.provider.json") @{pulls=@();check='failure';denyMerge=$false;loseCreate=$false;loseMerge=$false}
         $members[$name] = @{root=$repo;profile=$profile;base=(Invoke-FixtureGit $repo @('rev-parse','HEAD'));tree=(Join-Path $fixture "$name-topic")}
@@ -102,16 +97,16 @@ try {
     foreach ($script in 'qualify.ps1','cutover.ps1','inspect.ps1') {
         Copy-Item -LiteralPath (Join-Path $tools $script) -Destination $policyRoot
     }
-    $remoteApproval = Join-Path $policyRoot 'remote-topic-approval.json'
-    WriteJson $remoteApproval @{
-        contractId='void.workspace-deployment/1'; workplaceId='fixture'; operation='delete-owned-remote-topics'
-        profileIds=@('consumer'); reference='Disposable provider fixture owner decision'
-    }
     WriteJson (Join-Path $policyRoot 'deployment.json') @{
         contractId='void.workspace-deployment/1';primaryProfileId='engine'
-        members=@(@{profileId='engine';consumerId='engine';dependsOn=@()},@{profileId='consumer';consumerId='consumer';dependsOn=@('engine')})
+        members=@(foreach ($name in $members.Keys) {
+            $definition = @{profileId=$name;consumerId=$name;dependsOn=@(if ($name -eq 'consumer') { 'engine' })
+                delivery=@{provider='github';remote='origin';repository="fixture/$name";base='main'
+                    expectedChecks=@(@{name='build';appId=123});mergeMethod='merge'}}
+            if ($name -ceq 'engine') { $definition.postDeployment = @{localBranch='report';worktrees='retain'} }
+            $definition
+        })
         qualification=(Pin (Join-Path $policyRoot 'qualify.ps1'));cutover=(Pin (Join-Path $policyRoot 'cutover.ps1'))
-        remoteTopicDeletionApproval=(Pin $remoteApproval)
     }
     WriteJson (Join-Path $definitions 'fixture/workplace.json') @{
         schemaVersion=1;id='fixture';revision='1';displayName='Workspace deployment fixture';platformVersion=$version;profileRevision='1'
@@ -150,7 +145,6 @@ try {
     [IO.File]::WriteAllText($approval,'Owner approval for the disposable deployment fixture.')
     Approve-VoidAgentBaseline @baseline -SnapshotId $initial -ApprovalReference $approval | Out-Null
     Set-VoidAgentBaseline @baseline -SnapshotId $initial -ExpectedGeneration 0 -Reason 'Fixture preimage' | Out-Null
-    $topicEntry = Join-Path $root 'scripts/worktree-closure.ps1'
     foreach ($name in $members.Keys) {
         $member = $members[$name]
         [IO.Directory]::CreateDirectory((Join-Path $member.root '.vaw/output')) | Out-Null
@@ -160,14 +154,15 @@ try {
             dimensions=@{configuration='Release'};outputRoots=@((Join-Path $member.root '.vaw/output'));projectionPath='.vaw/baseline.json'
         }
         Register-VoidAgentBaselineWorkspace @baseline -WorkspacePath $registration | Out-Null
-        $task = Run $member.root $topicEntry @('-Action','create','-RepositoryPath',$member.root,'-BindingsPath',$bindings,
-            '-ProfilesPath',$profiles,'-Task',$name,'-Branch',"work/$name",'-Kind','implementation','-Path',$member.tree,'-Reason','Fixture change')
-        Assert ($task.data.status -eq 'created') ("Task creation failed: " + ($task.data | ConvertTo-Json))
+        Invoke-FixtureGit $member.root @('worktree','add','-b',"feat/deliver-$name",$member.tree) | Out-Null
         [IO.File]::WriteAllText((Join-Path $member.tree 'PROJECT.md'),"$name candidate")
         Invoke-FixtureGit $member.tree @('add','--','PROJECT.md')
-        $legacy = Run $member.root $topicEntry @('-Action','close','-RepositoryPath',$member.root,'-BindingsPath',$bindings,
-            '-ProfilesPath',$profiles,'-Task',$name,'-Message','Attempt legacy release')
-        Assert ($legacy.exit -ne 0 -and $legacy.data.message -match 'workspace deployment') 'Legacy closure bypassed enrollment.'
+        Invoke-FixtureGit $member.tree @('commit','-m',"Reconcile $name") | Out-Null
+        $member.head = Invoke-FixtureGit $member.tree @('rev-parse','HEAD')
+        if ($name -eq 'consumer') {
+            Invoke-FixtureGit $member.root @('worktree','remove','--',$member.tree)
+            Assert (!(Test-Path -LiteralPath $member.tree)) 'Fixture checkout must close before deployment.'
+        }
     }
     $packages = [ordered]@{}
     foreach ($name in $members.Keys) {
@@ -178,6 +173,11 @@ try {
                 WorkplaceId='fixture'; WorkplacesPath=$definitions; BindingsPath=$bindings
             }
             Install-VoidAgentProfileAdapter @install | Out-Null
+            # Use a fixture-owned freeze marker, independent of the live installation.
+            $locator = Join-Path $destination 'project-binding/runtime.json'
+            $fixtureRuntime = ReadJson $locator
+            $fixtureRuntime.sourceRoot = Join-Path $fixture 'installation'
+            WriteJson $locator $fixtureRuntime
             $packages["$name/$agent"] = $destination
         }
     }
@@ -196,8 +196,8 @@ try {
             propagation=@{PlanPath=$planPath;PlanSha256=(Pin $planPath).sha256}}
     }
     $requestPath = Join-Path $fixture 'request.json'
-    WriteJson $requestPath @{contractId='void.workspace-deployment/1';id='combined-release';projects=@(
-        foreach ($name in $members.Keys) { @{profileId=$name;branch="work/$name";commit=$members[$name].base;task=$name;message="Deliver $name"} }
+    WriteJson $requestPath @{contractId='void.workspace-deployment/1';id='combined-release';sourceMode='reconciled-branch';projects=@(
+        foreach ($name in $members.Keys) { @{profileId=$name;branch="feat/deliver-$name";commit=$members[$name].head} }
     )}
     $argsRun = @('deploy','run','-ActivationPath',$activationPath,'-RequestPath',$requestPath)
     $deployRoot = Join-Path $workplace '.local/vaw/workspace-deployments'
@@ -211,6 +211,22 @@ try {
     $entry = Join-Path $packages['engine/codex'] 'project-binding/vaw.ps1'
     $entryClaude = Join-Path $packages['engine/claude'] 'project-binding/vaw.ps1'
     $caller = $members.engine.root
+    $argsPlan = @('deploy','cleanup-plan','-ActivationPath',$activationPath,'-DeploymentId','combined-release')
+    $legacyFreeze = Join-Path $fixture 'installation/.local/frozen-capabilities/worktree-closure'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $legacyFreeze)) | Out-Null
+    [IO.File]::WriteAllText($legacyFreeze,'Fixture freeze for the retired capability')
+    $argsStatus = @('deploy','status','-ActivationPath',$activationPath)
+    $initialStatus = Run $caller $entry $argsStatus
+    Assert ($initialStatus.exit -eq 0 -and !$initialStatus.data.deploymentHeld -and $initialStatus.data.worktreeClosureFrozen) 'The legacy marker incorrectly held deployment.'
+    $empty = Run $caller $entry $argsPlan
+    Assert ($empty.exit -eq 0 -and $empty.data.status -ceq 'not_started' -and !(Test-Path -LiteralPath $deployRoot)) 'An empty plan created deployment state.'
+    $legacyPath = Join-Path $fixture 'legacy.json'
+    $legacy = ReadJson $requestPath
+    $legacy.Remove('sourceMode')
+    $legacy.projects[0]['task'] = 'legacy-task'
+    WriteJson $legacyPath $legacy
+    $refused = Run $caller $entry @('deploy','run','-ActivationPath',$activationPath,'-RequestPath',$legacyPath)
+    Assert ($refused.exit -ne 0 -and !(Test-Path -LiteralPath $deployRoot)) 'Legacy worktree request opened a deployment.'
     $blocker = Join-Path $fixture 'qualification-fails'
     [IO.File]::WriteAllText($blocker,'fail')
     $failed = Run $caller $entry $argsRun
@@ -218,6 +234,12 @@ try {
         "Expected pre-PR qualification failure: " + ($failed.data | ConvertTo-Json -Depth 12))
     Assert ((ReadJson (Join-Path $fixture 'engine.provider.json')).pulls.Count -eq 0) 'Failed qualification opened a PR.'
     [IO.File]::Delete($blocker)
+    Provider consumer @{deleteBranchOnMerge=$true}
+    $unsafe = Run $caller $entry $argsRun
+    Assert ($unsafe.data.phase -eq 'delivery' -and $unsafe.data.failure -match 'Automatic branch deletion' -and
+        @(Invoke-FixtureGit (Join-Path $fixture 'engine.git') @('branch','--list','feat/deliver-engine')).Count -eq 0) (
+        'Automatic provider branch deletion must block the entire batch before push.')
+    Provider consumer @{deleteBranchOnMerge=$false}
     Provider engine @{check='success';loseCreate=$true}
     $lost = Run $caller $entryClaude $argsRun
     Assert ($lost.data.phase -eq 'delivery' -and $lost.data.failure -match 'lost create response') (
@@ -241,6 +263,9 @@ try {
     $denied = Run $caller $entry $argsRun
     Assert ($denied.data.projects.engine.mergeCommit -and !$denied.data.projects.consumer.mergeCommit) 'Partial merge was not reconciled.'
     Assert ((Get-VoidAgentBaseline @baseline).generation -eq 1) 'Partial merge changed the baseline.'
+    $partialPlan = Run $caller $entry $argsPlan
+    Assert ($partialPlan.exit -eq 0 -and $partialPlan.data.status -ceq 'held' -and
+        $partialPlan.data.reason -ceq 'deployment_not_completed' -and !$partialPlan.data.projects.Count) 'A partial deployment opened closing review.'
     Provider consumer @{denyMerge=$false}
     $dirtyPath = Join-Path $members.consumer.root 'PROJECT.md'
     $original = [IO.File]::ReadAllBytes($dirtyPath)
@@ -274,16 +299,49 @@ try {
         $member = $members[$name]
         $observed = Invoke-FixtureGit $member.root @('rev-parse','HEAD')
         Assert ($observed -eq (Invoke-FixtureGit (Join-Path $fixture "$name.git") @('rev-parse','main'))) "Local and remote base differ for '$name'."
-        Assert (!(Test-Path -LiteralPath $member.tree)) "Owned worktree for '$name' was not released."
-        Assert (@(Invoke-FixtureGit $member.root @('branch','--list',"work/$name")).Count -eq 0) "Owned local branch for '$name' was not released."
+        Assert ((Test-Path -LiteralPath $member.tree) -eq ($name -eq 'engine')) "Deployment changed the task checkout for '$name'."
+        $ref = "refs/heads/feat/deliver-$name"
+        Assert ((Invoke-FixtureGit $member.root @('rev-parse','--verify',$ref)) -eq $member.head) "Deployment changed the local topic for '$name'."
+        Assert ((Invoke-FixtureGit (Join-Path $fixture "$name.git") @('rev-parse','--verify',$ref)) -eq $member.head) "Deployment changed the remote topic for '$name'."
         Assert ((ReadJson (Join-Path $fixture "$name.provider.json")).pulls.Count -eq 1) 'Retry duplicated PR creation.'
     }
-    Assert ($completed.data.projects.engine.cleanup.remoteTopic -eq 'retained' -and
-        $completed.data.projects.consumer.cleanup.remoteTopic -eq 'deleted') 'Remote cleanup did not honor its per-member approval.'
-    Assert (@(Invoke-FixtureGit (Join-Path $fixture 'engine.git') @('branch','--list','work/engine')).Count -eq 1 -and
-        @(Invoke-FixtureGit (Join-Path $fixture 'consumer.git') @('branch','--list','work/consumer')).Count -eq 0) 'Remote ref evidence differs from the cleanup report.'
     $again = Run $caller $entryClaude $argsRun
     Assert ($again.data.status -eq 'completed' -and (Get-VoidAgentBaseline @baseline).generation -eq 2) 'Replay advanced baseline a second time.'
+    $hold = Join-Path $fixture 'installation/.local/frozen-capabilities/workspace-deployment'
+    [IO.File]::WriteAllText($hold,'Fixture owner hold on deployment')
+    $stateFile = Join-Path $deployRoot 'combined-release/state.json'
+    $beforePlan = (Pin $stateFile).sha256
+    foreach ($action in 'run','requalify','cancel') {
+        $blocked = Run $caller $entry (@('deploy',$action) + $argsRun[2..($argsRun.Count-1)])
+        Assert ($blocked.exit -ne 0 -and $blocked.data.message -match 'held by the owner') "Deployment action '$action' ran during the hold."
+    }
+    $heldStatus = Run $caller $entry $argsStatus
+    Assert ($heldStatus.exit -eq 0 -and $heldStatus.data.status -ceq 'held' -and $heldStatus.data.deploymentHeld) 'The status route did not report the deployment hold.'
+    $plan = Run $caller $entryClaude $argsPlan
+    Assert ($plan.exit -eq 0 -and $plan.data.status -ceq 'report' -and $plan.data.deploymentHeld -and $plan.data.worktreeClosureFrozen) (
+        'The installed cleanup plan could not report under the hold: ' + ($plan.data | ConvertTo-Json -Depth 12))
+    $engine = $plan.data.projects.engine
+    $consumer = $plan.data.projects.consumer
+    Assert ($engine.integration -ceq 'verified' -and $engine.localBranch.reason -ceq 'checked_out' -and
+        $engine.worktrees.Count -eq 1 -and $engine.worktrees[0].status -ceq 'retained') 'A checked-out branch or retained worktree was misclassified.'
+    Assert ($consumer.integration -ceq 'verified' -and $consumer.localBranch.status -ceq 'review' -and
+        $consumer.localBranch.reason -ceq 'active_use_unverified' -and $consumer.remoteBranch.status -ceq 'retained' -and
+        !$consumer.worktrees.Count) 'The closed member did not report the exact merged branch for review.'
+    Assert ((Pin $stateFile).sha256 -ceq $beforePlan -and (Test-Path -LiteralPath $members.engine.tree) -and
+        (Invoke-FixtureGit $members.consumer.root @('rev-parse','refs/heads/feat/deliver-consumer')) -ceq $members.consumer.head -and
+        (Invoke-FixtureGit (Join-Path $fixture 'consumer.git') @('rev-parse','refs/heads/feat/deliver-consumer')) -ceq $members.consumer.head) (
+        'Closing review modified a deployment record, checkout, or topic.')
+    Invoke-FixtureGit $members.consumer.root @('branch','--force','feat/deliver-consumer',$members.consumer.base) | Out-Null
+    $moved = Run $caller $entry $argsPlan
+    Assert ($moved.exit -eq 0 -and $moved.data.projects.consumer.localBranch.reason -ceq 'local_topic_moved') 'The plan missed a changed local branch tip.'
+    $resumedWorktree = Join-Path $fixture 'consumer follow-up'
+    Invoke-FixtureGit $members.consumer.root @('worktree','add',$resumedWorktree,'feat/deliver-consumer') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $resumedWorktree 'uncommitted.txt'),'Work resumed after deployment')
+    $resumedWork = Run $caller $entry $argsPlan
+    $observedConsumer = $resumedWork.data.projects.consumer
+    Assert ($resumedWork.exit -eq 0 -and $observedConsumer.localBranch.reason -ceq 'checked_out' -and
+        $observedConsumer.worktrees[0].gitState -ceq 'blocked' -and $observedConsumer.worktrees[0].reason -match 'dirty') (
+        'The plan missed a dirty worktree registered after deployment.')
     Write-Output "Workspace deployment passed $count assertions. Evidence: $fixture"
 } finally {
     foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name]) }

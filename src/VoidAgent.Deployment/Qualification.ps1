@@ -35,7 +35,7 @@ function Get-DeployWorkspaceSource($Member, $Item, [string]$Directory, [string]$
     } else {
         $tree = $Item.tree
         $commit = $Item.base
-        if ($Item.task -and !$Item.mergeCommit) {
+        if ($Item.topic -and !$Item.mergeCommit) {
             $commit = Invoke-DeployGit $Member.root @('-c','user.name=VAW qualification','-c','user.email=vaw@example.invalid',
                 '-c','commit.gpgsign=false','commit-tree',$tree,'-p',$Item.base,'-p',$Item.head,'-m','Simulated workspace deployment merge')
         }

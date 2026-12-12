@@ -126,6 +126,27 @@ try {
     $record = Read-Json (Join-Path $prepared.generation 'update.json')
     Assert ($record.checkId -ceq $fresh.checkId -and !$record.unchecked) 'The preparation did not record its check.'
 
+    $preparedPath = Join-Path $prepared.generation 'prepared-update.json'
+    $receipt = Read-Json $preparedPath
+    $candidateManifest = Join-Path $receipt.selection.packages[0] 'void-package.json'
+    $candidateInventory = $receipt.selection.packageInventoryPath
+    $candidateBytes = [IO.File]::ReadAllBytes($candidateManifest)
+    $inventoryBytes = [IO.File]::ReadAllBytes($candidateInventory)
+    $receiptBytes = [IO.File]::ReadAllBytes($preparedPath)
+    $legacyCandidate = Read-Json $candidateManifest
+    $legacyCandidate.capabilities += @{id='worktree-closure';version='1'}
+    Write-Json $legacyCandidate $candidateManifest
+    $updatedInventory = Read-Json $candidateInventory
+    $updatedInventory.files[$candidateManifest] = Hash $candidateManifest
+    Write-Json $updatedInventory $candidateInventory
+    $receipt.selection.packageInventorySha256 = Hash $candidateInventory
+    Write-Json $receipt $preparedPath
+    $refusedCandidate = Vaw @('update', '-Apply', '-Id', 'trio') 1
+    Assert ($refusedCandidate.message -match 'retired capability' -and (Hash $activationPath) -ceq $originalActivation) 'Apply accepted a legacy package.'
+    [IO.File]::WriteAllBytes($candidateManifest,$candidateBytes)
+    [IO.File]::WriteAllBytes($candidateInventory,$inventoryBytes)
+    [IO.File]::WriteAllBytes($preparedPath,$receiptBytes)
+
     # 6. A failing apply restores the selection, registries and skill links.
     $stray = Join-Path $folder 'stray'
     New-Item -ItemType Directory -Path $stray | Out-Null; FixtureGit $stray @('init', '--quiet')
@@ -147,9 +168,22 @@ try {
     Assert ($status.generation -ceq (Split-Path -Leaf $prepared.generation) -and $status.packages.inventory -ceq 'ok') 'Status does not see the applied generation.'
 
     # 8. Rollback returns to the previous selection and links; a second rollback is refused.
+    $legacyManifest = Join-Path $packages[0] 'void-package.json'
+    $originalManifest = [IO.File]::ReadAllBytes($legacyManifest)
+    $legacyPackage = Read-Json $legacyManifest
+    $legacyPackage.capabilities += @{id='worktree-closure';version='1'}
+    Write-Json $legacyPackage $legacyManifest
+    $activeHash = Hash $activationPath
+    $refusedRollback = Vaw @('rollback', '-Id', 'trio') 1
+    Assert ($refusedRollback.message -match 'retired capability' -and (Hash $activationPath) -ceq $activeHash) 'Rollback accepted a legacy package.'
+    [IO.File]::WriteAllBytes($legacyManifest,$originalManifest)
+    $window = Join-Path $vaw '.local/maintenance-window.json'
+    Write-Json @{status='completed';generation='another-installation'} $window
+    $otherWindow = Hash $window
     $rolled = Vaw @('rollback', '-Id', 'trio')
     Assert ($rolled.status -ceq 'rolled_back' -and (Hash $activationPath) -ceq $originalActivation -and
         (Hash (Join-Path (Split-Path -Parent $bindings) 'workplace-bindings.json')) -ceq $originalRegistry) 'Rollback did not restore the previous selection and registry.'
+    Assert ((Hash $window) -ceq $otherWindow) 'Rollback overwrote the maintenance record of another installation.'
     if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'Rollback did not restore the skill link.' }
     $again = Vaw @('rollback', '-Id', 'trio') 1
     Assert ($again.message -match 'already rolled back') 'A second rollback was not refused.'

@@ -1,5 +1,7 @@
-function Invoke-DeployGit([string]$Root, [string[]]$Arguments) {
-    $output = & git --no-optional-locks -C $Root -c core.fsmonitor=false -c core.untrackedCache=false @Arguments 2>&1
+function Invoke-DeployGit([string]$Root, [string[]]$Arguments, [switch]$ReadOnly) {
+    $options = @('--no-optional-locks')
+    if ($ReadOnly) { $options += @('--no-lazy-fetch', '--no-replace-objects') }
+    $output = & git @options -C $Root -c core.fsmonitor=false -c core.untrackedCache=false @Arguments 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Git $($Arguments[0]) failed in '$Root': $($output -join ' ')" }
     if ($Arguments[0] -ceq 'status' -and @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count) {
         throw "Git could not inspect all files at '$Root'."
@@ -14,6 +16,17 @@ function Get-DeployRemoteTip($Member, [string]$Ref, [switch]$Optional) {
         throw "Remote ref '$Ref' could not be verified for '$($Member.id)'."
     }
     return $Matches[1]
+}
+
+function Get-DeployBoundUrl([string]$Root, $Delivery, [switch]$Push) {
+    $arguments = @('remote','get-url','--all')
+    if ($Push) { $arguments += '--push' }
+    $urls = @(Invoke-DeployGit $Root ($arguments + $Delivery.remote))
+    if ($urls.Count -ne 1 -or $urls[0] -cnotmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)' -or
+        (ConvertTo-VoidAgentRemoteIdentity -RemoteUrl $urls[0]) -ine "remote:github.com/$($Delivery.repository)") {
+        throw 'The configured Git destination differs from the bound delivery repository.'
+    }
+    return $urls[0]
 }
 
 function Test-DeployAncestor([string]$Root, [string]$Ancestor, [string]$Tip) {
@@ -34,20 +47,20 @@ function Get-DeployBase($Member) {
     return $tip
 }
 
-function Assert-DeployCheckout([string]$Root, [string]$Branch, [switch]$Clean) {
+function Assert-DeployCheckout([string]$Root, [string]$Branch, [switch]$Clean, [switch]$ReadOnly) {
     Assert-DeployPath $Root
-    $actualRoot = [IO.Path]::GetFullPath((Invoke-DeployGit $Root @('rev-parse','--show-toplevel')))
+    $actualRoot = [IO.Path]::GetFullPath((Invoke-DeployGit $Root @('rev-parse','--show-toplevel') -ReadOnly:$ReadOnly))
     if ($actualRoot -ne $Root) { throw "Git checkout root changed: '$Root'." }
-    $actual = Invoke-DeployGit $Root @('branch','--show-current')
+    $actual = Invoke-DeployGit $Root @('branch','--show-current') -ReadOnly:$ReadOnly
     if ($actual -cne $Branch) { throw "Expected branch '$Branch' at '$Root', observed '$actual'." }
-    $admin = Invoke-DeployGit $Root @('rev-parse','--path-format=absolute','--absolute-git-dir')
+    $admin = Invoke-DeployGit $Root @('rev-parse','--path-format=absolute','--absolute-git-dir') -ReadOnly:$ReadOnly
     foreach ($name in 'index.lock','MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer','BISECT_START') {
         if (Test-Path -LiteralPath (Join-Path $admin $name)) { throw "Git is busy at '$Root': $name." }
     }
-    if ($Clean -and (Invoke-DeployGit $Root @('status','--porcelain=v1','--untracked-files=all'))) {
+    if ($Clean -and (Invoke-DeployGit $Root @('status','--porcelain=v1','--untracked-files=all') -ReadOnly:$ReadOnly)) {
         throw "The checkout is dirty: '$Root'."
     }
-    if ($Clean -and (Invoke-DeployGit $Root @('ls-files','-v') | Where-Object { $_ -cmatch '^[a-zS] ' })) {
+    if ($Clean -and (Invoke-DeployGit $Root @('ls-files','-v') -ReadOnly:$ReadOnly | Where-Object { $_ -cmatch '^[a-zS] ' })) {
         throw "The checkout has hidden index entries: '$Root'."
     }
 }
@@ -60,34 +73,27 @@ function Assert-DeployBaseTracking($Member) {
     }
 }
 
-function Test-DeployUpstream($Member, $Selection, [string]$Checkout, [string]$TopicHead) {
-    $ref = "refs/heads/$($Selection.branch)"
-    $upstream = [string](Invoke-DeployGit $Checkout @('for-each-ref','--format=%(upstream:remotename) %(upstream:remoteref)',$ref))
-    $remoteTip = Get-DeployRemoteTip $Member $ref -Optional
-    if ($upstream.Trim() -and $upstream -cne "$($Member.remote) $ref") {
-        throw "Unexpected upstream '$upstream' for '$($Member.id)/$($Selection.branch)'."
+function Assert-DeployTopic($Member, $Item) {
+    $ref = "refs/heads/$($Item.branch)"
+    if ((Invoke-DeployGit $Member.root @('show-ref','--verify','--hash',$ref)) -cne $Item.head) {
+        throw "The reviewed delivery branch moved for '$($Member.id)'."
     }
-    if ($remoteTip -and $remoteTip -cne $TopicHead) {
+    $upstream = [string](Invoke-DeployGit $Member.root @('for-each-ref','--format=%(upstream:remotename) %(upstream:remoteref)',$ref))
+    $remoteTip = Get-DeployRemoteTip $Member $ref -Optional
+    $topicUpstream = "$($Member.remote) $ref"
+    if ($upstream.Trim() -and $upstream -cnotin @($topicUpstream, "$($Member.remote) refs/heads/$($Member.baseBranch)")) {
+        throw "Unexpected upstream '$upstream' for '$($Member.id)/$($Item.branch)'."
+    }
+    if ($remoteTip -and $remoteTip -cne $Item.head) {
         throw "The selected topic already exists at a different remote commit for '$($Member.id)'."
     }
-    if ($upstream.Trim() -and !$remoteTip) { throw "The configured upstream for '$($Member.id)' is missing." }
-}
-
-function Invoke-DeployTask($Member, $Selection, [string]$Step, [string]$Head, [string]$Base) {
-    $parameters = @{
-        Action='deployment'; DeploymentStep=$Step; RepositoryPath=$Member.root; Task=$Selection.task
-        BindingsPath=$bindingsPath; ProfilesPath=$profilesPath; ExpectedHead=$Head; ExpectedBase=$Base
-        Message=[string]$Selection.message
+    if (!$remoteTip -and ($Item.delivered -or $upstream -ceq $topicUpstream)) {
+        throw "The expected remote delivery branch for '$($Member.id)' is missing."
     }
-    if ($Step -eq 'release' -and $remoteCleanup -and $Member.id -cin $remoteCleanup.profileIds) {
-        $parameters.AllowRemoteTopicDeletion = $true
-    }
-    Invoke-VoidAgentTaskWorktree @parameters
 }
 
 function Get-DeploySources {
     $resolved = [ordered]@{}
-    # Inspect every checkout and the selected inputs before preparing any commit.
     foreach ($member in $members) {
         $selection = $request.projects | Where-Object profileId -CEQ $member.id
         Assert-DeployCheckout $member.root $member.baseBranch -Clean
@@ -95,43 +101,22 @@ function Get-DeploySources {
         $base = Get-DeployBase $member
         $canonical = Invoke-DeployGit $member.root @('rev-parse','HEAD')
         if (!(Test-DeployAncestor $member.root $canonical $base)) { throw "The canonical base has unpublished work for '$($member.id)'." }
-        $checkout = $member.root
-        $head = $selection.commit
-        if ($selection.branch -ceq $member.baseBranch) {
-            if ($selection['task'] -or $selection['message'] -or $head -cne $base) {
-                throw "An unchanged member must select the observed base commit for '$($member.id)'."
-            }
-        } else {
-            if (!$selection['task']) { throw "The topic for '$($member.id)' needs an owned implementation task." }
-            $taskArgs = @{Action='status'; RepositoryPath=$member.root; Task=$selection.task; BindingsPath=$bindingsPath; ProfilesPath=$profilesPath}
-            $task = Invoke-VoidAgentTaskWorktree @taskArgs
-            if ($task -is [System.Collections.IDictionary] -or $task.phase -ne 'open' -or $task.kind -ne 'implementation' -or $task.branch -cne $selection.branch) {
-                throw "The selected task for '$($member.id)' is not an open implementation checkout on '$($selection.branch)'."
-            }
-            $checkout = $task.path
-            Assert-DeployCheckout $checkout $selection.branch
-            $actual = Invoke-DeployGit $checkout @('rev-parse','HEAD')
-            $recoveringCommit = $task.parent -ceq $head -and $task.tree -and $selection['message'] -and
-                (Invoke-DeployGit $checkout @('rev-parse','HEAD^{tree}')) -ceq $task.tree -and
-                (Invoke-DeployGit $checkout @('show','-s','--format=%P','HEAD')) -ceq $head
-            if ($actual -cne $head -and !$recoveringCommit) {
-                throw "The selected topic moved for '$($member.id)': expected $head, observed $actual."
-            }
-            Test-DeployUpstream $member $selection $checkout $actual
-            if (!(Test-DeployAncestor $member.root $task.start $base)) { throw "The topic for '$($member.id)' starts outside the observed base." }
+        $topic = $selection.branch -cne $member.baseBranch
+        if ($topic) {
+            Invoke-DeployGit $member.root @('check-ref-format',"refs/heads/$($selection.branch)") | Out-Null
+        } elseif ($selection.commit -cne $base) {
+            throw "An unchanged member must select the observed base commit for '$($member.id)'."
         }
         $resolved[$member.id] = @{
-            profileId=$member.id; branch=$selection.branch; task=$selection['task']; message=$selection['message']
-            requestedCommit=$head; head=$head; base=$base; checkout=$checkout; tree=$null
-            delivered=$false; pr=$null; mergeCommit=$null; qualifiedBase=$null; synchronized=$null; cleanup=$null
+            profileId=$member.id; branch=$selection.branch; topic=$topic
+            head=$selection.commit; base=$base; tree=$null
+            delivered=$false; pr=$null; mergeCommit=$null; qualifiedBase=$null; synchronized=$null
         }
+        if ($topic) { Assert-DeployTopic $member $resolved[$member.id] }
     }
     foreach ($member in $members) {
         $item = $resolved[$member.id]
-        if ($item.task) {
-            $prepared = Invoke-DeployTask $member $item prepare
-            if ($prepared.status -cne 'prepared') { throw "Could not prepare '$($member.id)'." }
-            $item.head = $prepared.head
+        if ($item.topic) {
             $item.tree = Invoke-DeployGit $member.root @('merge-tree','--write-tree',$item.base,$item.head)
         } else {
             $item.tree = Invoke-DeployGit $member.root @('rev-parse',"$($item.base)^{tree}")
@@ -159,12 +144,7 @@ function Assert-DeployRefs {
                 throw "The synchronized primary checkout moved for '$($member.id)'."
             }
         }
-        if ($item.task) {
-            Assert-DeployCheckout $item.checkout $item.branch -Clean
-            if ((Invoke-DeployGit $item.checkout @('rev-parse','HEAD')) -cne $item.head) {
-                throw "Qualified topic head changed for '$($member.id)'."
-            }
-        }
+        if ($item.topic) { Assert-DeployTopic $member $item }
     }
 }
 
@@ -173,13 +153,10 @@ function Update-DeployQualificationInputs {
     foreach ($member in $members) {
         $item = $state.projects[$member.id]
         $copy = @{} + $item
-        if ($item.task) {
-            Assert-DeployCheckout $item.checkout $item.branch -Clean
-            if ((Invoke-DeployGit $item.checkout @('rev-parse','HEAD')) -cne $item.head) {
-                throw "The reviewed topic changed for '$($member.id)'. Reconcile it before replacing the deployment."
-            }
+        if ($item.topic) {
+            Assert-DeployTopic $member $item
             if ($item.delivered -and !$item.mergeCommit) {
-                $observed = Invoke-DeployTask $member $item observe $item.head
+                $observed = Get-DeployMergeResult $member $item
                 if ($observed.status -eq 'delivery_replaced') { throw "The remote topic changed for '$($member.id)'." }
                 if ($observed.status -eq 'merged') { $copy.mergeCommit = $observed.mergeCommit }
             }
@@ -190,11 +167,11 @@ function Update-DeployQualificationInputs {
         $copy.base = $tip
         $copy.qualifiedBase = if ($copy.mergeCommit) { $tip }
         $copy.synchronized = $null
-        if ($copy.task -and !$copy.mergeCommit) {
+        if ($copy.topic -and !$copy.mergeCommit) {
             $copy.tree = Invoke-DeployGit $member.root @('merge-tree','--write-tree',$tip,$item.head)
         } else {
             $copy.tree = Invoke-DeployGit $member.root @('rev-parse',"$tip^{tree}")
-            if (!$copy.task) { $copy.head = $tip }
+            if (!$copy.topic) { $copy.head = $tip }
         }
         if ($copy.tree -isnot [string] -or $copy.tree -cnotmatch '^[a-f0-9]{40}([a-f0-9]{24})?$') {
             throw "The refreshed merge simulation did not yield a valid tree for '$($member.id)'."
