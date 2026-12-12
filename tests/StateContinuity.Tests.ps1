@@ -44,7 +44,8 @@ try {
         -ProfileId sample `
         -ProfileRevision 1
     Assert-Equal 'ready' $record.payload.state 'New workflow state mismatch.'
-    Assert-Equal '0.13.0.0' $record.platformVersion 'Workflow platform version mismatch.'
+    $platformVersion = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../version.json') -Raw | ConvertFrom-Json).version
+    Assert-Equal $platformVersion $record.platformVersion 'Workflow platform version mismatch.'
     $record = Move-VoidAgentWorkflowRecord `
         -Record $record -DefinitionPath $definitionPath -Event start `
         -AgentId codex -AdapterId void-workflow -Reason 'Start test.' -ExpectedRevision 0
