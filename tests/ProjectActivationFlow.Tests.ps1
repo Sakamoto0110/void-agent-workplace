@@ -65,6 +65,11 @@ try {
     Assert ($catalog.complete -and $package.profileRevision -ceq $localProfile.revision -and
         'validation-workspace' -cin $catalog.capabilityIds -and 'worktree-closure' -cnotin $package.capabilities.id -and
         'void-worktree-closure' -cnotin $catalog.skills.name) 'The local package did not honor the migrated profile.'
+    $localCheck = Invoke-JsonCli $command @('check','-Id','local')
+    Assert ($localCheck.status -ceq 'working' -and $localCheck.context.mode -ceq 'standalone_project' -and
+        $localCheck.checks.packages.status -ceq 'project_setup_receipt' -and $localCheck.checks.skills.catalogs[0].agent -ceq 'codex') 'The check did not resolve the local setup receipt.'
+    $installedCheck = Invoke-JsonCli $entry @('check','-RepositoryPath',$local)
+    Assert ($installedCheck.status -ceq 'working' -and $installedCheck.checks.skills.catalogs[0].complete) 'The installed check did not resolve the standalone catalog.'
     $additionalAdapter = @('-Type','Project','-Root',$local,'-Adapter','claude','-BindingsPath',$bindings)
     $paused = Invoke-JsonCli $command @('pause','-Id','local')
     $pausedCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
@@ -157,6 +162,9 @@ try {
         $complete.setup.adapters.claude.status -eq 'validated' -and $remoteCodex -ceq (Get-FileHash $remoteManifest).Hash) 'Configured remote activation did not resume cleanly.'
     Assert ('workspace-deployment' -cnotin (Get-Content -LiteralPath $remoteManifest -Raw | ConvertFrom-Json).capabilities.id) 'The package included an unavailable capability.'
     Assert (Test-Path -LiteralPath $bindings -PathType Leaf) 'Remote activation did not register its binding.'
+    $remoteCheck = Invoke-JsonCli $command @('check','-Id','remote')
+    Assert ($remoteCheck.status -ceq 'working' -and $remoteCheck.context.registry -ceq $bindings -and
+        @($remoteCheck.checks.skills.catalogs).Count -eq 2) 'The check missed the standalone remote binding or either catalog.'
 
     Invoke-FixtureGit $filtered @('init','--quiet','-b','main')
     Rename-Item -LiteralPath (Join-Path $platform 'adapters/claude/manifest.json') -NewName 'manifest.unavailable.json'

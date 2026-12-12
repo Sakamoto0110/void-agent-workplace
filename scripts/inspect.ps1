@@ -129,7 +129,58 @@ try {
     $capabilities = @()
     $canResolve = $true
     $scripts = $PSScriptRoot
-    if ($BindingsPath -or $ProfilesPath -or $WorkplacesPath) {
+    $standalone = $null
+    $packageAgents = @{}
+    if ($repo -and !$BindingsPath -and !$ProfilesPath) {
+        $projectLocator = Join-Path $repo '.governance/.local/activation.json'
+        $setupPath = Join-Path $repo '.governance/.local/project-setup.json'
+        $candidate = if ($ActivationPath) { $ActivationPath }
+            elseif (Test-Path -LiteralPath $setupPath -PathType Leaf) { $projectLocator }
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $locator = Read-Map $candidate
+            if ($locator['type'] -ceq 'project' -and $locator['kind'] -ceq 'locator') {
+                if (!$candidate.Equals($projectLocator, $comparison)) { throw 'Select the canonical project activation locator.' }
+                Import-Module (Join-Path $root 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+                $standalone = Get-VoidAgentProjectActivation -RepositoryRoot $repo
+                if (!$standalone) { throw 'The standalone project activation could not be resolved.' }
+            }
+        }
+    }
+    if ($standalone) {
+        $context.mode = 'standalone_project'
+        $context.activation = $standalone.activationPath
+        $canResolve = $false
+        if ($standalone.paused) {
+            $checks.installation = @{state='paused';status='paused'}
+        } elseif (!(Test-Path -LiteralPath $setupPath -PathType Leaf)) {
+            $checks.installation = @{state='inactive';status='project_not_set_up'}
+        } else {
+            try {
+                Assert-PlainPath $setupPath
+                $setup = Read-Map $setupPath
+                if ($setup['status'] -cne 'completed' -or !$setup['bindingsPath'] -or !$setup['adapters'] -or
+                    !$setup['profileId'] -or !$setup['profileRevision']) { throw 'The project adapter setup is incomplete.' }
+                foreach ($agent in $setup.adapters.Keys) {
+                    $adapter = $setup.adapters[$agent]
+                    if ($agent -cnotin 'codex','claude' -or $adapter['status'] -cne 'validated' -or
+                        ![IO.Path]::IsPathFullyQualified([string]$adapter['destinationRoot'])) { throw "Invalid setup record for '$agent'." }
+                    $package = [IO.Path]::GetFullPath($adapter.destinationRoot)
+                    Assert-PlainPath $package
+                    if ($packageAgents.ContainsKey($package)) { throw 'The project setup repeats a package destination.' }
+                    $packageAgents[$package] = $agent
+                }
+                $selection = @{packages=@($packageAgents.Keys | Sort-Object);platformVersion=(Read-Map (Join-Path $root 'version.json')).version}
+                $setupCapabilityIds = @($setup.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" })
+                $checks.installation = @{state='working';status='project_setup_completed'}
+                $checks.packages = @{state='present';status='project_setup_receipt';count=$packageAgents.Count}
+                $BindingsPath = $setup.bindingsPath
+                $scripts = Join-Path $selection.packages[0] 'project-binding/scripts'
+                $canResolve = $true
+            } catch {
+                $checks.installation = @{state='broken';status='project_setup_invalid';message=$_.Exception.Message}
+            }
+        }
+    } elseif ($BindingsPath -or $ProfilesPath -or $WorkplacesPath) {
         $checks.installation = @{ state = 'not_checked'; status = 'explicit_context' }
     } else {
         $options = @{ Action = 'status'; IncludeSelection = $true }
@@ -213,8 +264,18 @@ try {
             try {
                 $packageRoots = if ($selection) { @($selection.packages) } else { @([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))) }
                 $manifestRows = @(foreach ($package in $packageRoots) {
-                    $manifest = Read-Map (Join-Path $package 'void-package.json')
+                    $manifestPath = Join-Path $package 'void-package.json'
+                    if ($standalone) { Assert-PlainPath $manifestPath }
+                    $manifest = Read-Map $manifestPath
                     $member = $members | Where-Object profileId -CEQ $manifest.profileId
+                    if ($standalone) {
+                        $manifestCapabilities = @($manifest.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })
+                        if (!$member -or $manifest.agentId -cne $packageAgents[$package] -or $manifest.profileId -cne $setup.profileId -or
+                            $manifest.profileRevision -cne $setup.profileRevision -or
+                            (Compare-Object $manifestCapabilities $setupCapabilityIds -CaseSensitive)) {
+                            throw "Package '$package' differs from the validated project setup."
+                        }
+                    }
                     if (-not $member) { continue }
                     if ($manifest.profileRevision -cne $binding.profileRevision -or
                         $manifest.agentId -cnotin @('codex', 'claude') -or

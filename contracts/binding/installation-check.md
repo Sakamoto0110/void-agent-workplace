@@ -24,7 +24,9 @@ The command emits one JSON report with `contractId`, `status`, `scope`,
 selection, binding, package inventory, installed skill catalogs, and the recorded
 baseline. Each includes a normalized `state` and the underlying `status`.
 Activation context verifies the full selected package inventory before running
-its resolver. Catalog checks cover the applicable project or workplace members.
+its resolver when that inventory is pinned. A standalone project locator uses
+its project setup receipt to check the installed package manifests and catalogs.
+Catalog checks cover the applicable project or workplace members.
 The installed package context can read its own catalog without a selected
 inventory. Its package state is `present`. Binding findings preserve the native
 diagnostic codes and detail.
