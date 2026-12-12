@@ -158,6 +158,42 @@ A failed or cancelled producer returns `retained` with its diagnostics available
 Report mode returns `report_only` for a successful finish. Old output and ordinary
 `new-item` records keep their existing lifecycle.
 
+## Artifact retention plan for test fixtures
+
+Use a dedicated work root for disposable fixture outputs. Register each run's
+disposable output as a cleanup item before writing files. The task owner
+confirms that evidence is saved and validation and handoff are complete before
+closing the item.
+Store the evidence report and the logs or captures needed to support its
+conclusions in a durable location outside the disposable work root. Record
+the tested commit or source snapshot, build configuration, reproduction steps,
+and result.
+
+| Fixture | Purpose | Retention |
+|---|---|---|
+| Unnamed (atomic) | A quick check with a single objective. Use the run ID to identify its evidence and outputs. | After validation, save the evidence. The registered output, including the executable and DLLs, becomes eligible for cleanup under the project policy when its last consumer finishes. |
+| Named (incremental) | A fixture developed or validated across several rounds, such as Lumen Lab. Use a stable fixture name and a separate run ID for each round. | Keep the fixture project, build recipe, and evidence history for the next round. Keep only the latest useful build by default. Earlier builds become eligible for cleanup once comparison and reproduction no longer depend on them. |
+
+Promote an atomic fixture to a named fixture when the work needs multiple
+rounds. Link the existing run and evidence to the new fixture name. Record what
+the next round needs and what will close the fixture. At closure, save the final
+evidence. The remaining disposable executable and DLLs are eligible for cleanup
+after their last use under the project policy.
+
+Keep the smallest runnable package when the exact binary is required to
+reproduce a failure, compare builds, or complete an active handoff. Record the
+reason, package hashes, and the condition or date for reviewing that retention.
+Use the existing keep and use records for holds and active consumers.
+
+Start rollout in report mode. Confirm that a finished atomic run becomes
+eligible only after its evidence is saved and all consumers have finished.
+For a named fixture, confirm that a superseded build becomes eligible while
+the evidence and the build needed by the next round stay available. Enable
+deletion only in approved dedicated work roots after those checks. Inventory
+older mixed directories under review roots and adopt individual disposable
+outputs under the existing owner policy. Report the reason an item is eligible,
+held, or in use, along with the bytes that removal can reclaim.
+
 ## Reports
 
 `plan` prints a report and writes nothing. `-OutFile` persists it on request. Each
