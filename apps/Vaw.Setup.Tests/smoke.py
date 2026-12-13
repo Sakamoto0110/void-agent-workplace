@@ -158,11 +158,44 @@ def exercise(package, folder, fixture):
     assert next(row for row in reloaded["skills"] if row["key"] == version_skill["key"])["state"] == "frozen"
     assert request("preview", **options)["status"] == "error"
     temporary_hold.unlink()
+    profile_id = "fixture-local"
+    definition_root = project / ".governance" / "profiles"
+    definition = definition_root / profile_id
+    definition.mkdir(parents=True)
+    for filename in ("profile.json", "composition.json", "adapter-registry.json"):
+        document = json.loads((runtime / "profiles" / "local-project" / filename).read_text(encoding="utf-8"))
+        document["id" if filename == "profile.json" else "profileId"] = profile_id
+        (definition / filename).write_text(json.dumps(document), encoding="utf-8")
+    options |= {"profileId": profile_id, "profilesPath": str(definition_root)}
     preview = request("preview", **options)
-    assert not (project / ".governance").exists()
+    assert not (project / ".governance" / ".local").exists()
     activation = request("activate-project", **options, expectedProfile=preview["profileId"],
                          expectedRevision=preview["profileRevision"])
     assert activation["status"] == "completed", activation
+    receipt = project / ".governance/.local/project-setup.json"
+    receipt_before = receipt.read_bytes()
+    existing = request("discover", path=str(project))
+    assert existing["profileId"] == profile_id and existing["profileRevision"] == preview["profileRevision"], existing["profileId"]
+    assert Path(existing["profilesPath"]) == definition_root
+    assert receipt.read_bytes() == receipt_before
+    wrong_root = request("discover", path=str(project), profilesPath=str(runtime / "profiles"))
+    assert wrong_root["status"] == "error" and profile_id in wrong_root["message"]
+    profile_file = definition / "profile.json"
+    original_profile = profile_file.read_bytes()
+    try:
+        drifted_profile = json.loads(original_profile)
+        drifted_profile["revision"] = "999"
+        profile_file.write_text(json.dumps(drifted_profile), encoding="utf-8")
+        rejected = request("discover", path=str(project))
+        assert rejected["status"] == "error" and "different identity or revision" in rejected["message"]
+    finally:
+        profile_file.write_bytes(original_profile)
+    preferred_root = runtime / "profiles"
+    shutil.copytree(definition, preferred_root / profile_id)
+    preferred = request("discover", path=str(project))
+    assert Path(preferred["profilesPath"]) == preferred_root
+    explicit = request("discover", path=str(project), profilesPath=str(definition_root))
+    assert Path(explicit["profilesPath"]) == definition_root
     ident = activation["activation"]["id"]
     target = {"id": ident, "path": str(project)}
     assert request("lifecycle", **target, verb="check")["status"] == "working"

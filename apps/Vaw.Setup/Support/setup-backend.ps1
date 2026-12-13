@@ -35,8 +35,14 @@ function Get-RepositoryRoot([string]$Folder) {
 
 function Get-ProjectOptions {
     $options = @{RepositoryPath = Get-Folder $request.path}
-    foreach ($key in 'ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName') {
-        if ($request[$key]) { $options[$key] = [string]$request[$key] }
+    $projectFields = @{
+        profileId='ProfileId'; profileRevision='ProfileRevision'; profilesPath='ProfilesPath'
+        bindingsPath='BindingsPath'; remoteName='RemoteName'
+    }
+    foreach ($field in $projectFields.GetEnumerator()) {
+        $value = $request[$field.Key]
+        if (!$value) { $value = $request[$field.Value] }
+        if ($value) { $options[$field.Value] = [string]$value }
     }
     if ($request.local) { $options.Local = $true }
     return $options

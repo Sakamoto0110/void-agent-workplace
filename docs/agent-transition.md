@@ -95,6 +95,12 @@ remote. Use `-ProfileId`, `-ProfileRevision`, `-ProfilesPath`, `-BindingsPath`,
 or `-RemoteName` to pin the applicable selections. Review an ambiguous or
 invalid remote binding before activating through that binding.
 
+When `-ProfilesPath` is omitted, planning and activation look for the selected or
+already bound named local profile in the VAW profile registry. If it is absent
+there, they look in the project's `.governance/profiles` directory. An existing
+binding still pins the profile's ID and revision. Pass `-ProfilesPath` to choose
+a specific profile directory.
+
 The packages go under the project's ignored `.governance/.local/packages`
 by default. To target a native skill discovery directory, pass
 `-CodexDestination` or `-ClaudeDestination` with an already ignored

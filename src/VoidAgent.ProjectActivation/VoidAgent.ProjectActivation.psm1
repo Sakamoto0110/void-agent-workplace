@@ -63,6 +63,14 @@ function Get-VoidAgentProjectActivationPlan {
                 $profiles = Join-Path $platformRoot 'profiles'
             }
         }
+        if (!$PSBoundParameters.ContainsKey('ProfilesPath') -and $ProfileId -cne 'local-project' -and
+            !(Test-Path -LiteralPath (Join-Path $profiles "$ProfileId/profile.json") -PathType Leaf)) {
+            $projectProfiles = Join-Path $context.Root '.governance/profiles'
+            $projectProfile = Resolve-VoidAgentContainedPath -Root $projectProfiles -RelativePath "$ProfileId/profile.json"
+            if (Test-Path -LiteralPath $projectProfile -PathType Leaf) {
+                $profiles = $projectProfiles
+            }
+        }
         $selected = Read-VoidAgentProfile -ProfilesPath $profiles -ProfileId $ProfileId
         if (!$selected.Value.PSObject.Properties['allowLocalBinding'] -or !$selected.Value.allowLocalBinding) {
             throw "Profile '$ProfileId' does not allow local binding."
