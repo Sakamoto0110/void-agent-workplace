@@ -11,7 +11,7 @@ namespace Vaw.Bridge;
 internal sealed record Pairing(string Id, string Scope, string Project, string Repository, string? Codex, string? Claude,
     string? CodexSeen, string? ClaudeSeen, string InviteUntil, bool Enabled, bool KeepText, int Days);
 internal sealed record Exchange(string Id, string Pair, string Sender, string Queued, string? Read, string? Replied,
-    string? Question, string? Answer);
+    string? Collected, string? Question, string? Answer);
 internal sealed record BridgeFailure(string Time, string Role, string Operation, string Detail);
 internal sealed record Invitation(string Id, string Code);
 internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null);
@@ -258,14 +258,15 @@ internal sealed class BridgeStore(string vawRoot)
         using var db = Open();
         Prune(db);
         using var command = Sql(db, null, """
-            SELECT m.id,m.pair,sender,queued,read_at,replied,CASE WHEN keep_text=1 THEN question END,CASE WHEN keep_text=1 THEN answer END
+            SELECT m.id,m.pair,sender,queued,read_at,replied,collected,
+                CASE WHEN keep_text=1 THEN question END,CASE WHEN keep_text=1 THEN answer END
             FROM message m JOIN pairing p ON p.id=m.pair WHERE p.scope=$scope AND m.pair=$pair ORDER BY m.rowid DESC LIMIT 500
             """, ("$scope",scope), ("$pair",pair));
         using var records = command.ExecuteReader();
         var history = new List<Exchange>();
         while (records.Read())
             history.Add(new(records.GetString(0),records.GetString(1),records.GetString(2),records.GetString(3),
-                GetText(records,4),GetText(records,5),GetText(records,6),GetText(records,7)));
+                GetText(records,4),GetText(records,5),GetText(records,6),GetText(records,7),GetText(records,8)));
         return history;
     }
 

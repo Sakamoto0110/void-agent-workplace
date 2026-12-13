@@ -1,0 +1,96 @@
+# Verify the packaged diagnostics view while the fixture's MCP peers exchange a message.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PackageRoot,
+    [Parameter(Mandatory)][string]$RuntimeRoot,
+    [Parameter(Mandatory)][string]$InstallationId,
+    [Parameter(Mandatory)][string]$RequestId,
+    [Parameter(Mandatory)][string]$OppositeRequestId,
+    [Parameter(Mandatory)][string]$ReadyPath
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$package = (Get-Item -LiteralPath $PackageRoot).FullName
+$start = [Diagnostics.ProcessStartInfo]::new((Join-Path $package 'Vaw.Setup.exe'))
+$start.UseShellExecute = $false
+$start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+$start.WorkingDirectory = $RuntimeRoot
+$start.Environment['VAW_SETUP_SETTINGS_DIR'] = Join-Path (Split-Path -Parent $ReadyPath) 'diagnostics-preferences'
+$desktop = [Diagnostics.Process]::Start($start)
+$automation = [Windows.Automation.AutomationElement]
+$conditionType = [Windows.Automation.PropertyCondition]
+$processCondition = $conditionType::new($automation::ProcessIdProperty, $desktop.Id)
+
+function Read-Window([string]$Title) {
+    $titleCondition = $conditionType::new($automation::NameProperty, $Title)
+    $windowCondition = [Windows.Automation.AndCondition]::new($processCondition, $titleCondition)
+    $windows = $automation::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $processCondition)
+    foreach ($window in $windows) {
+        if ($window.Current.Name -ceq $Title) { return $window }
+        $owned = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $windowCondition)
+        if ($owned) { return $owned }
+    }
+}
+
+function Wait-Control([string]$Window, [string]$Name, [switch]$ById, [string]$Text, $ControlType) {
+    $property = if ($ById) { $automation::AutomationIdProperty } else { $automation::NameProperty }
+    $condition = $conditionType::new($property, $Name)
+    if ($ControlType) {
+        $typeCondition = $conditionType::new($automation::ControlTypeProperty, $ControlType)
+        $condition = [Windows.Automation.AndCondition]::new($condition, $typeCondition)
+    }
+    $until = [DateTimeOffset]::UtcNow.AddSeconds(28)
+    do {
+        if ($desktop.HasExited) { throw "The desktop app exited before '$Name' was observed." }
+        $root = Read-Window $Window
+        if ($root) {
+            try {
+                $control = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+                if ($control -and $control.Current.IsEnabled -and (!$Text -or $control.Current.Name -eq $Text)) {
+                    return $control
+                }
+            } catch [Windows.Automation.ElementNotAvailableException] {
+                # A live refresh can replace a row while automation is reading it.
+            }
+        }
+        Start-Sleep -Milliseconds 220
+    } until ([DateTimeOffset]::UtcNow -ge $until)
+    throw "Could not observe '$Name' with text '$Text' in '$Window'."
+}
+
+function Assert-SelectedRequest([string]$Window, [string]$Expected) {
+    $field = Wait-Control $Window 'Selected request ID'
+    $actual = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+    if ($actual -ne $Expected) { throw "Unexpected diagnostic request '$actual'." }
+}
+
+try {
+    (Wait-Control 'VAW Setup' 'Installed' -ControlType ([Windows.Automation.ControlType]::TabItem)).
+        GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    [void](Wait-Control 'VAW Setup' $InstallationId)
+    (Wait-Control 'VAW Setup' 'Claude ↔ Codex' -ControlType ([Windows.Automation.ControlType]::Button)).
+        GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+
+    $bridge = "$InstallationId · Claude ↔ Codex"
+    (Wait-Control $bridge 'Diagnostics' -ControlType ([Windows.Automation.ControlType]::TabItem)).
+        GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Waiting for read')
+    Assert-SelectedRequest $bridge $RequestId
+    [IO.File]::WriteAllText($ReadyPath, $RequestId)
+
+    [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Round trip complete')
+    Assert-SelectedRequest $bridge $RequestId
+    foreach ($stage in 'Request transmitted','Request received','Reply transmitted','Reply received') {
+        [void](Wait-Control $bridge $stage)
+    }
+    (Wait-Control $bridge 'Codex → Claude' -ControlType ([Windows.Automation.ControlType]::RadioButton)).
+        GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Assert-SelectedRequest $bridge $OppositeRequestId
+    'PASS: live diagnostics advanced from a queued exchange to a confirmed round trip and filtered the reverse direction'
+} finally {
+    if (!$desktop.HasExited) {
+        [void]$desktop.CloseMainWindow()
+        if (!$desktop.WaitForExit(5000)) { $desktop.Kill() }
+    }
+}

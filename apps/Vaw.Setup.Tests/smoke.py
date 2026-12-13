@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 
 
@@ -88,7 +89,7 @@ def run(args, **options):
     return subprocess.run(args, encoding="utf-8", capture_output=True, timeout=120, **options)
 
 
-def exercise(package, folder, fixture):
+def exercise(package, folder, fixture, diagnostics_ui):
     runtime = folder / "vaw"
     shutil.copytree(package / "runtime", runtime)
     shell = package / "powershell" / "pwsh.exe"
@@ -239,11 +240,47 @@ def exercise(package, folder, fixture):
             claude.tool("bridge_connect", chat=claude_chat, code=invite["Code"], worktree=str(project))
             text = "tracked ping" if retain else "temporary ping"
             assert codex.tool("bridge_ask", chat=codex_chat, requestId=request_id, message=text, waitSeconds=0)["state"] == "pending"
+            queued = administer("history", scope, invite["Id"])[0]
+            assert queued["Queued"] and queued["Read"] is None and queued["Collected"] is None
             assert claude.tool("bridge_wait", chat=claude_chat, waitSeconds=0)["message"] == text
             assert administer("history", scope, invite["Id"])[0]["Read"]
             claude.tool("bridge_reply", chat=claude_chat, requestId=request_id, message="pong")
+            reply = administer("history", scope, invite["Id"])[0]
+            assert reply["Replied"] and reply["Collected"] is None
             assert codex.tool("bridge_wait", chat=codex_chat, requestId=request_id, waitSeconds=0)["message"] == "pong"
             assert codex.tool("bridge_wait", chat=codex_chat, requestId=request_id, waitSeconds=0)["message"] == "pong"
+            finished = administer("history", scope, invite["Id"])[0]
+            timeline = [finished[key] for key in ("Queued", "Read", "Replied", "Collected")]
+            assert all(timeline) and timeline == sorted(timeline), timeline
+            if not retain:
+                reverse = str(uuid.uuid4())
+                assert claude.tool("bridge_ask", chat=claude_chat, requestId=reverse, message="reverse diagnostic ping",
+                                   waitSeconds=0)["state"] == "pending"
+                with contextlib.ExitStack() as ui:
+                    if diagnostics_ui:
+                        ready = folder / "diagnostics-ready.txt"
+                        script = Path(__file__).resolve().parent / "diagnostics-smoke.ps1"
+                        desktop = ui.enter_context(subprocess.Popen(
+                            ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+                             "-PackageRoot", package, "-RuntimeRoot", runtime, "-InstallationId", scope,
+                             "-RequestId", reverse, "-OppositeRequestId", request_id, "-ReadyPath", ready],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                        ))
+                        ui.callback(lambda: desktop.kill() if desktop.poll() is None else None)
+                        until = time.monotonic() + 40
+                        while not ready.is_file() and desktop.poll() is None and time.monotonic() < until:
+                            time.sleep(0.25)
+                        if not ready.is_file():
+                            if desktop.poll() is None:
+                                raise AssertionError("The desktop diagnostics fixture did not observe the queued request.")
+                            raise AssertionError(desktop.communicate()[0])
+                    assert codex.tool("bridge_wait", chat=codex_chat, waitSeconds=0)["requestId"] == reverse
+                    codex.tool("bridge_reply", chat=codex_chat, requestId=reverse, message="ACK")
+                    assert claude.tool("bridge_wait", chat=claude_chat, requestId=reverse, waitSeconds=0)["message"] == "ACK"
+                    if diagnostics_ui:
+                        output = desktop.communicate(timeout=36)[0]
+                        assert desktop.returncode == 0, output
+                        print(output.strip(), flush=True)
             status = administer("list", scope, root)[0]
             assert status["Id"] == invite["Id"] and status["CodexSeen"] and status["ClaudeSeen"]
             assert request("lifecycle", **target, verb="pause")["status"] == "paused"
@@ -288,5 +325,5 @@ if __name__ == "__main__":
     assert built.returncode == 0, built.stdout + built.stderr
     helper = script_root / "bin" / "Debug" / "net10.0" / "BridgeFixture.dll"
     with tempfile.TemporaryDirectory(prefix="vaw-setup-smoke-") as name:
-        exercise(Path(sys.argv[1]).resolve(), Path(name), helper)
+        exercise(Path(sys.argv[1]).resolve(), Path(name), helper, "--diagnostics-ui" in sys.argv[2:])
     print("PASS: packaged runtime, project and workspace setup, lifecycle, Git inventory, MCP pairing, retention and SQLite snapshot")

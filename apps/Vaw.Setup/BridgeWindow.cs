@@ -17,7 +17,7 @@ internal sealed class BridgeWindow : Window
     private readonly Installation target;
     private readonly BridgeStore store;
     private readonly ListBox projects = new() { Height = 85 };
-    private readonly ListBox pairs = new() { Height = 142, DisplayMemberPath = nameof(PairRow.Label) };
+    private readonly ListBox pairs = new() { Height = 78, DisplayMemberPath = nameof(PairRow.Label) };
     private readonly TextBlock state = new() { Margin = new Thickness(0, 5, 0, 6) };
     private readonly TextBlock feedback = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBox invitation = new() { IsReadOnly = true };
@@ -26,6 +26,7 @@ internal sealed class BridgeWindow : Window
     private readonly CheckBox enabled = new() { Content = "Enable Claude ↔ Codex for this installation" };
     private readonly CheckBox memberEnabled = new() { Content = "Enable for selected workspace member" };
     private readonly TextBox messages = Dialogs.Readout("");
+    private readonly BridgeDiagnostics diagnostics = new();
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool refreshing;
     private bool working;
@@ -43,16 +44,27 @@ internal sealed class BridgeWindow : Window
         Owner = owner;
         Title = $"{target.Id} · Claude ↔ Codex";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Width = 800;
-        Height = 770;
+        Width = 855;
+        Height = 785;
         MinHeight = 525;
-        MinWidth = 560;
+        MinWidth = 650;
         FontSize = 14;
         Style = (Style)owner.FindResource(typeof(Window));
 
-        var root = new StackPanel { Margin = new Thickness(21) };
-        root.Children.Add(new TextBlock { Text = "Claude ↔ Codex", FontSize = 25, FontWeight = FontWeights.SemiBold });
-        root.Children.Add(new TextBlock { Text = target.Root, Margin = new Thickness(0, 3, 0, 12) });
+        var layout = new DockPanel { Margin = new Thickness(21) };
+        var header = new StackPanel();
+        header.Children.Add(new TextBlock { Text = "Claude ↔ Codex", FontSize = 25, FontWeight = FontWeights.SemiBold });
+        header.Children.Add(new TextBlock { Text = target.Root, Margin = new Thickness(0, 3, 0, 9),
+            Style = (Style)FindResource("MutedText") });
+        header.Children.Add(new TextBlock { Text = "Linked conversations", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
+        header.Children.Add(pairs);
+        header.Children.Add(state);
+        DockPanel.SetDock(header, Dock.Top);
+        layout.Children.Add(header);
+        DockPanel.SetDock(feedback, Dock.Bottom);
+        layout.Children.Add(feedback);
+
+        var root = new StackPanel { Margin = new Thickness(0, 0, 5, 0) };
         var clients = new Expander { Header = "Set up MCP clients" };
         var clientButtons = new WrapPanel { Margin = new Thickness(0, 8, 0, 5) };
         clientButtons.Children.Add(Button("Verify MCP tools", () => RunAsync(ProbeAsync)));
@@ -92,9 +104,6 @@ internal sealed class BridgeWindow : Window
         root.Children.Add(invitation);
         root.Children.Add(new TextBlock { Text = "Paste the invitation in the two existing chats you want to link.", Margin = new Thickness(0, 0, 0, 6) });
         root.Children.Add(Button("Copy chat invitation", () => RunAsync(CopyInvitationAsync)));
-        root.Children.Add(new TextBlock { Text = "Linked conversations", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 11, 0, 5) });
-        root.Children.Add(pairs);
-        root.Children.Add(state);
 
         var actions = new WrapPanel();
         actions.Children.Add(Button("Copy round-trip test", () => RunAsync(CopyTestAsync)));
@@ -104,8 +113,15 @@ internal sealed class BridgeWindow : Window
         root.Children.Add(actions);
         messages.Height = 150;
         root.Children.Add(messages);
-        root.Children.Add(feedback);
-        Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem
+        {
+            Header = "Connection",
+            Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+        });
+        tabs.Items.Add(new TabItem { Header = "Diagnostics", Content = diagnostics });
+        layout.Children.Add(tabs);
+        Content = layout;
 
         pairs.SelectionChanged += async (_, _) =>
         {
@@ -234,6 +250,7 @@ internal sealed class BridgeWindow : Window
             string? oldSelection = preferredPair ?? (pairs.SelectedItem as PairRow)?.Pair.Id;
             PairRow[] rows = list.Select(pair => new PairRow(pair)).ToArray();
             pairs.ItemsSource = rows;
+            pairs.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             var current = rows.FirstOrDefault(row => row.Pair.Id == oldSelection) ?? rows.FirstOrDefault();
             pairs.SelectedItem = current;
             if (current is null)
@@ -241,18 +258,20 @@ internal sealed class BridgeWindow : Window
                 state.Text = "Create an invitation to link the two conversations.";
                 messages.Text = "";
                 lastSnapshot = "";
+                diagnostics.Update(null, [], [], DateTimeOffset.Now);
                 return;
             }
             var pair = current.Pair;
             state.Text = $"{ActiveLabel(pair)}\nCodex · {LastSeen(pair.CodexSeen)}   Claude · {LastSeen(pair.ClaudeSeen)}";
-            var history = await Task.Run(() => store.History(target.Id, pair.Id));
-            var errors = await Task.Run(() => store.Failures(target.Id, pair.Id));
+            var (history, errors) = await Task.Run(() => (store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id)));
+            diagnostics.Update(pair, history, errors, DateTimeOffset.Now);
             if (testPair == pair.Id && history.FirstOrDefault(row => row.Id == testId) is { } test)
-                state.Text += test.Replied is not null ? "\nRound trip confirmed by the Claude reply."
+                state.Text += test.Collected is not null ? "\nRound trip confirmed. Codex collected the Claude reply."
+                    : test.Replied is not null ? "\nClaude replied. Waiting for Codex to collect the reply."
                     : test.Read is not null ? "\nTest read by Claude. Awaiting response." : "\nTest sent. Awaiting the Claude chat.";
             string currentText = string.Join("\n\n", history.Select(row =>
                 $"{LastSeen(row.Queued)}  ·  {row.Sender} → {(row.Sender == "codex" ? "claude" : "codex")}  ·  " +
-                (row.Replied is not null ? "Replied" : row.Read is not null ? "Read" : "Waiting for read") +
+                (row.Collected is not null ? "Reply collected" : row.Replied is not null ? "Replied" : row.Read is not null ? "Read" : "Waiting for read") +
                 (row.Question is not null ? $"\n{row.Question}" : "") + (row.Answer is not null ? $"\nReply: {row.Answer}" : "")));
             if (errors.Count > 0)
                 currentText += "\n\nErrors\n" + string.Join("\n", errors.Select(error =>

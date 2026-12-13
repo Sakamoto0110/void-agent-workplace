@@ -71,6 +71,14 @@ test** creates a distinct test message for the selected Codex chat. The panel
 tracks when Claude reads the message and when it replies. A standard idle
 conversation must call the bridge to receive a queued request.
 
+**Diagnostics** shows the selected pairing's recent traffic. The four stages
+show when the bridge queued a request, when the receiving chat fetched it,
+when the reply was queued, and when the sender fetched the reply. Direction
+filters and **Follow newest** let you watch both sides or inspect an older
+request by ID. The view updates every four seconds and displays timing and
+bridge errors. Message bodies remain in the connection history when text
+retention is enabled.
+
 The active database lives at `.local/setup-bridge/bridge.sqlite` in the selected
 VAW runtime. The bridge updates it independently of the setup window. Each
 pairing chooses its history retention and whether to keep text. **Save SQLite
@@ -83,6 +91,7 @@ secrets and transient payloads. Review the snapshot before committing it.
 ```powershell
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder>
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder>
+python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder> --diagnostics-ui
 ```
 
 This uses disposable repositories and two real MCP processes with test peers.
