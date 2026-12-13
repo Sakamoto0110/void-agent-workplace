@@ -67,7 +67,11 @@ function Invoke-VoidAgentActivationLifecycle {
     param(
         [Parameter(Mandatory)][string]$InfrastructureRoot,
         [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$Id,
-        [Parameter(Mandatory)][ValidateSet('pause','resume','disable','enable','delete','purge')][string]$Action
+        [Parameter(Mandatory)][ValidateSet('pause','resume','disable','enable','delete','purge')][string]$Action,
+        [switch]$Preview,
+        [string]$ExpectedPreview,
+        [string]$PurgePhrase,
+        [string]$PurgePath
     )
 
     $infrastructure = Get-ActivationPath $InfrastructureRoot
@@ -96,8 +100,16 @@ function Invoke-VoidAgentActivationLifecycle {
     }
     $plan = if ($removing) { Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action }
     $snapshot = $selected | ConvertTo-Json -Depth 25 -Compress
-    if (!$PSCmdlet.ShouldProcess($governance, "VAW activation $Action")) {
+    $previewToken = if ($removing) {
+        $payload = [ordered]@{snapshot=$snapshot; activationHash=$activationHash; plan=$plan} | ConvertTo-Json -Depth 25 -Compress
+        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($payload)))
+    }
+    if ($ExpectedPreview -and $ExpectedPreview -cne $previewToken) {
+        throw 'The removal plan changed. Review it again before applying.'
+    }
+    if ($Preview -or !$PSCmdlet.ShouldProcess($governance, "VAW activation $Action")) {
         return @{status='preview'; action=$Action; id=$id; governancePath=$governance
+            previewToken=$previewToken
             registryPaths=@($plan.registries | ForEach-Object { $_.path })
             packagePaths=@($plan.packages | ForEach-Object { $_.path })
             purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
@@ -106,10 +118,13 @@ function Invoke-VoidAgentActivationLifecycle {
         if ($root.Equals($infrastructure, $pathComparison) -or (Test-LifecycleDescendant $infrastructure $governance)) {
             throw 'Purge cannot remove governance from the VAW runtime itself.'
         }
-        if ((Read-Host "Permanently purge '$id', its managed artifacts and its governance, including tracked files? Type PURGE $id") -cne "PURGE $id") {
+        $prompt = !$PSBoundParameters.ContainsKey('PurgePhrase') -and !$PSBoundParameters.ContainsKey('PurgePath')
+        if ($prompt) { $PurgePhrase = Read-Host "Permanently purge '$id', its managed artifacts and its governance, including tracked files? Type PURGE $id" }
+        if ($PurgePhrase -cne "PURGE $id") {
             return @{status='cancelled'; id=$id}
         }
-        if ((Read-Host "Confirm again by typing the full governance path: $governance") -cne $governance) {
+        if ($prompt) { $PurgePath = Read-Host "Confirm again by typing the full governance path: $governance" }
+        if ($PurgePath -cne $governance) {
             return @{status='cancelled'; id=$id}
         }
     }

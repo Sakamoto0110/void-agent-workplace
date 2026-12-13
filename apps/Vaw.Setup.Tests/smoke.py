@@ -1,0 +1,230 @@
+"""Exercise packaged VAW Setup against isolated Git repositories and MCP peers."""
+
+import contextlib
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+
+
+class Peer:
+    def __init__(self, binary, role, runtime):
+        self.role = role
+        self.responses = queue.Queue()
+        self.errors = []
+        self.next_id = 0
+        self.process = subprocess.Popen(
+            [binary, role, runtime],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        threading.Thread(target=self.read, daemon=True).start()
+        threading.Thread(target=self.read_errors, daemon=True).start()
+        self.request("initialize", {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "VAW Setup smoke", "version": "1"},
+        })
+        self.write({"method": "notifications/initialized"})
+        tools = self.request("tools/list")["tools"]
+        assert {tool["name"] for tool in tools} == {
+            "bridge_connect", "bridge_ask", "bridge_wait", "bridge_reply", "bridge_leave"
+        }
+
+    def read(self):
+        for line in self.process.stdout:
+            self.responses.put(json.loads(line))
+
+    def read_errors(self):
+        for line in self.process.stderr:
+            self.errors.append(line)
+
+    def write(self, message):
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.flush()
+
+    def request(self, method, params=None):
+        self.next_id += 1
+        message = {"id": self.next_id, "method": method}
+        if params is not None:
+            message["params"] = params
+        self.write(message)
+        try:
+            answer = self.responses.get(timeout=30)
+        except queue.Empty as error:
+            raise AssertionError((self.role, method, self.process.poll(), "".join(self.errors))) from error
+        assert answer["id"] == self.next_id and "error" not in answer, answer
+        return answer["result"]
+
+    def tool(self, name, expect_error=False, **arguments):
+        result = self.request("tools/call", {"name": name, "arguments": arguments})
+        assert bool(result.get("isError")) == expect_error, result
+        if expect_error:
+            return result
+        return result.get("structuredContent") or json.loads(result["content"][0]["text"])
+
+    def close(self):
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+        self.process.stderr.close()
+
+
+def run(args, **options):
+    return subprocess.run(args, encoding="utf-8", capture_output=True, timeout=120, **options)
+
+
+def exercise(package, folder, fixture):
+    runtime = folder / "vaw"
+    shutil.copytree(package / "runtime", runtime)
+    shell = package / "powershell" / "pwsh.exe"
+    backend = package / "Support" / "setup-backend.ps1"
+    binary = package / "bridge" / "Vaw.Bridge.exe"
+    env = os.environ | {"PATH": str(shell.parent) + os.pathsep + os.environ["PATH"]}
+    assert (runtime / ".local/frozen-capabilities/worktree-closure").is_file()
+    assert (runtime / ".local/frozen-capabilities/workspace-deployment").is_file()
+
+    def request(operation, **arguments):
+        command = run(
+            [shell, "-NoProfile", "-NonInteractive", "-File", backend, "-RuntimeRoot", runtime],
+            input=json.dumps({"operation": operation, **arguments}), env=env,
+        )
+        assert command.stdout.strip().startswith("{"), (operation, command.stdout, command.stderr)
+        answer = json.loads(command.stdout)
+        assert command.returncode == (1 if answer.get("status") == "error" else 0), (operation, answer, command.stderr)
+        return answer
+
+    def administer(*args):
+        result = run(["dotnet", fixture, runtime, *args])
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    workspace = folder / "Synthetic Workspace"
+    project = workspace / "Example project"
+    second = workspace / "Member two"
+    project.mkdir(parents=True)
+    second.mkdir()
+    assert request("probe", path=str(project), type="Project")["status"] == "git_required"
+    assert request("initialize-git", path=str(project), confirmed=True)["status"] == "initialized"
+    assert Path(request("probe", path=str(project), type="Project")["repositoryRoot"]) == project
+    assert request("initialize-git", path=str(second), confirmed=True)["status"] == "initialized"
+    assert run(["git", "-C", project, "rev-parse", "--verify", "HEAD"]).returncode != 0
+    assert len(request("probe", path=str(workspace), type="Workspace")["members"]) == 2
+
+    options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
+    discovery = request("discover", **options)
+    assert discovery["profileId"] == "local-project"
+    assert all(catalog["catalog"]["skills"] for catalog in discovery["adapterCatalogs"]), discovery
+    assert all(skill["description"] for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
+    assert all(isinstance(skill["capabilityIds"], list)
+               for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
+    version_skill = next(skill for skill in discovery["adapterCatalogs"][0]["catalog"]["skills"]
+                         if "versioning" in skill.get("capabilityIds", []))
+    assert request("skill", **options, agent="codex", name=version_skill["name"])["skills"][0]["content"]
+    preview = request("preview", **options)
+    assert not (project / ".governance").exists()
+    activation = request("activate-project", **options, expectedProfile=preview["profileId"],
+                         expectedRevision=preview["profileRevision"])
+    assert activation["status"] == "completed", activation
+    ident = activation["activation"]["id"]
+    target = {"id": ident, "path": str(project)}
+    assert request("lifecycle", **target, verb="check")["status"] == "working"
+    assert request("inventory", **target)["repositories"][0]["worktrees"]
+    assert request("list")["activations"][0]["adapters"]
+    outputs = project / ".local" / "runs"
+    outputs.mkdir(parents=True)
+    output = outputs / "retained.txt"
+    output.write_text("synthetic artifact", encoding="utf-8")
+    cleanup = folder / "cleanup.json"
+    cleanup.write_text(json.dumps({
+        "schemaVersion": 2, "contractId": "void.workspace-cleanup/2", "mode": "delete",
+        "projects": [{"root": str(project), "workRoots": [".local/runs"]}],
+    }), encoding="utf-8")
+    assert request("artifacts", **target, policy=str(cleanup)).get("status") != "error"
+    assert output.read_text(encoding="utf-8") == "synthetic artifact"
+
+    group = {"path": str(workspace), "activationId": "smoke-workspace", "members": [str(second)], "agents": ["codex"]}
+    group_plan = request("workspace-members-preview", **group)
+    assert group_plan["status"] == "planned", group_plan
+    assert not (second / ".governance").exists()
+    assert request("workspace-members-apply", **group, token="wrong")["status"] == "error"
+    group_apply = request("workspace-members-apply", **group, token=group_plan["token"])
+    assert group_apply["status"] == "completed", group_apply
+    print("PASS: project and workspace activation", flush=True)
+
+    def round_trip(scope, root, retain, refuse_member=False):
+        invite = administer("invite", scope, root, project, str(retain))
+        with contextlib.ExitStack() as stack:
+            codex = Peer(binary, "codex", runtime)
+            stack.callback(codex.close)
+            claude = Peer(binary, "claude", runtime)
+            stack.callback(claude.close)
+            codex_chat, claude_chat, request_id = (str(uuid.uuid4()) for _ in range(3))
+            if refuse_member:
+                assert not administer("member", scope, root, project, "false")
+                codex.tool("bridge_connect", expect_error=True, chat=codex_chat, code=invite["Code"], worktree=str(project))
+                assert administer("member", scope, root, project, "true")
+            codex.tool("bridge_connect", chat=codex_chat, code=invite["Code"], worktree=str(project))
+            claude.tool("bridge_connect", expect_error=True, chat=claude_chat, code=invite["Code"], worktree=str(second))
+            claude.tool("bridge_connect", chat=claude_chat, code=invite["Code"], worktree=str(project))
+            text = "tracked ping" if retain else "temporary ping"
+            assert codex.tool("bridge_ask", chat=codex_chat, requestId=request_id, message=text, waitSeconds=0)["state"] == "pending"
+            assert claude.tool("bridge_wait", chat=claude_chat, waitSeconds=0)["message"] == text
+            assert administer("history", scope, invite["Id"])[0]["Read"]
+            claude.tool("bridge_reply", chat=claude_chat, requestId=request_id, message="pong")
+            assert codex.tool("bridge_wait", chat=codex_chat, requestId=request_id, waitSeconds=0)["message"] == "pong"
+            assert codex.tool("bridge_wait", chat=codex_chat, requestId=request_id, waitSeconds=0)["message"] == "pong"
+            status = administer("list", scope, root)[0]
+            assert status["Id"] == invite["Id"] and status["CodexSeen"] and status["ClaudeSeen"]
+            assert request("lifecycle", **target, verb="pause")["status"] == "paused"
+            codex.tool("bridge_wait", expect_error=True, chat=codex_chat, waitSeconds=0)
+            assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
+        return invite["Id"]
+
+    private = round_trip(ident, project, False)
+    recorded = round_trip(group["activationId"], workspace, True, refuse_member=True)
+    snapshot = Path(administer("snapshot"))
+    assert snapshot.parent == runtime / "data" / "bridge"
+    with contextlib.closing(sqlite3.connect(snapshot)) as db:
+        assert db.execute("SELECT question,answer FROM message WHERE pair=?", (private,)).fetchone() == (None, None)
+        assert db.execute("SELECT question,answer FROM message WHERE pair=?", (recorded,)).fetchone() == ("tracked ping", "pong")
+        assert "invite_hash" not in [column[1] for column in db.execute("PRAGMA table_info(pairing)")]
+    print("PASS: bidirectional MCP transport, pause enforcement and validated archive", flush=True)
+
+    assert request("lifecycle", **target, verb="disable")["status"] == "paused_all"
+    assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
+    remove = request("removal", **target, purge=False, apply=False)
+    assert remove["status"] == "preview" and (project / ".governance").exists()
+    assert request("removal", **target, purge=False, apply=True, token="0" * 64)["status"] == "error"
+    assert request("removal", **target, purge=False, apply=True, token=remove["previewToken"])["status"] == "deleted"
+    assert (project / ".governance").exists() and (project / ".git").exists()
+    purge = request("removal", **target, purge=True, apply=False)
+    assert request("removal", **target, purge=True, apply=True, token=purge["previewToken"],
+                   phrase="wrong", confirmedPath=purge["governancePath"])["status"] == "cancelled"
+    assert request("removal", **target, purge=True, apply=True, token=purge["previewToken"],
+                   phrase="PURGE " + ident, confirmedPath=purge["governancePath"])["status"] == "purged"
+    assert not (project / ".governance").exists() and (project / ".git").exists()
+
+
+if __name__ == "__main__":
+    script_root = Path(__file__).resolve().parent
+    built = run(["dotnet", "build", script_root / "BridgeFixture.csproj", "--nologo"])
+    assert built.returncode == 0, built.stdout + built.stderr
+    helper = script_root / "bin" / "Debug" / "net10.0" / "BridgeFixture.dll"
+    with tempfile.TemporaryDirectory(prefix="vaw-setup-smoke-") as name:
+        exercise(Path(sys.argv[1]).resolve(), Path(name), helper)
+    print("PASS: packaged runtime, project and workspace setup, lifecycle, Git inventory, MCP pairing, retention and SQLite snapshot")

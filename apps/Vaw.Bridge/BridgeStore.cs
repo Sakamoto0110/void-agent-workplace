@@ -1,0 +1,500 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace Vaw.Bridge;
+
+internal sealed record Pairing(string Id, string Scope, string Project, string Repository, string? Codex, string? Claude,
+    string? CodexSeen, string? ClaudeSeen, string InviteUntil, bool Enabled, bool KeepText, int Days);
+internal sealed record Exchange(string Id, string Pair, string Sender, string Queued, string? Read, string? Replied,
+    string? Question, string? Answer);
+internal sealed record BridgeFailure(string Time, string Role, string Operation, string Detail);
+internal sealed record Invitation(string Id, string Code);
+internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null);
+
+internal sealed class BridgeStore(string vawRoot)
+{
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    public string Runtime { get; } = Path.GetFullPath(vawRoot);
+    public string Database => Path.Combine(Runtime, ".local", "setup-bridge", "bridge.sqlite");
+
+    public bool IsEnabled(string scope, string root, string? project = null)
+    {
+        if (!File.Exists(Database)) return false;
+        using var db = Open();
+        return BridgeEnabled(db, null, scope, root, project);
+    }
+
+    public void SetEnabled(string scope, string root, bool enabled, string? project = null)
+    {
+        using var db = Open(create: true);
+        using var command = project is null
+            ? Sql(db, null, """
+                INSERT INTO bridge_scope(scope,root,enabled) VALUES($scope,$root,$enabled)
+                ON CONFLICT(scope,root) DO UPDATE SET enabled=excluded.enabled
+                """, ("$scope",scope), ("$root",root), ("$enabled",enabled))
+            : Sql(db, null, """
+                INSERT INTO bridge_member(scope,root,project,enabled) VALUES($scope,$root,$project,$enabled)
+                ON CONFLICT(scope,root,project) DO UPDATE SET enabled=excluded.enabled
+                """, ("$scope",scope), ("$root",root), ("$enabled",enabled), ("$project",project));
+        command.ExecuteNonQuery();
+    }
+
+    public async Task<Invitation> CreatePairAsync(string scope, string scopeRoot, string projectRoot, bool keepText, int days)
+    {
+        projectRoot = Path.GetFullPath(projectRoot);
+        EnsureAllowed(scope, scopeRoot, projectRoot);
+        if (days is < 1 or > 3650)
+            throw new InvalidOperationException("Use a retention period from 1 to 3650 days.");
+        string repository = await ReadGitAsync(projectRoot, "--git-common-dir", CancellationToken.None);
+        string project = await ReadGitAsync(projectRoot, "--show-toplevel", CancellationToken.None);
+        if (!project.Equals(projectRoot, PathComparison))
+            throw new InvalidOperationException("Select the Git repository root.");
+        string id = Guid.NewGuid().ToString("N");
+        string code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        using var db = Open(create: true);
+        using var tx = db.BeginTransaction();
+        RequireEnabled(db, tx, scope, scopeRoot, project);
+        using var command = Sql(db, tx, """
+            INSERT INTO pairing(id,scope,scope_root,project,repository,invite_hash,invite_until,keep_text,days)
+            VALUES($id,$scope,$root,$project,$repository,$hash,$until,$keep,$days)
+            """, ("$id",id), ("$scope",scope), ("$root",scopeRoot), ("$project",project), ("$repository",repository),
+            ("$hash",Hash(code)), ("$until",When(DateTimeOffset.UtcNow.AddMinutes(15))), ("$keep",keepText), ("$days",days));
+        command.ExecuteNonQuery();
+        tx.Commit();
+        return new(id, code);
+    }
+
+    public async Task<string> JoinAsync(string role, Guid chat, string code, string checkout, CancellationToken token)
+    {
+        if (chat == Guid.Empty || !Path.IsPathFullyQualified(checkout))
+            throw new InvalidOperationException("Supply a chat UUID and the absolute path to its Git checkout.");
+        string project = await ReadGitAsync(checkout, "--show-toplevel", token);
+        string common = await ReadGitAsync(checkout, "--git-common-dir", token);
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        string pair;
+        bool reconnecting;
+        using (var query = Sql(db, tx, """
+            SELECT p.id,p.scope,p.scope_root,p.project,p.repository,p.invite_until,m.chat,peer.chat
+            FROM pairing p
+            LEFT JOIN member m ON m.pair=p.id AND m.role=$role
+            LEFT JOIN member peer ON peer.pair=p.id AND peer.role<>$role
+            WHERE p.enabled=1 AND (p.invite_hash=$hash OR ($empty=1 AND m.chat=$chat))
+            ORDER BY p.rowid DESC LIMIT 1
+            """, ("$role",role), ("$hash",Hash(code.Trim().ToUpperInvariant())),
+            ("$empty",string.IsNullOrWhiteSpace(code)), ("$chat",chat.ToString())))
+        using (var record = query.ExecuteReader())
+        {
+            if (!record.Read() || !record.GetString(4).Equals(common, PathComparison))
+                throw new InvalidOperationException("The invitation or Git repository does not match.");
+            pair = record.GetString(0);
+            EnsureAllowed(record.GetString(1), record.GetString(2), record.GetString(3));
+            RequireEnabled(db, tx, record.GetString(1), record.GetString(2), record.GetString(3));
+            reconnecting = GetText(record, 6) == chat.ToString();
+            if (!reconnecting && (GetText(record, 6) is not null || GetText(record, 7) == chat.ToString()))
+                throw new InvalidOperationException("This invitation already has a participant for this role.");
+            if (!reconnecting && string.CompareOrdinal(record.GetString(5), Now()) < 0)
+                throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
+        }
+        using var update = Sql(db, tx, """
+            INSERT INTO member(pair,role,chat,checkout,seen) VALUES($pair,$role,$chat,$checkout,$seen)
+            ON CONFLICT(pair,role) DO UPDATE SET checkout=excluded.checkout, seen=excluded.seen
+            """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString()), ("$checkout",project), ("$seen",Now()));
+        update.ExecuteNonQuery();
+        tx.Commit();
+        return pair;
+    }
+
+    public void Send(string pair, string role, Guid chat, Guid request, string text)
+    {
+        CheckText(request, text);
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        CheckMember(db, tx, pair, role, chat);
+        using var hasPeer = Sql(db, tx, "SELECT 1 FROM member WHERE pair=$pair AND role<>$role", ("$pair",pair), ("$role",role));
+        if (hasPeer.ExecuteScalar() is null)
+            throw new InvalidOperationException("The other chat has not joined this pairing.");
+        string digest = Hash(text);
+        using var existing = Sql(db, tx, "SELECT 1 FROM message WHERE id=$id AND (pair<>$pair OR sender<>$role OR question_hash<>$digest)",
+            ("$id",request.ToString()), ("$pair",pair), ("$role",role), ("$digest",digest));
+        if (existing.ExecuteScalar() is not null)
+            throw new InvalidOperationException("The request UUID already belongs to another message.");
+        using var insert = Sql(db, tx, """
+            INSERT OR IGNORE INTO message(id,pair,sender,queued,question,question_hash) VALUES($id,$pair,$role,$now,$text,$digest)
+            """, ("$id",request.ToString()), ("$pair",pair), ("$role",role), ("$now",Now()), ("$text",text), ("$digest",digest));
+        insert.ExecuteNonQuery();
+        tx.Commit();
+    }
+
+    public BridgeResponse Poll(string pair, string role, Guid chat, Guid? request)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        CheckMember(db, tx, pair, role, chat);
+        if (request is Guid id)
+        {
+            string? answer;
+            bool answered;
+            using (var query = Sql(db, tx, """
+                SELECT replied,answer FROM message WHERE pair=$pair AND sender=$role AND id=$id
+                """, ("$pair",pair), ("$role",role), ("$id",id.ToString())))
+            using (var record = query.ExecuteReader())
+            {
+                if (!record.Read())
+                    throw new InvalidOperationException("The outgoing request is unknown in this pairing.");
+                answered = !record.IsDBNull(0);
+                answer = GetText(record, 1);
+            }
+            if (answered)
+            {
+                using var acknowledge = Sql(db, tx, """
+                    UPDATE message SET collected=COALESCE(collected,$now) WHERE id=$id
+                    """, ("$now",Now()), ("$id",id.ToString()));
+                acknowledge.ExecuteNonQuery();
+                tx.Commit();
+                return new("answered", id.ToString(), answer);
+            }
+        }
+        string? incomingId;
+        string? question;
+        using (var query = Sql(db, tx, """
+            SELECT id,question FROM message WHERE pair=$pair AND sender<>$role AND replied IS NULL ORDER BY rowid LIMIT 1
+            """, ("$pair",pair), ("$role",role)))
+        using (var record = query.ExecuteReader())
+        {
+            incomingId = record.Read() ? record.GetString(0) : null;
+            question = incomingId is null ? null : GetText(record, 1);
+        }
+        if (incomingId is not null)
+        {
+            using var read = Sql(db, tx, "UPDATE message SET read_at=COALESCE(read_at,$now) WHERE id=$id",
+                ("$now",Now()), ("$id",incomingId));
+            read.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return incomingId is not null ? new("incoming", incomingId, question) : new(request.HasValue ? "pending" : "idle", request?.ToString());
+    }
+
+    public void Reply(string pair, string role, Guid chat, Guid request, string text)
+    {
+        CheckText(request, text);
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        CheckMember(db, tx, pair, role, chat);
+        using var update = Sql(db, tx, """
+            UPDATE message SET replied=COALESCE(replied,$now), answer=CASE WHEN replied IS NULL THEN $text ELSE answer END,
+            answer_hash=$digest, question=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$pair)=1 THEN question ELSE NULL END
+            WHERE pair=$pair AND id=$id AND sender<>$role AND (answer_hash IS NULL OR answer_hash=$digest)
+            """, ("$now",Now()), ("$text",text), ("$digest",Hash(text)), ("$pair",pair), ("$id",request.ToString()), ("$role",role));
+        if (update.ExecuteNonQuery() != 1)
+            throw new InvalidOperationException("The request is unknown or already has a different reply.");
+        tx.Commit();
+    }
+
+    public void Revoke(string scope, string id)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        using var command = Sql(db, tx, """
+            UPDATE pairing SET enabled=0,invite_hash=NULL WHERE scope=$scope AND id=$id;
+            UPDATE message SET
+                question=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$id)=1 THEN question ELSE NULL END,
+                answer=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$id)=1 THEN answer ELSE NULL END
+            WHERE pair IN(SELECT id FROM pairing WHERE id=$id AND scope=$scope);
+            """, ("$scope",scope), ("$id",id));
+        command.ExecuteNonQuery();
+        tx.Commit();
+    }
+
+    public void Leave(string pair, string role, Guid chat)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        CheckMember(db, tx, pair, role, chat);
+        using var command = Sql(db, tx, """
+            UPDATE pairing SET enabled=0,invite_hash=NULL WHERE id=$pair;
+            UPDATE message SET
+                question=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$pair)=1 THEN question ELSE NULL END,
+                answer=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$pair)=1 THEN answer ELSE NULL END
+            WHERE pair=$pair;
+            """, ("$pair",pair));
+        command.ExecuteNonQuery();
+        tx.Commit();
+    }
+
+    public IReadOnlyList<Pairing> List(string scope, string root)
+    {
+        if (!File.Exists(Database)) return [];
+        using var db = Open();
+        Prune(db);
+        using var command = Sql(db, null, """
+            SELECT p.id,p.scope,p.project,p.repository,c.chat,a.chat,c.seen,a.seen,p.invite_until,p.enabled,p.keep_text,p.days,p.scope_root
+            FROM pairing p LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
+            LEFT JOIN member a ON a.pair=p.id AND a.role='claude' WHERE scope=$scope ORDER BY p.rowid DESC
+            """, ("$scope",scope));
+        using var records = command.ExecuteReader();
+        var pairs = new List<Pairing>();
+        while (records.Read())
+        {
+            if (!records.GetString(12).Equals(root, PathComparison)) continue;
+            bool allowed = records.GetBoolean(9) && IsAllowed(scope, root, records.GetString(2)) &&
+                BridgeEnabled(db, null, scope, root, records.GetString(2));
+            pairs.Add(new(records.GetString(0), records.GetString(1), records.GetString(2), records.GetString(3),
+                GetText(records,4), GetText(records,5), GetText(records,6), GetText(records,7), records.GetString(8),
+                allowed, records.GetBoolean(10), records.GetInt32(11)));
+        }
+        return pairs;
+    }
+
+    public IReadOnlyList<Exchange> History(string scope, string pair)
+    {
+        if (!File.Exists(Database)) return [];
+        using var db = Open();
+        Prune(db);
+        using var command = Sql(db, null, """
+            SELECT m.id,m.pair,sender,queued,read_at,replied,CASE WHEN keep_text=1 THEN question END,CASE WHEN keep_text=1 THEN answer END
+            FROM message m JOIN pairing p ON p.id=m.pair WHERE p.scope=$scope AND m.pair=$pair ORDER BY m.rowid DESC LIMIT 500
+            """, ("$scope",scope), ("$pair",pair));
+        using var records = command.ExecuteReader();
+        var history = new List<Exchange>();
+        while (records.Read())
+            history.Add(new(records.GetString(0),records.GetString(1),records.GetString(2),records.GetString(3),
+                GetText(records,4),GetText(records,5),GetText(records,6),GetText(records,7)));
+        return history;
+    }
+
+    public void RecordFailure(string pair, string role, string operation, string detail)
+    {
+        using var db = Open();
+        using var command = Sql(db, null, """
+            INSERT INTO bridge_error(pair,time,role,operation,detail) VALUES($pair,$time,$role,$op,$detail)
+            """, ("$pair",pair), ("$time",Now()), ("$role",role), ("$op",operation), ("$detail",detail));
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<BridgeFailure> Failures(string scope, string pair)
+    {
+        using var db = Open();
+        using var command = Sql(db, null, """
+            SELECT time,role,operation,detail FROM bridge_error e JOIN pairing p ON p.id=e.pair
+            WHERE p.scope=$scope AND p.id=$pair ORDER BY e.rowid DESC LIMIT 30
+            """, ("$scope",scope), ("$pair",pair));
+        using var records = command.ExecuteReader();
+        var errors = new List<BridgeFailure>();
+        while (records.Read())
+            errors.Add(new(records.GetString(0), records.GetString(1), records.GetString(2), records.GetString(3)));
+        return errors;
+    }
+
+    public string Snapshot()
+    {
+        if (!File.Exists(Database))
+            throw new InvalidOperationException("Create a pairing before saving bridge history.");
+        string directory = Path.Combine(Runtime, "data", "bridge");
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "history.sqlite");
+        string temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (File.Open(temporary, FileMode.CreateNew)) { }
+            using (var db = Open())
+            {
+                Prune(db);
+                using var attach = Sql(db, null, "ATTACH DATABASE $file AS snapshot", ("$file",temporary));
+                attach.ExecuteNonQuery();
+                using var snapshot = Sql(db, null, """
+                    BEGIN;
+                    CREATE TABLE snapshot.pairing AS
+                        SELECT id,scope,project,c.chat AS codex,a.chat AS claude,enabled,keep_text,days FROM pairing p
+                        LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
+                        LEFT JOIN member a ON a.pair=p.id AND a.role='claude';
+                    CREATE TABLE snapshot.message AS SELECT m.id,m.pair,sender,queued,read_at,replied,
+                        CASE WHEN keep_text=1 THEN question END AS question,CASE WHEN keep_text=1 THEN answer END AS answer
+                        FROM message m JOIN pairing p ON p.id=m.pair;
+                    CREATE TABLE snapshot.bridge_error AS SELECT pair,time,role,operation,detail FROM bridge_error;
+                    COMMIT;
+                    """);
+                snapshot.ExecuteNonQuery();
+            }
+            File.Move(temporary, path, overwrite: true);
+            return path;
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    private SqliteConnection Open(bool create = false)
+    {
+        if (create) Directory.CreateDirectory(Path.GetDirectoryName(Database)!);
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Database, DefaultTimeout = 5, Pooling = false,
+            Mode = create ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite
+        }.ToString());
+        try
+        {
+            db.Open();
+            if (create)
+            {
+                using var schema = Sql(db, null, """
+                    PRAGMA journal_mode=WAL;
+                    CREATE TABLE IF NOT EXISTS bridge_scope(scope TEXT,root TEXT,enabled INTEGER NOT NULL,PRIMARY KEY(scope,root));
+                    CREATE TABLE IF NOT EXISTS bridge_member(scope TEXT,root TEXT,project TEXT,enabled INTEGER NOT NULL,
+                        PRIMARY KEY(scope,root,project));
+                    CREATE TABLE IF NOT EXISTS pairing(id TEXT PRIMARY KEY,scope TEXT NOT NULL,scope_root TEXT NOT NULL,project TEXT NOT NULL,
+                        repository TEXT NOT NULL,invite_hash TEXT UNIQUE,invite_until TEXT NOT NULL,keep_text INTEGER NOT NULL,
+                        days INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1);
+                    CREATE TABLE IF NOT EXISTS member(pair TEXT NOT NULL,role TEXT NOT NULL,chat TEXT NOT NULL,checkout TEXT NOT NULL,
+                        seen TEXT NOT NULL,PRIMARY KEY(pair,role));
+                    CREATE TABLE IF NOT EXISTS message(id TEXT PRIMARY KEY,pair TEXT NOT NULL,sender TEXT NOT NULL,queued TEXT NOT NULL,
+                        read_at TEXT,replied TEXT,collected TEXT,question TEXT,question_hash TEXT NOT NULL,answer TEXT,answer_hash TEXT);
+                    CREATE TABLE IF NOT EXISTS bridge_error(pair TEXT NOT NULL,time TEXT NOT NULL,role TEXT NOT NULL,
+                        operation TEXT NOT NULL,detail TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS message_pair ON message(pair, sender, replied);
+                    """);
+                schema.ExecuteNonQuery();
+            }
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
+    private void CheckMember(SqliteConnection db, SqliteTransaction tx, string pair, string role, Guid chat)
+    {
+        using (var query = Sql(db, tx, """
+            SELECT scope,scope_root,project FROM pairing p JOIN member m ON m.pair=p.id
+            WHERE p.id=$pair AND enabled=1 AND role=$role AND chat=$chat
+            """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString())))
+        using (var record = query.ExecuteReader())
+        {
+            if (!record.Read()) throw new InvalidOperationException("Join an enabled pairing in VAW Setup.");
+            EnsureAllowed(record.GetString(0), record.GetString(1), record.GetString(2));
+            RequireEnabled(db, tx, record.GetString(0), record.GetString(1), record.GetString(2));
+        }
+        using var update = Sql(db, tx, "UPDATE member SET seen=$now WHERE pair=$pair AND role=$role",
+            ("$now",Now()), ("$pair",pair), ("$role",role));
+        update.ExecuteNonQuery();
+    }
+
+    private bool IsAllowed(string scope, string root, string project)
+    {
+        try { EnsureAllowed(scope, root, project); return true; }
+        catch (InvalidOperationException) { return false; }
+        catch (IOException) { return false; }
+    }
+
+    private static void RequireEnabled(SqliteConnection db, SqliteTransaction? tx, string scope, string root, string project)
+    {
+        if (!BridgeEnabled(db, tx, scope, root, project))
+            throw new InvalidOperationException("Enable the Claude and Codex bridge for this repository in VAW Setup.");
+    }
+
+    private static bool BridgeEnabled(SqliteConnection db, SqliteTransaction? tx, string scope, string root, string? project)
+    {
+        using var command = Sql(db, tx, """
+            SELECT 1 FROM bridge_scope WHERE scope=$scope AND root=$root COLLATE NOCASE AND enabled=1
+            AND NOT EXISTS(SELECT 1 FROM bridge_member WHERE scope=$scope AND root=$root COLLATE NOCASE
+                AND project=$project COLLATE NOCASE AND enabled=0)
+            AND NOT EXISTS(SELECT 1 FROM bridge_scope WHERE root=$project COLLATE NOCASE AND enabled=0 AND scope<>$scope)
+            """, ("$scope",scope), ("$root",root), ("$project",(object?)project ?? DBNull.Value));
+        return command.ExecuteScalar() is not null;
+    }
+
+    private void EnsureAllowed(string scope, string root, string project)
+    {
+        string indexPath = Path.Combine(Runtime, ".local", "activations.json");
+        using var index = JsonDocument.Parse(File.ReadAllText(indexPath));
+        JsonElement activations = index.RootElement.GetProperty("activations");
+        string expected = Path.Combine(root, ".governance", ".local", "activation.json");
+        if (!activations.TryGetProperty(scope, out var entry) ||
+            !string.Equals(entry.GetProperty("activationPath").GetString(), expected, PathComparison) || !File.Exists(expected))
+            throw new InvalidOperationException("The VAW installation no longer owns this scope.");
+        bool workspace = entry.GetProperty("type").GetString() == "workspace";
+        if (workspace ? !string.Equals(Path.GetDirectoryName(project), root, PathComparison) :
+            !project.Equals(root, PathComparison))
+            throw new InvalidOperationException("This repository is outside the selected VAW installation.");
+        foreach (var candidate in activations.EnumerateObject())
+        {
+            JsonElement item = candidate.Value;
+            string? ancestor = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(item.GetProperty("activationPath").GetString())));
+            if (ancestor is null || (!project.Equals(ancestor, PathComparison) &&
+                !project.StartsWith(Path.TrimEndingDirectorySeparator(ancestor) + Path.DirectorySeparatorChar, PathComparison))) continue;
+            if (item.TryGetProperty("paused", out var paused) && paused.ValueKind == JsonValueKind.True ||
+                item.TryGetProperty("skillsDisabled", out var disabled) && disabled.ValueKind == JsonValueKind.True ||
+                item.TryGetProperty("deleted", out var deleted) && deleted.ValueKind == JsonValueKind.True ||
+                item.TryGetProperty("deletionId", out var removal) && removal.ValueKind == JsonValueKind.String)
+                throw new InvalidOperationException("The VAW installation is paused or retired.");
+        }
+    }
+
+    internal static async Task<string> ReadGitAsync(string folder, string field, CancellationToken token)
+    {
+        var start = new ProcessStartInfo("git")
+        {
+            WorkingDirectory=folder, UseShellExecute=false, CreateNoWindow=true,
+            RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true,
+            ArgumentList = { "rev-parse", "--path-format=absolute", field }
+        };
+        foreach (string name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR" })
+            start.Environment.Remove(name);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Git is unavailable.");
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var error = process.StandardError.ReadToEndAsync(token);
+        try { await Task.WhenAll(output, error, process.WaitForExitAsync(token)); }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        if (process.ExitCode != 0) throw new InvalidOperationException((await error).Trim());
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath((await output).Trim()));
+    }
+
+    private static void Prune(SqliteConnection db)
+    {
+        using var command = Sql(db, null, """
+            UPDATE message SET answer=NULL WHERE answer IS NOT NULL AND collected IS NOT NULL
+                AND julianday('now') - julianday(collected) > 1.0/24
+                AND (SELECT keep_text FROM pairing WHERE id=message.pair)=0;
+            DELETE FROM message WHERE
+                (replied IS NOT NULL OR (SELECT enabled FROM pairing WHERE id=message.pair)=0)
+                AND julianday('now') - julianday(queued) > (SELECT days FROM pairing WHERE id=message.pair);
+            DELETE FROM bridge_error WHERE julianday('now') - julianday(time) > (SELECT days FROM pairing WHERE id=bridge_error.pair);
+            """);
+        command.ExecuteNonQuery();
+    }
+
+    private static void CheckText(Guid request, string text)
+    {
+        if (request == Guid.Empty || string.IsNullOrWhiteSpace(text) || text.Length > 32000)
+            throw new InvalidOperationException("Use a request UUID and a message of up to 32,000 characters.");
+    }
+
+    private static string? GetText(SqliteDataReader record, int index) => record.IsDBNull(index) ? null : record.GetString(index);
+    private static string Now() => When(DateTimeOffset.UtcNow);
+    private static string When(DateTimeOffset time) => time.ToString("O", CultureInfo.InvariantCulture);
+    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static SqliteCommand Sql(SqliteConnection db, SqliteTransaction? tx, string statement,
+        params (string Key, object Value)[] parameters)
+    {
+        var command = db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = statement;
+        foreach (var (key, value) in parameters)
+            command.Parameters.AddWithValue(key, value);
+        return command;
+    }
+}

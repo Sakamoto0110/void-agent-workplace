@@ -134,6 +134,7 @@ function Read-VoidAgentAdapterPlan {
                 Contracts = @($skill.readContracts) + @($skill.writeContracts)
                 ReadContracts = @($skill.readContracts)
                 WriteContracts = @($skill.writeContracts)
+                CapabilityIds = @($skill.capabilities | ForEach-Object id)
                 Scope = 'platform'
             }
         }
@@ -248,6 +249,7 @@ function Get-VoidAgentSkills {
         [string]$Name,
         [string[]]$CapabilityId,
         [switch]$SuppressSkills,
+        [switch]$IncludeSelection,
         [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
     )
 
@@ -324,6 +326,21 @@ function Get-VoidAgentSkills {
         }
         finally { if ($null -ne $reader) { $reader.Dispose() } }
         $entry = [ordered]@{ name = $skill.Name; description = $description; scope = $skill.Scope; path = $path }
+        if ($IncludeSelection) {
+            if ($skill.Scope -eq 'platform') {
+                $entry.capabilityIds = @($skill.CapabilityIds)
+            } else {
+                $entry.capabilityIds = @($plan.Composition.capabilities | Where-Object {
+                    $capability = $_
+                    $entryDefinition = $plan.CapabilityRegistry.capabilities | Where-Object {
+                        $_.id -ceq $capability.id -and $_.version -ceq $capability.version
+                    }
+                    @($entryDefinition.contractIds | Where-Object { $_ -cin $skill.Contracts }).Count
+                } | ForEach-Object id)
+            }
+            $entry.readContracts = @($skill.ReadContracts)
+            $entry.writeContracts = @($skill.WriteContracts)
+        }
         if ($Name) {
             $entry.content = [IO.File]::ReadAllText($path)
             $entry.contracts = @(foreach ($id in @($skill.Contracts | Sort-Object -Unique)) {

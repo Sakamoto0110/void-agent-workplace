@@ -311,6 +311,13 @@ the current task actually needs. Record accepted answers in the project's
 existing configuration or common working-agreement document for later sessions.
 Suggested defaults remain pending until the owner chooses them.
 
+## Desktop setup
+
+[VAW Setup](apps/Vaw.Setup/README.md) is a portable Windows client for discovering
+and managing VAW project and workspace installations. It includes optional Git
+inventory, artifact reports, and a local MCP bridge for paired Codex and Claude
+conversations.
+
 ## Repository layout
 
 ```text
