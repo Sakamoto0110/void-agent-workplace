@@ -16,7 +16,7 @@ isolated desktop preferences or a disposable validation profile.
 The build requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
 
 ```powershell
-pwsh -File ./apps/Publish-VawSetup.ps1 -Zip
+pwsh -ExecutionPolicy Bypass -File ./apps/Publish-VawSetup.ps1 -Zip
 ```
 
 The script verifies the version-specific PowerShell archive against the checksum
@@ -29,7 +29,15 @@ worktree-closure retirement and the owner hold on workspace deployment.
 
 **Setup** accepts a repository root or a parent workspace folder. You can
 initialize an empty repository, including one without a remote or first commit,
-and install the local profile. The project flow previews exact profile and
+and install the local profile. The capabilities and skills tabs read the
+selected VAW runtime's versioned registry, adapter manifests, and retirement
+records. Without a project only the required capabilities and their compatible
+skills are available. Discovering a project evaluates the full catalog and
+shows the reason for restricted entries. Eligible choices start enabled on a
+new project. **Discover** rereads the catalog and preserves disabled choices
+for the current project. **Apply installation** is the separate write action.
+
+The project flow previews exact profile and
 capability selections, each adapter's skills, paths and replacement intent.
 Default packages stay in the project's VAW-managed artifacts. Advanced settings
 can direct them to existing ignored native skill directories using VAW's usual

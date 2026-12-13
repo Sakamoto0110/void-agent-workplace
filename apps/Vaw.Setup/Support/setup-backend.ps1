@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$RuntimeRoot)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+. (Join-Path $PSScriptRoot 'setup-catalog.ps1')
 
 function Invoke-Vaw([string]$File, [hashtable]$Named, [string[]]$Words = @()) {
     $output = & (Join-Path $runtime $File) @Words @Named 3>$null 4>$null 5>$null 6>$null
@@ -41,14 +42,17 @@ function Get-ProjectOptions {
     return $options
 }
 
-function Get-ProjectPlan([hashtable]$Options, [switch]$Selection) {
+function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Foundation) {
     Import-Module (Join-Path $runtime 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
     Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
     if ($Selection) {
-        $Options.Capability = @('project-binding','skill-discovery') + @($request.capabilities | Where-Object { $_ })
+        $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities) + @($request.capabilities | Where-Object { $_ })
+    } elseif ($Foundation) {
+        $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities)
     }
     $plan = Get-VoidAgentProjectActivationPlan @Options
     if ($plan.capabilityIds -contains 'worktree-closure') { throw 'This plan selects the permanently retired worktree-closure capability.' }
+    if (!$Foundation) { Assert-SetupCapabilitiesSelectable $plan.capabilityIds }
     $plan.adapterCatalogs = @(foreach ($adapter in $plan.adapters) {
         $catalog = try {
             Get-VoidAgentSkills -ProfilePath $plan.profilePath -Agent $adapter.id -IncludeSelection -InfrastructureRoot $runtime -CapabilityId $plan.capabilityIds
@@ -205,12 +209,31 @@ try {
             if (!$repo) { Read-Git $folder @('init','--quiet') | Out-Null }
             @{status='initialized'; repositoryRoot=(Get-RepositoryRoot $folder)}
         }
-        'discover' { Get-ProjectPlan (Get-ProjectOptions) }
+        'catalog' { Get-SetupCatalog }
+        'discover' {
+            $plan = Get-ProjectPlan (Get-ProjectOptions) -Foundation
+            $plan.referenceCatalog = Get-SetupCatalog $plan
+            $setupPath = Join-Path $plan.repositoryRoot '.governance/.local/project-setup.json'
+            if (Test-Path -LiteralPath $setupPath -PathType Leaf) {
+                $receipt = Read-SetupCatalogJson $setupPath
+                if ($receipt.profileId -ceq $plan.profileId) {
+                    $plan.previouslyDisabled = @($receipt.capabilities | Where-Object { $_.available -and !$_.selected } | ForEach-Object id)
+                    $plan.installedAgents = @($receipt.adapters.Keys)
+                }
+            }
+            $plan
+        }
         'preview' { Get-ProjectPlan (Get-ProjectOptions) -Selection }
         'skill' {
             $plan = Get-ProjectPlan (Get-ProjectOptions) -Selection:([bool]$request.useSelection)
             Get-VoidAgentSkills -ProfilePath $plan.profilePath -Agent $request.agent -Name $request.name -IncludeSelection `
                 -InfrastructureRoot $runtime -CapabilityId $plan.capabilityIds
+        }
+        'catalog-detail' {
+            $plan = if ($request.path) { Get-ProjectPlan (Get-ProjectOptions) -Foundation }
+            $entry = (Get-SetupCatalog $plan).skills | Where-Object key -CEQ $request.key | Select-Object -First 1
+            if (!$entry -or $entry.state -ne 'available' -or !$entry.path) { throw 'Select an available skill to read its instructions.' }
+            @{status='skill'; content=[IO.File]::ReadAllText($entry.path); readContracts=$entry.readContracts; writeContracts=$entry.writeContracts}
         }
         'activate-project' {
             $options = Get-ProjectOptions

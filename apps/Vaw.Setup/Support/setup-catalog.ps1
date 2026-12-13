@@ -1,0 +1,204 @@
+# Project compatibility is a view over the authored VAW catalog.
+function Read-SetupCatalogJson([string]$Path) {
+    Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -Depth 32
+}
+
+function Get-SetupRetirementCatalog {
+    $path = Join-Path $runtime 'capabilities/retired.json'
+    if (Test-Path -LiteralPath $path -PathType Leaf) { return Read-SetupCatalogJson $path }
+    return @{capabilities=@(); skills=@()}
+}
+
+function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Required) {
+    $id = $Definition.id
+    $member = @($Plan.capabilities | Where-Object { $_.id -ceq $id -and $_.version -ceq $Definition.version }) | Select-Object -First 1
+    if (Test-VoidAgentCapabilityFreeze -Capability $id -RuntimeRoot $runtime) {
+        $reason = if ($id -ceq 'workspace-deployment') {
+            'The owner hold freezes deployment mutations. Read-only status and reports are available.'
+        } else { 'The VAW runtime has frozen this capability.' }
+        return @{state='frozen'; reason=$reason}
+    }
+    if (!$Plan) {
+        if ($Required) { return @{state='available'; reason='Required for project setup.'} }
+        return @{state='unavailable'; reason='Discover a project to check its profile and prerequisites.'}
+    }
+    if (!$member) {
+        return @{state='unavailable'; reason="Version $($Definition.version) is outside profile '$($Plan.profileId)' revision $($Plan.profileRevision)."}
+    }
+    if (!$member.available) {
+        $reason = switch ($member.reason) {
+            'git_required' { 'A Git repository is required.' }
+            'configured_remote_required' { 'A configured Git remote is required.' }
+            'hosted_remote_required' { 'A hosted Git remote is required.' }
+            default { if ($member.reason) { $member.reason } else { 'The project did not satisfy its prerequisites.' } }
+        }
+        return @{state='unavailable'; reason=$reason}
+    }
+    if ($Restrictions.removed) { return @{state='blocked'; reason='The VAW installation is removed or being removed.'} }
+    if ($Restrictions.paused) { return @{state='blocked'; reason='Resume the paused VAW installation before changing its capabilities.'} }
+    return @{state='available'; reason=$(if ($Required) { 'Required for project setup.' } else { '' })}
+}
+
+function New-SetupSkillRow($Entry, [string]$Agent, [string]$Origin, [string]$Root, $Requirements,
+    [string]$Scope, $Plan, $Restrictions, [hashtable]$Capabilities, [hashtable]$Resources) {
+    $name = $Entry.declaredName
+    $path = $null
+    $description = ''
+    $problem = ''
+    try {
+        $directory = Resolve-VoidAgentContainedPath -Root $Root -RelativePath $Entry.path
+        $path = Join-Path $directory 'SKILL.md'
+        $description = Read-VoidAgentSkillDescription -Path $path -Name $name
+    } catch { $problem = $_.Exception.Message }
+
+    $reason = ''
+    $state = 'available'
+    $requiredRows = @($Requirements | ForEach-Object { $Capabilities["$($_.id)/$($_.version)"] })
+    foreach ($severe in 'retired','frozen','blocked') {
+        $affected = @($requiredRows | Where-Object state -CEQ $severe)
+        if ($affected.Count) {
+            $state = $severe
+            $reason = @($affected | ForEach-Object { "$($_.id)/$($_.version) — $($_.reason)" }) -join ' '
+            break
+        }
+    }
+    if ($state -eq 'available') {
+        if ($Plan -and !$Restrictions.skillsEnabled) {
+            $state = 'disabled'
+            $reason = 'Skills are disabled for this VAW installation.'
+        } elseif ($problem) {
+            $state = 'unavailable'
+            $reason = $problem
+        } elseif ((!$Plan -and $Scope -ceq 'project') -or ($requiredRows.state -contains 'unavailable') -or
+            $requiredRows.Count -ne @($Requirements).Count) {
+            $state = if ($Plan) { 'incompatible' } else { 'unavailable' }
+            $reason = if (!$Plan) { 'Discover a project to check the skill requirements.' } else {
+                $missing = @($Requirements | Where-Object { $Capabilities["$($_.id)/$($_.version)"].state -ne 'available' } |
+                    ForEach-Object { "$($_.id)/$($_.version)" })
+                $detail = @($requiredRows | Where-Object state -EQ 'unavailable' | ForEach-Object reason | Select-Object -Unique)
+                "Requires $($missing -join ', '). $($detail -join ' ')".Trim()
+            }
+        } else {
+            $missingFiles = @(foreach ($contract in @($Entry.readContracts) + @($Entry.writeContracts) | Sort-Object -Unique) {
+                if (!$Resources.ContainsKey($contract)) { "Unresolved contract '$contract'."; continue }
+                foreach ($resource in $Resources[$contract]) {
+                    if (!(Test-Path -LiteralPath $resource -PathType Leaf)) { "Missing dependency '$resource'." }
+                }
+            })
+            if ($missingFiles.Count) {
+                $state = 'unavailable'
+                $reason = $missingFiles -join ' '
+            }
+        }
+    }
+    return [ordered]@{
+        key="$Agent/$name/$Origin"; agent=$Agent; name=$name; scope=$Scope;
+        description=$description; path=$path; state=$state; reason=$reason;
+        required=($requiredRows.Count -gt 0 -and @($requiredRows | Where-Object { !$_.required }).Count -eq 0);
+        capabilityIds=@($Requirements | ForEach-Object id); readContracts=@($Entry.readContracts); writeContracts=@($Entry.writeContracts)
+    }
+}
+
+function Add-SetupCatalogResources([hashtable]$Resources, $Definitions, [string]$Root) {
+    foreach ($def in $Definitions) {
+        for ($i=0; $i -lt @($def.contractIds).Count; $i++) {
+            if (!$def.contractIds[$i]) { continue }
+            $Resources[$def.contractIds[$i]] = @(
+                Resolve-VoidAgentContainedPath -Root $Root -RelativePath $def.contractPaths[$i]
+                foreach ($path in $def.schemaPaths) { Resolve-VoidAgentContainedPath -Root $Root -RelativePath $path }
+            )
+        }
+    }
+}
+
+function Get-SetupCatalog($Plan) {
+    Import-Module (Join-Path $runtime 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
+    Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
+    Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local
+    $registry = Read-SetupCatalogJson (Join-Path $runtime 'capabilities/registry.json')
+    $retired = Get-SetupRetirementCatalog
+    $requirements = @(Get-VoidAgentRequiredProjectCapabilities)
+    $foundation = Read-SetupCatalogJson (Join-Path $runtime 'profiles/local-project/composition.json')
+    $restrictions = if ($Plan) { Get-VoidAgentActivationRestrictions -Path $Plan.repositoryRoot -RuntimeRoot $runtime }
+    $capabilityRows = @{}
+    $resources = @{}
+    Add-SetupCatalogResources $resources $registry.capabilities $runtime
+    # When a registry retains several versions, prefer the profile's exact resources.
+    if ($Plan) {
+        $profileDefinitions = @($registry.capabilities | Where-Object {
+            $definition = $_
+            $Plan.capabilities | Where-Object { $_.id -ceq $definition.id -and $_.version -ceq $definition.version }
+        })
+        Add-SetupCatalogResources $resources $profileDefinitions $runtime
+    }
+    foreach ($definition in $registry.capabilities) {
+        $isRequired = $definition.id -cin $requirements -and (
+            ($Plan -and $definition.version -cin @($Plan.capabilities | Where-Object id -CEQ $definition.id | ForEach-Object version)) -or
+            (!$Plan -and $definition.version -cin @($foundation.capabilities | Where-Object id -CEQ $definition.id | ForEach-Object version)))
+        $state = Get-SetupCapabilityState $definition $Plan $restrictions $isRequired
+        $capabilityRows["$($definition.id)/$($definition.version)"] = [ordered]@{
+            id=$definition.id; version=$definition.version; required=$isRequired; state=$state.state; reason=$state.reason
+        }
+    }
+    foreach ($definition in $retired.capabilities) {
+        $capabilityRows["$($definition.id)/$($definition.version)"] = [ordered]@{
+            id=$definition.id; version=$definition.version; state='retired'; required=$false; reason=$definition.reason
+        }
+    }
+    $skills = @(foreach ($agent in 'codex','claude') {
+        $adapterRoot = Join-Path $runtime "adapters/$agent"
+        $manifest = Read-SetupCatalogJson (Join-Path $adapterRoot 'manifest.json')
+        foreach ($entry in $manifest.skills) {
+            New-SetupSkillRow $entry $agent 'platform' $adapterRoot $entry.capabilities 'platform' $Plan $restrictions $capabilityRows $resources
+        }
+        foreach ($entry in $retired.skills | Where-Object { $agent -cin $_.agents }) {
+            [ordered]@{key="$agent/$($entry.name)/retired"; agent=$agent; name=$entry.name; scope='retired'; description=$entry.description;
+                state='retired'; reason=$entry.reason; required=$false; capabilityIds=@($entry.capabilityIds); readContracts=@(); writeContracts=@()}
+        }
+    })
+    if ($Plan) {
+        $profileRoot = Split-Path -Parent $Plan.profilePath
+        $profile = Read-SetupCatalogJson $Plan.profilePath
+        $profileRegistry = Read-SetupCatalogJson (Resolve-VoidAgentContainedPath -Root $profileRoot -RelativePath $profile.adapterRegistry)
+        $skills += @(foreach ($entry in $profileRegistry.skills) {
+            $contracts = @($entry.readContracts) + @($entry.writeContracts)
+            $profileResources = $resources.Clone()
+            foreach ($contract in $entry.sharedContracts) {
+                $profileResources[$contract.id] = @(
+                    Resolve-VoidAgentContainedPath -Root $profileRoot -RelativePath $contract.path
+                    foreach ($schemaPath in $contract.schemaPaths) {
+                        Resolve-VoidAgentContainedPath -Root $profileRoot -RelativePath $schemaPath
+                    }
+                )
+            }
+            $dependencies = @($profileDefinitions | Where-Object {
+                @($_.contractIds | Where-Object { $_ -cin $contracts }).Count -gt 0
+            } | ForEach-Object { @{id=$_.id; version=$_.version} })
+            foreach ($agent in 'codex','claude') {
+                if (!$entry.adapters[$agent]) { continue }
+                $definition = @{
+                    declaredName=$entry.adapters[$agent].declaredName; path=$entry.adapters[$agent].path;
+                    readContracts=@($entry.readContracts); writeContracts=@($entry.writeContracts)
+                }
+                New-SetupSkillRow $definition $agent $Plan.profilePath $profileRoot $dependencies 'project' $Plan $restrictions $capabilityRows $profileResources
+            }
+        })
+    }
+    return [ordered]@{
+        status='catalog'; version=(Read-SetupCatalogJson (Join-Path $runtime 'version.json')).version;
+        capabilities=@($capabilityRows.Values | Sort-Object id,version);
+        skills=@($skills | Sort-Object name,agent,scope)
+    }
+}
+
+function Assert-SetupCapabilitiesSelectable([string[]]$Capability) {
+    Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local
+    $retired = @( (Get-SetupRetirementCatalog).capabilities | ForEach-Object id)
+    foreach ($id in $Capability) {
+        if ($id -ceq 'worktree-closure' -or $id -cin $retired) { throw "Capability '$id' is retired." }
+        if ($id -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw 'Invalid capability ID.' }
+        if (Test-VoidAgentCapabilityFreeze -Capability $id -RuntimeRoot $runtime) {
+            throw "Capability '$id' is frozen by the VAW runtime."
+        }
+    }
+}

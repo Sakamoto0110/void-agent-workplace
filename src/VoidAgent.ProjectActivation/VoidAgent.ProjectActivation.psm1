@@ -4,6 +4,11 @@ foreach ($module in 'Filesystem','Binding','Adapters','Activation') {
     Import-Module (Join-Path $platformRoot "src/VoidAgent.$module/VoidAgent.$module.psm1")
 }
 
+function Get-VoidAgentRequiredProjectCapabilities {
+    'project-binding'
+    'skill-discovery'
+}
+
 function Get-VoidAgentProjectActivationPlan {
     [CmdletBinding()]
     param(
@@ -95,7 +100,7 @@ function Get-VoidAgentProjectActivationPlan {
     $selection = if ($Capability) {
         $Capability | ForEach-Object { ($_ -split ',').Trim() }
     } else { $available }
-    $effective = @(@('project-binding','skill-discovery') + @($selection) | Select-Object -Unique)
+    $effective = @(@(Get-VoidAgentRequiredProjectCapabilities) + @($selection) | Select-Object -Unique)
     foreach ($id in $effective) {
         if ($id -cnotin $available) {
             $entry = $inventory | Where-Object id -CEQ $id
@@ -253,4 +258,4 @@ function Invoke-VoidAgentProjectActivationPlan {
     return $result
 }
 
-Export-ModuleMember -Function Get-VoidAgentProjectActivationPlan, Invoke-VoidAgentProjectActivationPlan
+Export-ModuleMember -Function Get-VoidAgentRequiredProjectCapabilities, Get-VoidAgentProjectActivationPlan, Invoke-VoidAgentProjectActivationPlan

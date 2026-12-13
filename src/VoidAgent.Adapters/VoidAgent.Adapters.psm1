@@ -241,6 +241,29 @@ function Get-VoidAgentCapabilityAvailability {
     }
 }
 
+function Read-VoidAgentSkillDescription {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Name)
+
+    $reader = [IO.File]::OpenText($Path)
+    try {
+        if ($reader.ReadLine() -cne '---') { throw "Missing skill frontmatter: '$Path'." }
+        $header = [Collections.Generic.List[string]]::new()
+        while ($null -ne ($line = $reader.ReadLine()) -and $line -cne '---') { $header.Add($line) }
+        if ($null -eq $line) { throw "Unclosed skill frontmatter: '$Path'." }
+        $text = $header -join "`n"
+        $declared = [regex]::Match($text, '(?m)^name:[ \t]*(.+)$').Groups[1].Value.Trim().Trim('"', "'")
+        $descriptionMatch = [regex]::Match($text, '(?m)^description:[ \t]*(?<value>[^\n]+)(?<continuation>(?:\n[ \t]+[^\n]*)*)')
+        $description = $descriptionMatch.Groups['value'].Value.Trim().Trim('"', "'")
+        if ($description -match '^[>|][+-]?$') {
+            $description = ($descriptionMatch.Groups['continuation'].Value.Trim() -split '\n' | ForEach-Object { $_.Trim() }) -join ' '
+        }
+        if ($declared -cne $Name -or [string]::IsNullOrWhiteSpace($description)) {
+            throw "Skill '$Path' must declare its registered name and a description."
+        }
+        return $description
+    } finally { $reader.Dispose() }
+}
+
 function Get-VoidAgentSkills {
     [CmdletBinding()]
     param(
@@ -298,23 +321,8 @@ function Get-VoidAgentSkills {
         } else { $skill.SourcePath }
         $path = Join-Path $skillRoot 'SKILL.md'
         # Only frontmatter is needed for a catalog entry; never emit unrelated bodies.
-        $reader = $null
         try {
-            $reader = [IO.File]::OpenText($path)
-            if ($reader.ReadLine() -cne '---') { throw "Missing skill frontmatter: '$path'." }
-            $header = [Collections.Generic.List[string]]::new()
-            while ($null -ne ($line = $reader.ReadLine()) -and $line -cne '---') { $header.Add($line) }
-            if ($null -eq $line) { throw "Unclosed skill frontmatter: '$path'." }
-            $text = $header -join "`n"
-            $declared = [regex]::Match($text, '(?m)^name:[ \t]*(.+)$').Groups[1].Value.Trim().Trim('"', "'")
-            $descriptionMatch = [regex]::Match($text, '(?m)^description:[ \t]*(?<value>[^\n]+)(?<continuation>(?:\n[ \t]+[^\n]*)*)')
-            $description = $descriptionMatch.Groups['value'].Value.Trim().Trim('"', "'")
-            if ($description -match '^[>|][+-]?$') {
-                $description = ($descriptionMatch.Groups['continuation'].Value.Trim() -split '\n' | ForEach-Object { $_.Trim() }) -join ' '
-            }
-            if ($declared -cne $skill.Name -or [string]::IsNullOrWhiteSpace($description)) {
-                throw "Skill '$path' must declare its registered name and a description."
-            }
+            $description = Read-VoidAgentSkillDescription -Path $path -Name $skill.Name
         }
         catch {
             if ($Name) { throw }
@@ -324,7 +332,6 @@ function Get-VoidAgentSkills {
             })
             continue
         }
-        finally { if ($null -ne $reader) { $reader.Dispose() } }
         $entry = [ordered]@{ name = $skill.Name; description = $description; scope = $skill.Scope; path = $path }
         if ($IncludeSelection) {
             if ($skill.Scope -eq 'platform') {
@@ -736,6 +743,7 @@ function Install-VoidAgentProfileAdapter {
 Export-ModuleMember -Function @(
     'Get-VoidAgentCapabilityAvailability',
     'Get-VoidAgentSkills',
+    'Read-VoidAgentSkillDescription',
     'Install-VoidAgentProfileAdapter',
     'Test-VoidAgentAdapterRegistry'
 )

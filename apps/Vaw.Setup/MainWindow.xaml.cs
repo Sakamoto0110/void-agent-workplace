@@ -12,12 +12,13 @@ public partial class MainWindow : Window
 {
     private LocalSettings settings = LocalSettings.Read();
     private VawClient? client;
+    private JsonObject? globalCatalog;
     private JsonObject? discovery;
     private JsonObject? preview;
     private string gitRoot = "";
-    private readonly HashSet<string> requestedCapabilities = new(StringComparer.Ordinal);
-    private readonly HashSet<string> requestedSkills = new(StringComparer.Ordinal);
-    private static readonly string[] Required = ["project-binding", "skill-discovery"];
+    private readonly HashSet<string> disabledCapabilities = new(StringComparer.Ordinal);
+    private string? draftRoot;
+    private string? draftProfile;
     private bool busy;
     private bool fresh;
     private bool rendering;
@@ -31,6 +32,8 @@ public partial class MainWindow : Window
 
     private string Type => WorkspaceType.IsChecked == true ? "Workspace" : "Project";
     private Installation? Selected => Installations.SelectedItem as Installation;
+    private bool HasProjectPlan => discovery.Str("status") == "planned";
+    private JsonNode? ReferenceCatalog => HasProjectPlan ? discovery?["referenceCatalog"] : globalCatalog;
     private VawClient Client => client ?? throw new InvalidOperationException("Connect a VAW runtime and PowerShell 7.5 or later in Runtime settings.");
     private string[] Agents => new[] { CodexAgent.IsChecked == true ? "codex" : "", ClaudeAgent.IsChecked == true ? "claude" : "" }
         .Where(agent => agent.Length > 0).ToArray();
@@ -66,6 +69,8 @@ public partial class MainWindow : Window
     {
         fresh = false;
         client = null;
+        globalCatalog = null;
+        InvalidateDiscovery();
         string root = VawClient.IsVawRoot(settings.Root) ? settings.Root : VawClient.FindVawRoot() ?? "";
         Installations.ItemsSource = settings.Root == root ? settings.Installations ?? [] : [];
         string? powershell = await VawClient.FindPowerShellAsync(settings.PowerShell);
@@ -80,6 +85,8 @@ public partial class MainWindow : Window
             return;
         }
         client = new VawClient(root, powershell);
+        globalCatalog = await Client.RequestAsync("catalog");
+        RenderChoices();
         await RefreshAsync();
     }
 
@@ -196,15 +203,16 @@ public partial class MainWindow : Window
 
     private void InvalidateDiscovery()
     {
+        bool hadProjectPlan = HasProjectPlan;
         discovery = null;
         preview = null;
         gitRoot = "";
-        Discovery.Visibility = Visibility.Collapsed;
         WorkspaceDiscovery.Visibility = Visibility.Collapsed;
         Review.Visibility = Visibility.Collapsed;
         InitGit.Visibility = Visibility.Collapsed;
         UseRoot.Visibility = Visibility.Collapsed;
         TargetSummary.Text = "Discover this folder to review available options.";
+        if (hadProjectPlan || globalCatalog is null) RenderChoices();
     }
 
     private void BrowseTarget_Click(object sender, RoutedEventArgs e)
@@ -219,6 +227,13 @@ public partial class MainWindow : Window
     {
         InvalidateDiscovery();
         string path = TargetPath.Text.Trim();
+        globalCatalog = await Client.RequestAsync("catalog");
+        RenderChoices();
+        if (path.Length == 0)
+        {
+            TargetSummary.Text = "Choose a project or workspace folder to evaluate the catalog.";
+            return;
+        }
         JsonObject probe = await Client.RequestAsync("probe", new { path, type = Type });
         if (Type == "Workspace")
         {
@@ -257,16 +272,25 @@ public partial class MainWindow : Window
 
         if (probe.Str("status") != "repository") throw new InvalidOperationException("The folder did not resolve to a Git project.");
         discovery = await Client.RequestAsync("discover", ProjectRequest());
-        requestedCapabilities.Clear();
-        requestedSkills.Clear();
-        rendering = true;
-        CodexAgent.IsChecked = discovery.Items("adapterCatalogs").Any(row => row.Str("id") == "codex" && row.Flag("available"));
-        ClaudeAgent.IsChecked = discovery.Items("adapterCatalogs").Any(row => row.Str("id") == "claude" && row.Flag("available"));
-        rendering = false;
+        string root = discovery.Str("repositoryRoot");
+        string profile = discovery.Str("profileId");
+        if (!root.Equals(draftRoot, StringComparison.OrdinalIgnoreCase) || profile != draftProfile)
+        {
+            draftRoot = root;
+            draftProfile = profile;
+            disabledCapabilities.Clear();
+            disabledCapabilities.UnionWith(discovery.Strings("previouslyDisabled"));
+            string[] savedAgents = discovery.Strings("installedAgents");
+            CodexAgent.IsChecked = IsAvailableAgent("codex", savedAgents);
+            ClaudeAgent.IsChecked = IsAvailableAgent("claude", savedAgents);
+        }
         TargetSummary.Text = $"{discovery.Str("profileId")}  ·  Revision {discovery.Str("profileRevision")}  ·  {discovery.Str("bindingKind")} binding";
-        Discovery.Visibility = Visibility.Visible;
         RenderChoices();
     }
+
+    private bool IsAvailableAgent(string agent, string[] savedAgents) =>
+        (savedAgents.Length == 0 || savedAgents.Contains(agent)) &&
+        discovery.Items("adapterCatalogs").Any(row => row.Str("id") == agent && row.Flag("available"));
 
     private async void UseRoot_Click(object sender, RoutedEventArgs e)
     {
@@ -366,95 +390,88 @@ public partial class MainWindow : Window
         };
     }
 
-    private IEnumerable<(string Agent, JsonNode Skill)> Skills() =>
-        discovery.Items("adapterCatalogs").SelectMany(row => row["catalog"].Items("skills").Select(skill => (row.Str("id"), skill)));
+    private IEnumerable<JsonNode> CatalogCapabilities() => ReferenceCatalog.Items("capabilities");
+    private IEnumerable<JsonNode> Skills() => ReferenceCatalog.Items("skills");
 
-    private static string SkillKey(string agent, JsonNode skill) => agent + "/" + skill.Str("name");
+    private static bool Available(JsonNode row) => row.Str("state") == "available";
 
-    private HashSet<string> EffectiveCapabilities()
-    {
-        var effective = new HashSet<string>(Required, StringComparer.Ordinal);
-        effective.UnionWith(requestedCapabilities);
-        var skills = Skills().Where(skill => Agents.Contains(skill.Agent)).ToArray();
-        foreach (var (agent, skill) in skills.Where(row => requestedSkills.Contains(SkillKey(row.Agent, row.Skill))))
-            effective.UnionWith(skill.Strings("capabilityIds"));
-        int previousCount;
-        do
-        {
-            previousCount = effective.Count;
-            foreach (var (_, skill) in skills)
-            {
-                string[] required = skill.Strings("capabilityIds");
-                if (skill.Str("scope") == "platform" && required.Any(effective.Contains))
-                    effective.UnionWith(required);
-            }
-            if (effective.Contains("baseline-propagation")) effective.Add("baseline-management");
-        } while (previousCount != effective.Count);
-        return effective;
-    }
+    private HashSet<string> EffectiveCapabilities() => new(
+        CatalogCapabilities().Where(row => Available(row) &&
+            (row.Flag("required") || HasProjectPlan && !disabledCapabilities.Contains(row.Str("id"))))
+            .Select(row => row.Str("id")), StringComparer.Ordinal);
 
     private void RenderChoices()
     {
-        if (discovery is null || rendering) return;
+        if (rendering) return;
+        Discovery.Visibility = ReferenceCatalog is null ? Visibility.Collapsed : Visibility.Visible;
+        if (ReferenceCatalog is null) return;
         rendering = true;
-        HashSet<string> effective = EffectiveCapabilities();
-        CapabilityRows.Children.Clear();
-        SkillRows.Children.Clear();
-        foreach (var capability in discovery.Items("capabilities"))
+        try
         {
-            string id = capability.Str("id");
-            bool available = capability.Flag("available");
-            string explanation = !available ? capability.Str("reason").Replace('_', ' ')
-                : Required.Contains(id) ? "Required for VAW activation" : effective.Contains(id) && !requestedCapabilities.Contains(id)
-                ? "Included by another selected capability or skill" : string.Join(", ",
-                    Skills().Where(row => row.Skill.Strings("capabilityIds").Contains(id)).Select(row => row.Skill.Str("name")).Distinct());
-            var item = new CheckBox { Content = id + "  /  " + capability.Str("version"), IsChecked = effective.Contains(id),
-                IsEnabled = available && !Required.Contains(id) };
-            item.Checked += (_, _) => ToggleCapability(id, true);
-            item.Unchecked += (_, _) => ToggleCapability(id, false);
-            CapabilityRows.Children.Add(item);
-            if (explanation.Length > 0) CapabilityRows.Children.Add(Description(explanation));
-        }
-        foreach (var (agent, skill) in Skills())
-        {
-            string key = SkillKey(agent, skill);
-            string[] requirements = skill.Strings("capabilityIds");
-            bool enabled = Agents.Contains(agent) && requirements.All(effective.Contains);
-            bool selected = requestedSkills.Contains(key);
-            bool includedBySelection = enabled && !selected;
-            var item = new CheckBox
+            var capabilities = CatalogCapabilities().ToArray();
+            var skills = Skills().ToArray();
+            HashSet<string> effective = EffectiveCapabilities();
+            ProfileChoices.Visibility = HasProjectPlan ? Visibility.Visible : Visibility.Collapsed;
+            ReviewInstallation.IsEnabled = HasProjectPlan && Agents.Length > 0 &&
+                capabilities.Where(row => row.Flag("required")).All(Available);
+            CatalogSummary.Text = $"VAW {ReferenceCatalog.Str("version")}  ·  {capabilities.Length} capabilities  ·  {skills.Length} skills" +
+                (HasProjectPlan ? "" : "\nRequired items are available now. Discover a project to evaluate the other entries.");
+            CapabilityRows.Children.Clear();
+            SkillRows.Children.Clear();
+            foreach (var capability in capabilities)
             {
-                Content = $"{skill.Str("name")}  ·  {agent}", IsChecked = enabled || selected,
-                IsEnabled = requirements.Length > 0
-            };
-            item.Checked += (_, _) => ToggleSkill(agent, skill, true);
-            item.Unchecked += (_, _) => ToggleSkill(agent, skill, false);
-            var row = new DockPanel();
-            var details = new Button { Content = "Instructions", Padding = new Thickness(8, 3, 8, 3), MinHeight = 26 };
-            details.Click += async (_, _) => await RunAsync(async () =>
+                string id = capability.Str("id");
+                bool selected = Available(capability) && effective.Contains(id);
+                string state = Available(capability) && !selected ? "disabled" : capability.Str("state");
+                var item = new CheckBox { Content = id + "  /  " + capability.Str("version"), IsChecked = selected,
+                    IsEnabled = HasProjectPlan && Available(capability) && !capability.Flag("required") };
+                item.Checked += (_, _) => ChangeCapabilities([id], true);
+                item.Unchecked += (_, _) => ChangeCapabilities([id], false);
+                CapabilityRows.Children.Add(item);
+                string reason = capability.Str("reason");
+                string related = string.Join(", ", skills.Where(row => row.Strings("capabilityIds").Contains(id))
+                    .Select(row => row.Str("name")).Distinct());
+                CapabilityRows.Children.Add(StateNote(state, reason.Length > 0 ? reason : related));
+            }
+            foreach (var skill in skills)
             {
-                var request = ProjectRequest();
-                request["agent"] = agent;
-                request["name"] = skill.Str("name");
-                JsonObject result = await Client.RequestAsync("skill", request);
-                JsonNode? entry = result.Items("skills").FirstOrDefault();
-                string access = "Reads: " + string.Join(", ", entry.Strings("readContracts")) +
-                    "\nWrites: " + string.Join(", ", entry.Strings("writeContracts"));
-                Dialogs.Report(this, skill.Str("name"), access + "\n\n" + entry.Str("content"));
-            });
-            DockPanel.SetDock(details, Dock.Right);
-            row.Children.Add(details);
-            row.Children.Add(item);
-            SkillRows.Children.Add(row);
-            SkillRows.Children.Add(Description(skill.Str("description")));
-            string note = requirements.Length == 0 ? "Provided by the selected profile."
-                : (includedBySelection ? "Included by " : "Requires ") + string.Join(", ", requirements);
-            SkillRows.Children.Add(Description(note));
+                string agent = skill.Str("agent");
+                string[] requirements = skill.Strings("capabilityIds");
+                bool selected = Available(skill) && (!HasProjectPlan || Agents.Contains(agent)) && requirements.All(effective.Contains);
+                string state = Available(skill) && !selected ? "disabled" : skill.Str("state");
+                var item = new CheckBox
+                {
+                    Content = $"{skill.Str("name")}  ·  {agent}", IsChecked = selected,
+                    IsEnabled = HasProjectPlan && Available(skill) && !skill.Flag("required") && requirements.Length > 0
+                };
+                item.Checked += (_, _) => ToggleSkill(skill, true);
+                item.Unchecked += (_, _) => ToggleSkill(skill, false);
+                var row = new DockPanel();
+                if (Available(skill))
+                {
+                    var details = new Button { Content = "Instructions", Padding = new Thickness(8, 3, 8, 3), MinHeight = 26 };
+                    details.Click += async (_, _) => await RunAsync(async () =>
+                    {
+                        var request = HasProjectPlan ? ProjectRequest() : new Dictionary<string, object?>();
+                        request["key"] = skill.Str("key");
+                        JsonObject result = await Client.RequestAsync("catalog-detail", request);
+                        string access = "Reads: " + string.Join(", ", result.Strings("readContracts")) +
+                            "\nWrites: " + string.Join(", ", result.Strings("writeContracts"));
+                        Dialogs.Report(this, skill.Str("name"), access + "\n\n" + result.Str("content"));
+                    });
+                    DockPanel.SetDock(details, Dock.Right);
+                    row.Children.Add(details);
+                }
+                row.Children.Add(item);
+                SkillRows.Children.Add(row);
+                string description = skill.Str("description");
+                if (description.Length > 0) SkillRows.Children.Add(Description(description));
+                string reason = skill.Str("reason");
+                SkillRows.Children.Add(StateNote(state, reason.Length > 0 ? reason :
+                    requirements.Length == 0 ? "Provided by the selected profile." : "Requires " + string.Join(", ", requirements)));
+            }
         }
-        foreach (var adapter in discovery.Items("adapterCatalogs").Where(row => !row.Flag("available")))
-            SkillRows.Children.Add(Description($"{adapter.Str("id")}: {adapter.Str("reason")} " +
-                string.Join(" ", adapter["catalog"].Items("diagnostics").Select(row => row.Str("message")))));
-        rendering = false;
+        finally { rendering = false; }
     }
 
     private TextBlock Description(string value) => new()
@@ -462,19 +479,48 @@ public partial class MainWindow : Window
         Text = value, Style = (Style)FindResource("MutedText"), Margin = new Thickness(21, 0, 5, 8)
     };
 
-    private void ToggleCapability(string id, bool include)
+    private TextBlock StateNote(string state, string reason)
     {
-        if (include) requestedCapabilities.Add(id);
-        else requestedCapabilities.Remove(id);
-        InvalidateReview();
-        RenderChoices();
-        if (!include && EffectiveCapabilities().Contains(id))
-            Status.Text = $"{id} is still required by a selected skill or capability.";
+        string label = state.Length == 0 ? "Unknown" : char.ToUpperInvariant(state[0]) + state[1..];
+        var note = Description(reason.Length == 0 ? label : $"{label} · {reason}");
+        if (state is "frozen" or "blocked")
+            note.Foreground = new SolidColorBrush(Color.FromRgb(255, 140, 140));
+        return note;
     }
 
-    private void ToggleSkill(string agent, JsonNode skill, bool include)
+    private void ChangeCapabilities(IEnumerable<string> requested, bool include)
     {
-        string key = SkillKey(agent, skill);
+        var optional = CatalogCapabilities().Where(row => Available(row) && !row.Flag("required"))
+            .Select(row => row.Str("id")).ToHashSet(StringComparer.Ordinal);
+        var affected = requested.Where(optional.Contains).ToHashSet(StringComparer.Ordinal);
+        var groups = Skills().Where(row => Available(row) && row.Str("scope") == "platform" && Agents.Contains(row.Str("agent")))
+            .Select(row => row.Strings("capabilityIds").Where(optional.Contains).ToArray()).ToArray();
+        int oldCount;
+        do
+        {
+            oldCount = affected.Count;
+            foreach (var group in groups.Where(group => group.Any(affected.Contains))) affected.UnionWith(group);
+            if (include && affected.Contains("baseline-propagation") && optional.Contains("baseline-management"))
+                affected.Add("baseline-management");
+            if (!include && affected.Contains("baseline-management") && optional.Contains("baseline-propagation"))
+                affected.Add("baseline-propagation");
+        } while (oldCount != affected.Count);
+        if (include) disabledCapabilities.ExceptWith(affected);
+        else disabledCapabilities.UnionWith(affected);
+        InvalidateReview();
+        RenderChoices();
+        if (affected.Count > 0)
+        {
+            string changed = string.Join(", ", affected.Order(StringComparer.Ordinal));
+            string skills = string.Join(", ", Skills().Where(row => Available(row) && row.Strings("capabilityIds").Any(affected.Contains))
+                .Select(row => row.Str("name")).Distinct());
+            Status.Text = (include ? "Enabled " : "Disabled ") + changed + (skills.Length > 0 ? $" · Affected skills: {skills}" : "");
+        }
+    }
+
+    private void ToggleSkill(JsonNode skill, bool include)
+    {
+        string agent = skill.Str("agent");
         if (include)
         {
             var adapter = agent == "codex" ? CodexAgent : ClaudeAgent;
@@ -485,16 +531,8 @@ public partial class MainWindow : Window
                 return;
             }
             adapter.IsChecked = true;
-            requestedSkills.Add(key);
         }
-        else
-        {
-            requestedSkills.Remove(key);
-            if (skill.Strings("capabilityIds").All(EffectiveCapabilities().Contains))
-                Status.Text = $"{skill.Str("name")} remains included by its selected capabilities.";
-        }
-        InvalidateReview();
-        RenderChoices();
+        ChangeCapabilities(skill.Strings("capabilityIds"), include);
     }
 
     private void Choice_Changed(object sender, RoutedEventArgs e)
@@ -506,14 +544,14 @@ public partial class MainWindow : Window
 
     private void ClearChoices_Click(object sender, RoutedEventArgs e)
     {
-        requestedCapabilities.Clear();
-        requestedSkills.Clear();
+        disabledCapabilities.UnionWith(CatalogCapabilities().Where(row => Available(row) && !row.Flag("required"))
+            .Select(row => row.Str("id")));
         Choice_Changed(sender, e);
     }
 
     private void ProfileChoices_Click(object sender, RoutedEventArgs e)
     {
-        requestedCapabilities.UnionWith(discovery.Items("capabilities").Where(row => row.Flag("available")).Select(row => row.Str("id")));
+        disabledCapabilities.Clear();
         Choice_Changed(sender, e);
     }
 

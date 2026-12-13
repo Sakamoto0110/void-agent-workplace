@@ -17,7 +17,7 @@ internal sealed class VawClient(string runtime, string powershell)
         request["operation"] = operation;
         string script = Path.Combine(AppContext.BaseDirectory, "Support", "setup-backend.ps1");
         var result = await RunAsync(PowerShell,
-            ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", script, "-RuntimeRoot", Runtime],
+            ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-RuntimeRoot", Runtime],
             Runtime, request.ToJsonString(), prependPath: Path.GetDirectoryName(PowerShell));
         JsonObject answer;
         try

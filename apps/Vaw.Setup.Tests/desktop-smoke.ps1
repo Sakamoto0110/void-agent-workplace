@@ -50,7 +50,14 @@ try {
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($project.FullName)
     Invoke-Button 'Discover'
     (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    (Find-Control 'void-versioning  ·  codex').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $versioning = 'void-versioning  ·  codex'
+    $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Eligible skills must start enabled.' }
+    $toggle.Toggle()
+    Invoke-Button 'Discover'
+    $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Rediscovery must preserve a disabled skill.' }
+    $toggle.Toggle()
     Invoke-Button 'Review installation'
     Invoke-Button 'Apply installation'
     $deadline = [DateTime]::UtcNow.AddSeconds(55)

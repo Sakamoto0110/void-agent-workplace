@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "capabilities": [
+    {
+      "id": "worktree-closure",
+      "version": "1",
+      "reason": "Permanently retired by VAW policy."
+    }
+  ],
+  "skills": [
+    {
+      "name": "void-worktree-closure",
+      "agents": ["codex", "claude"],
+      "capabilityIds": ["worktree-closure"],
+      "description": "Historical worktree closure workflow.",
+      "reason": "Its capability, worktree-closure/1, is permanently retired."
+    }
+  ]
+}

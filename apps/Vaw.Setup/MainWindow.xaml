@@ -61,7 +61,8 @@
             <Border x:Name="Discovery" Style="{StaticResource Panel}" Visibility="Collapsed">
               <StackPanel>
                 <TextBlock Text="Capabilities and skills" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,9"/>
-                <WrapPanel>
+                <TextBlock x:Name="CatalogSummary" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
+                <WrapPanel x:Name="ProfileChoices">
                   <CheckBox x:Name="CodexAgent" Content="Codex" IsChecked="True" Click="Choice_Changed"/>
                   <CheckBox x:Name="ClaudeAgent" Content="Claude" IsChecked="True" Click="Choice_Changed"/>
                   <Button Content="Use profile selection" Click="ProfileChoices_Click"/>
@@ -78,7 +79,7 @@
                     </StackPanel>
                   </TabItem>
                 </TabControl>
-                <Button Content="Review installation" Click="Preview_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                <Button x:Name="ReviewInstallation" Content="Review installation" Click="Preview_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
               </StackPanel>
             </Border>
             <Border x:Name="WorkspaceDiscovery" Style="{StaticResource Panel}" Visibility="Collapsed">

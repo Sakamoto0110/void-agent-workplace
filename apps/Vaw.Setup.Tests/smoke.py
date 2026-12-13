@@ -100,7 +100,7 @@ def exercise(package, folder, fixture):
 
     def request(operation, **arguments):
         command = run(
-            [shell, "-NoProfile", "-NonInteractive", "-File", backend, "-RuntimeRoot", runtime],
+            [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", backend, "-RuntimeRoot", runtime],
             input=json.dumps({"operation": operation, **arguments}), env=env,
         )
         assert command.stdout.strip().startswith("{"), (operation, command.stdout, command.stderr)
@@ -118,6 +118,21 @@ def exercise(package, folder, fixture):
     second = workspace / "Member two"
     project.mkdir(parents=True)
     second.mkdir()
+    global_catalog = request("catalog")
+    catalog_entries = {(row["id"], row["version"]): row for row in global_catalog["capabilities"]}
+    registered = json.loads((runtime / "capabilities" / "registry.json").read_text(encoding="utf-8"))["capabilities"]
+    assert {(row["id"], row["version"]) for row in registered} <= catalog_entries.keys()
+    assert {row["id"] for row in catalog_entries.values() if row["state"] == "available"} == {"project-binding", "skill-discovery"}
+    assert catalog_entries["worktree-closure", "1"]["state"] == "retired"
+    assert catalog_entries["workspace-deployment", "1"]["state"] == "frozen"
+    for agent in ("codex", "claude"):
+        entries = {row["name"]: row for row in global_catalog["skills"] if row["agent"] == agent}
+        manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
+        assert {row["declaredName"] for row in manifest["skills"]} <= entries.keys()
+        assert entries["project-binding"]["state"] == "available"
+        assert entries["void-worktree-closure"]["state"] == "retired"
+        assert entries["void-workspace-deployment"]["state"] == "frozen"
+        assert entries["void-versioning"]["state"] == "unavailable"
     assert request("probe", path=str(project), type="Project")["status"] == "git_required"
     assert request("initialize-git", path=str(project), confirmed=True)["status"] == "initialized"
     assert Path(request("probe", path=str(project), type="Project")["repositoryRoot"]) == project
@@ -130,11 +145,19 @@ def exercise(package, folder, fixture):
     assert discovery["profileId"] == "local-project"
     assert all(catalog["catalog"]["skills"] for catalog in discovery["adapterCatalogs"]), discovery
     assert all(skill["description"] for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
-    assert all(isinstance(skill["capabilityIds"], list)
-               for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
-    version_skill = next(skill for skill in discovery["adapterCatalogs"][0]["catalog"]["skills"]
-                         if "versioning" in skill.get("capabilityIds", []))
-    assert request("skill", **options, agent="codex", name=version_skill["name"])["skills"][0]["content"]
+    skills = discovery["referenceCatalog"]["skills"]
+    assert all(isinstance(skill["capabilityIds"], list) for skill in skills)
+    version_skill = next(skill for skill in skills if skill["agent"] == "codex" and "versioning" in skill["capabilityIds"])
+    assert version_skill["state"] == "available"
+    assert request("catalog-detail", **options, key=version_skill["key"])["content"]
+    assert any(skill["state"] == "incompatible" and skill["reason"] for skill in skills)
+    temporary_hold = runtime / ".local" / "frozen-capabilities" / "versioning"
+    temporary_hold.write_text("Synthetic hold", encoding="utf-8")
+    reloaded = request("discover", **options)["referenceCatalog"]
+    assert next(row for row in reloaded["capabilities"] if row["id"] == "versioning")["state"] == "frozen"
+    assert next(row for row in reloaded["skills"] if row["key"] == version_skill["key"])["state"] == "frozen"
+    assert request("preview", **options)["status"] == "error"
+    temporary_hold.unlink()
     preview = request("preview", **options)
     assert not (project / ".governance").exists()
     activation = request("activate-project", **options, expectedProfile=preview["profileId"],
@@ -218,6 +241,12 @@ def exercise(package, folder, fixture):
     assert request("removal", **target, purge=True, apply=True, token=purge["previewToken"],
                    phrase="PURGE " + ident, confirmedPath=purge["governancePath"])["status"] == "purged"
     assert not (project / ".governance").exists() and (project / ".git").exists()
+    registry = runtime / "capabilities" / "registry.json"
+    current = json.loads(registry.read_text(encoding="utf-8"))
+    current["capabilities"].append({"id": "fixture-catalog-addition", "version": "1", "contractIds": []})
+    registry.write_text(json.dumps(current), encoding="utf-8")
+    updated = next(row for row in request("catalog")["capabilities"] if row["id"] == "fixture-catalog-addition")
+    assert updated["state"] == "unavailable"
 
 
 if __name__ == "__main__":
