@@ -1,5 +1,26 @@
 # VAW installation maintenance roadmap
 
+Each phase delivers a capability an operator can use or an outcome they can verify.
+
+## Dependencies
+
+```mermaid
+graph LR
+    R008["R008<br/>Installation commands"] -->|Apply and verify| R009["R009<br/>Workspace relocation"]
+```
+
+Applying a relocation requires `pause -All`. The operator then uses `check` to
+verify the installation at its new path. The preview can run before the pause.
+
+## Delivery overview
+
+| Phase | Version | Status | Current outcome |
+| --- | --- | --- | --- |
+| [R008 — Manage an installation](#vaw-ops-r008) | 0.15.0.0 | Completed | Pixie adopted the installation commands. |
+| [R009 — Move a workspace and keep it working](#vaw-ops-r009) | 0.15.0.0 (command) | Active | Pixie moved and `check` worked at the new path. Member documentation and governance commits are pending. |
+
+The [earlier maintenance phases](#vaw-ops-r001) are recorded below.
+
 <!-- vaw-tracking:1 -->
 
 ## VAW-OPS-R001
@@ -98,14 +119,21 @@ invoke this same command; no background watcher or heartbeat is introduced here.
 **Work ID:** VAW-OPS-R008
 **Parent:** none
 **Status:** completed
+**Evidence:** [Installation commands acceptance](EVIDENCE.md#installation-commands-acceptance).
 **Acceptance:** A1-A6 below.
 **Child report:** VAW-OPS-REPORT-R008-1
 
-Give agents unambiguous installation commands, accepted by the owner on 10 December 2026
-together with the implementation authorization: `pause`, `pause -All`, `resume`, `check`,
-`update -Check`, `update`, `update -Apply`, `rollback` and `uninstall`, built on the lifecycle
-work prepared for 0.15. Rationale and decisions: [the plan](../../../docs/installation-commands-plan.md).
-The child group is T018-T022.
+### Manage a VAW installation
+
+An operator can inspect an installation, pause changes, apply a verified update,
+roll back to the previous selection, and preview an uninstall.
+
+The owner accepted the command set and authorized implementation on 10 December
+2026. The [installation commands plan](../../../docs/installation-commands-plan.md)
+records the decisions and how they build on the 0.15 lifecycle work. The child
+group is T018-T022.
+
+#### Done when
 
 - A1: Both pause levels refuse every changing operation; read-only operations and `resume` keep working; `pause -All` also hides discovered and native skills that VAW can identify and shows only the resume skill.
 - A2: `check` reports the full read-only verification with stable exit codes.
@@ -113,6 +141,14 @@ The child group is T018-T022.
 - A4: `update -Apply` switches atomically, verifies the bound workplace and native exposure, and restores the previous selection on failure; `rollback` returns to it.
 - A5: `uninstall` previews by default and acts only with `-Apply`; `-IncludeGovernance` keeps both typed confirmations.
 - A6: Tests on synthetic roots cover every command from source and from an installed package; no real installation changes during qualification.
+
+#### What was verified
+
+The acceptance record covers A1-A6 and the 10 December 2026 Pixie update to
+0.15.0.0. After the update, installation status was `ok`, `check` worked for
+each component, and the installed catalog listed 12 skills. Pixie's root
+`.agents/skills` was a plain directory outside the link swap. The qualification
+also records four pre-existing suite failures. See the [closure](HISTORY.md#vaw-ops-h009).
 
 ## VAW-OPS-R009
 
@@ -122,14 +158,32 @@ The child group is T018-T022.
 **Acceptance:** M1-M4 below.
 **Child report:** none
 
-Move a registered project or workspace folder while keeping the absolute references
-VAW -> installation and installation -> VAW mirrored. The owner accepted this on
-10 December 2026 and chose the generic `vaw.ps1 relocate` verb. The first use is moving
-the Pixie workspace out of VAW to `C:\Users\Nekovih\dev\PixieEngineWorkspace`.
-Plan: [workspace relocation](../../../docs/workspace-relocation-plan.md). The child
-group is T023-T024.
+### Move a workspace and keep it working
+
+An operator can move a registered project or workspace to a new folder while
+keeping the absolute references between VAW and the installation correct in
+both directions.
+
+The owner accepted this on 10 December 2026 and chose the generic `vaw.ps1 relocate`
+verb. The [workspace relocation plan](../../../docs/workspace-relocation-plan.md)
+describes the first use, moving Pixie out of VAW to
+`C:\Users\Nekovih\dev\PixieEngineWorkspace`. The child group is T023-T024.
+
+#### Done when
 
 - M1: The preview is read-only. It lists every live reference in both directions, the worktree connections and the blockers.
 - M2: `-Apply` requires `pause -All`. It moves the folder with a single same-volume rename, rewrites both directions together, repairs worktrees both ways, and verifies the mirror and the binding. It restores everything on failure and refuses a folder in use without changing anything.
 - M3: `-Undo` moves back with the same checks once. Evidence outside the folder is never rewritten.
 - M4: Pixie runs from the new folder with `installation status` ok and `check` working. The definition no longer assumes a folder inside VAW.
+
+#### What was verified
+
+| Criteria | Scenario | Result | Evidence |
+| --- | --- | --- | --- |
+| M1-M3 | Synthetic workspace with a nested project and worktrees linked in both directions | Passed on 13 December 2026. Covered read-only preview, safe refusal, recovery after failed verification, and one-time undo. | [Test run](EVIDENCE.md#synthetic-relocation-verification) |
+| M4 | Live Pixie relocation on 10 December 2026 | The relocation and a working `check` at the new path were recorded. The definition and baseline were updated. | [T024](TODO.md#vaw-ops-t024) |
+
+#### What remains
+
+Commit the member documentation and the workplace definition revision in the
+governance repository. [T024](TODO.md#vaw-ops-t024) tracks both follow-ups.

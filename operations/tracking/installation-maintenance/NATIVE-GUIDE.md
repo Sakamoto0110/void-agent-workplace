@@ -32,6 +32,22 @@ installation. Ordinary operation uses the default .local/maintenance/active.json
 The wrapper rejects foreign repository selections, altered packages/registry or
 configuration pins. It exposes read/check actions only; it grants no write authority.
 
+## Maintain the roadmap overview
+
+Use the [roadmap](ROADMAP.md) to show what each phase lets an operator do, how to
+verify it, and what remains open. Keep the Mermaid diagram and summary table
+above the tracking marker. Draw an arrow for a real prerequisite and name the
+step it blocks when the rest of the phase can start independently. A dotted arrow
+can point to an optional experiment with a question and a decision criterion.
+
+When an entry changes, update its overview row in the same edit. Read the status
+from the tracked entry. Label a planned version as a target and use dates for
+recorded events. Keep the stable level-two Work ID headings and put phase titles,
+acceptance criteria, and verification summaries under lower-level headings. Link
+to evidence for each reported result and to the TODO item for open work. State
+where a check ran, what it demonstrated, and any limits on coverage. Link to
+the release when an artifact has been published.
+
 ## Selection changes
 
 When `.local/installation.json` exists, the maintenance entry first checks

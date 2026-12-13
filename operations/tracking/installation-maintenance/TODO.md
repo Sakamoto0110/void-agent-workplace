@@ -218,6 +218,7 @@ Owner authorization on 14/11/2026 is preserved in the canonical-root baseline.
 **Work ID:** VAW-OPS-T023
 **Parent:** [VAW-OPS-R009](ROADMAP.md#vaw-ops-r009)
 **Status:** completed
+**Evidence:** [Synthetic relocation verification](EVIDENCE.md#synthetic-relocation-verification).
 **Acceptance:** Generic `relocate` verb with preview, apply, undo, journal and automatic restore. Covered by tests on synthetic roots with a nested project, inner and outer worktrees, an occupied destination, a folder in use and a failing verification.
 **Child report:** none
 

@@ -274,3 +274,17 @@ not changed.
 
 T018-T022 report once as VAW-OPS-REPORT-R008-1; parent acceptance is A1-A6.
 Not pushed; no remote release is implied.
+
+## Synthetic relocation verification
+
+On 13 December 2026, the [installation command suite](../../../tests/InstallationCommands.Tests.ps1)
+ran on Windows with PowerShell 7 against VAW 0.16.0.0 source `02d4732`.
+The command `pwsh -NoProfile -NonInteractive -File ./tests/InstallationCommands.Tests.ps1`
+exited with code 0 and reported `PASS: 88 installation command assertions`.
+
+The relocation scenario exercised a read-only preview, refusals for a missing
+pause, an occupied destination and a folder in use, restoration after failed
+verification, a successful move, and a single undo. It checked the mirrored
+references, a nested registration, and Git worktree connections in both
+directions. The suite used disposable fixtures and isolated app data. The live
+Pixie relocation is recorded under [T024](TODO.md#vaw-ops-t024).
