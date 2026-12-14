@@ -12,6 +12,10 @@ object output = args switch
     [_, "member", var scope, var root, var project, var enabled] => SetEnabled(scope, root, bool.Parse(enabled), project),
     [_, "list", var scope, var root] => store.List(scope, root),
     [_, "history", var scope, var pair] => store.History(scope, pair),
+    [_, "desktop-probe", var scope, var root, var pair, var session, var chat] =>
+        store.QueueDesktopProbe(scope, root, pair, new DesktopLink(session, Guid.Parse(chat))),
+    [_, "desktop-probe", var scope, var root, var pair] => store.QueueDesktopProbe(scope, root, pair),
+    [_, "desktop-collect", var scope, var pair] => Collect(scope, pair),
     [_, "snapshot"] => store.Snapshot(),
     _ => throw new ArgumentException("Unknown fixture action.")
 };
@@ -27,4 +31,10 @@ bool SetEnabled(string scope, string root, bool enabled, string? project = null)
 {
     store.SetEnabled(scope, root, enabled, project);
     return store.IsEnabled(scope, root, project);
+}
+
+object Collect(string scope, string pair)
+{
+    store.CollectDesktopReplies(scope, pair);
+    return store.History(scope, pair);
 }

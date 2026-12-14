@@ -11,6 +11,7 @@ public partial class BridgeDiagnostics : UserControl
     private static readonly Brush CodexColor = FixedBrush(0x9C, 0xE8, 0xD3);
     private static readonly Brush ClaudeColor = FixedBrush(0xCA, 0xBC, 0xFF);
     private static readonly Brush WaitingColor = FixedBrush(0xF1, 0xC8, 0x79);
+    private static readonly Brush ErrorColor = FixedBrush(0xFF, 0xAA, 0xAA);
     private static readonly Brush UnobservedColor = FixedBrush(0x63, 0x70, 0x7B);
 
     private Exchange[] recent = [];
@@ -97,8 +98,10 @@ public partial class BridgeDiagnostics : UserControl
         Exchange exchange = row.Exchange;
         TraceDirection.Text = row.Direction;
         TraceDirection.Foreground = row.DirectionColor;
+        TraceOrigin.Text = exchange.SetupProbe ? "VAW Setup" : "Codex";
         TraceStatus.Text = row.Status;
-        TraceStatus.Foreground = exchange.Collected is null ? WaitingColor : CodexColor;
+        TraceStatus.Foreground = exchange.ProbeResult == "unexpected" ? ErrorColor
+            : exchange.Collected is null ? WaitingColor : CodexColor;
         TraceId.Text = exchange.Id;
         TraceTiming.Text = $"Time to read  {Elapsed(exchange.Queued, exchange.Read)}   ·   Round trip  {Elapsed(exchange.Queued, exchange.Collected)}";
         int sender = exchange.Sender == "codex" ? 0 : 2;
@@ -164,9 +167,12 @@ public partial class BridgeDiagnostics : UserControl
 
     private sealed record TrafficRow(Exchange Exchange)
     {
-        public string Direction => Exchange.Sender == "codex" ? "Codex → Claude" : "Claude → Codex";
+        public string Direction => Exchange.SetupProbe ? "VAW Setup → Claude"
+            : Exchange.Sender == "codex" ? "Codex → Claude" : "Claude → Codex";
         public Brush DirectionColor => Exchange.Sender == "codex" ? CodexColor : ClaudeColor;
-        public string Status => Exchange.Collected is not null ? "Round trip complete"
+        public string Status => Exchange.ProbeResult == "ack" ? "ACK confirmed"
+            : Exchange.ProbeResult == "unexpected" ? "Unexpected reply"
+            : Exchange.Collected is not null ? "Round trip complete"
             : Exchange.Replied is not null ? "Reply waiting for read"
             : Exchange.Read is not null ? "Awaiting reply" : "Waiting for read";
         public string ShortCaption => $"{Clock(Exchange.Queued)}  ·  {Exchange.Id[..Math.Min(8, Exchange.Id.Length)]}";

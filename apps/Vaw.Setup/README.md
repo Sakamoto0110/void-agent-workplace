@@ -57,7 +57,18 @@ Worktrees and branches are displayed in report mode.
 ## Pair Codex and Claude
 
 Open the selected installation's **Claude ↔ Codex** panel. Choose a member
-repository, create an invitation, and paste it into the two existing chats.
+repository and choose **Find open Claude chats**. Select the destination and
+choose **Link and test selected chat** to send an invitation and an ACK request
+to that Claude Desktop conversation. Open a conversation with the VAW Bridge
+MCP tools loaded and an empty composer. Setup checks the conversation again
+at dispatch.
+
+**Send ping** queues another test for the selected pairing. For a chat linked
+from Setup, it also asks the same open Claude conversation to listen. The
+diagnostics identify Setup as the author and show whether Claude returned
+the expected ACK. Use **Manual pairing** to copy the active invitation into
+an existing Codex chat or to send the invitation manually to both chats.
+
 The bridge uses shared Git worktree identity, a role-specific chat UUID, an
 expiring invitation, and the selected VAW installation. Pausing or removing
 the installation closes access to its pairings. A user registration makes the
@@ -94,6 +105,7 @@ pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-packa
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder> --diagnostics-ui
 ```
 
-This uses disposable repositories and two real MCP processes with test peers.
-It exercises the backend with the bundled PowerShell. Interactive Claude Desktop
-and Codex acceptance uses the two user-selected live chats.
+This uses disposable repositories and real MCP processes with test peers.
+It exercises the backend with the bundled PowerShell. The diagnostics smoke
+test also uses an isolated Claude Desktop fixture to verify GUI dispatch and
+ACK confirmation.

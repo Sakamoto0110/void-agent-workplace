@@ -4,9 +4,10 @@ param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [Parameter(Mandatory)][string]$RuntimeRoot,
     [Parameter(Mandatory)][string]$InstallationId,
-    [Parameter(Mandatory)][string]$RequestId,
-    [Parameter(Mandatory)][string]$OppositeRequestId,
-    [Parameter(Mandatory)][string]$ReadyPath
+    [string]$RequestId,
+    [string]$OppositeRequestId,
+    [Parameter(Mandatory)][string]$ReadyPath,
+    [switch]$ClaudeDispatch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -73,6 +74,30 @@ try {
         GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 
     $bridge = "$InstallationId · Claude ↔ Codex"
+    if ($ClaudeDispatch) {
+        $session = 'https://claude.ai/epitaxy/local_4f1e8552-4d92-48da-b43b-96afc1ef951e'
+        (Wait-Control $bridge 'Find open Claude chats' -ControlType ([Windows.Automation.ControlType]::Button)).
+            GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        (Wait-Control $bridge $session -ById -ControlType ([Windows.Automation.ControlType]::ListItem)).
+            GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        (Wait-Control $bridge 'Link and test selected chat' -ControlType ([Windows.Automation.ControlType]::Button)).
+            GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'ACK confirmed')
+        [void](Wait-Control $bridge 'TraceOrigin' -ById -Text 'VAW Setup')
+        $field = Wait-Control $bridge 'Selected request ID'
+        $first = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+        (Wait-Control $bridge 'Send ping' -ControlType ([Windows.Automation.ControlType]::Button)).
+            GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Waiting for read')
+        [IO.File]::WriteAllText($ReadyPath, $first)
+        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'ACK confirmed')
+        $field = Wait-Control $bridge 'Selected request ID'
+        if ($field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $first) {
+            throw 'The second ping did not have its own diagnostic request.'
+        }
+        'PASS: the Setup GUI dispatched the Claude invitation and a later ping, then displayed both ACKs'
+        return
+    }
     (Wait-Control $bridge 'Diagnostics' -ControlType ([Windows.Automation.ControlType]::TabItem)).
         GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Waiting for read')
@@ -84,7 +109,7 @@ try {
     foreach ($stage in 'Request transmitted','Request received','Reply transmitted','Reply received') {
         [void](Wait-Control $bridge $stage)
     }
-    (Wait-Control $bridge 'Codex → Claude' -ControlType ([Windows.Automation.ControlType]::RadioButton)).
+    (Wait-Control $bridge 'To Claude' -ControlType ([Windows.Automation.ControlType]::RadioButton)).
         GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Assert-SelectedRequest $bridge $OppositeRequestId
     'PASS: live diagnostics advanced from a queued exchange to a confirmed round trip and filtered the reverse direction'

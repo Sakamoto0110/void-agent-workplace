@@ -53,8 +53,8 @@
                  FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
       <WrapPanel>
         <RadioButton x:Name="AllTraffic" Content="Both directions" GroupName="TrafficDirection" IsChecked="True" Checked="Direction_Changed"/>
-        <RadioButton x:Name="CodexTraffic" Content="Codex → Claude" GroupName="TrafficDirection" Checked="Direction_Changed"/>
-        <RadioButton x:Name="ClaudeTraffic" Content="Claude → Codex" GroupName="TrafficDirection" Checked="Direction_Changed"/>
+        <RadioButton x:Name="CodexTraffic" Content="To Claude" GroupName="TrafficDirection" Checked="Direction_Changed"/>
+        <RadioButton x:Name="ClaudeTraffic" Content="To Codex" GroupName="TrafficDirection" Checked="Direction_Changed"/>
         <CheckBox x:Name="FollowNewest" Content="Follow newest" IsChecked="True" Click="Follow_Click"/>
       </WrapPanel>
     </DockPanel>
@@ -95,7 +95,7 @@
                        FontFamily="Consolas" FontSize="11" MinHeight="24" Padding="5,3" Margin="0,7,0,6"/>
               <TextBlock x:Name="TraceTiming" Style="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,10"/>
               <UniformGrid Columns="3" Margin="0,0,0,6">
-                <TextBlock Text="Codex" HorizontalAlignment="Center" Foreground="#9CE8D3" FontWeight="SemiBold" FontSize="12"/>
+                <TextBlock x:Name="TraceOrigin" Text="Codex" HorizontalAlignment="Center" Foreground="#9CE8D3" FontWeight="SemiBold" FontSize="12"/>
                 <TextBlock Text="MCP queue" HorizontalAlignment="Center" Style="{StaticResource MutedText}" FontSize="12"/>
                 <TextBlock Text="Claude" HorizontalAlignment="Center" Foreground="#CABCFF" FontWeight="SemiBold" FontSize="12"/>
               </UniformGrid>

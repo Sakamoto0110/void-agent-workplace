@@ -5,7 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Threading;
 using Vaw.Bridge;
 
@@ -18,6 +20,7 @@ internal sealed class BridgeWindow : Window
     private readonly BridgeStore store;
     private readonly ListBox projects = new() { Height = 85 };
     private readonly ListBox pairs = new() { Height = 78, DisplayMemberPath = nameof(PairRow.Label) };
+    private readonly ListBox claudeChats = new() { Height = 72, DisplayMemberPath = nameof(ClaudeChat.Label) };
     private readonly TextBlock state = new() { Margin = new Thickness(0, 5, 0, 6) };
     private readonly TextBlock feedback = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBox invitation = new() { IsReadOnly = true };
@@ -27,6 +30,9 @@ internal sealed class BridgeWindow : Window
     private readonly CheckBox memberEnabled = new() { Content = "Enable for selected workspace member" };
     private readonly TextBox messages = Dialogs.Readout("");
     private readonly BridgeDiagnostics diagnostics = new();
+    private readonly TabControl tabs = new();
+    private readonly TabItem diagnosticsTab = new() { Header = "Diagnostics" };
+    private readonly Button sendPing;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool refreshing;
     private bool working;
@@ -50,6 +56,8 @@ internal sealed class BridgeWindow : Window
         MinWidth = 650;
         FontSize = 14;
         Style = (Style)owner.FindResource(typeof(Window));
+        sendPing = Button("Send ping", () => RunAsync(SendDesktopPingAsync));
+        sendPing.IsEnabled = false;
 
         var layout = new DockPanel { Margin = new Thickness(21) };
         var header = new StackPanel();
@@ -61,8 +69,12 @@ internal sealed class BridgeWindow : Window
         header.Children.Add(state);
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
-        DockPanel.SetDock(feedback, Dock.Bottom);
-        layout.Children.Add(feedback);
+        var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        DockPanel.SetDock(sendPing, Dock.Right);
+        footer.Children.Add(sendPing);
+        footer.Children.Add(feedback);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        layout.Children.Add(footer);
 
         var root = new StackPanel { Margin = new Thickness(0, 0, 5, 0) };
         var clients = new Expander { Header = "Set up MCP clients" };
@@ -99,27 +111,48 @@ internal sealed class BridgeWindow : Window
         preferences.Children.Add(keepText);
         preferences.Children.Add(new TextBlock { Text = "Retention days", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 5) });
         preferences.Children.Add(retention);
-        preferences.Children.Add(Button("Create invitation", () => RunAsync(CreatePairAsync)));
         root.Children.Add(preferences);
-        root.Children.Add(invitation);
-        root.Children.Add(new TextBlock { Text = "Paste the invitation in the two existing chats you want to link.", Margin = new Thickness(0, 0, 0, 6) });
-        root.Children.Add(Button("Copy chat invitation", () => RunAsync(CopyInvitationAsync)));
+        var desktop = new StackPanel { Margin = new Thickness(0, 5, 0, 8) };
+        desktop.Children.Add(new TextBlock { Text = "Claude Desktop conversation", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
+        AutomationProperties.SetName(claudeChats, "Claude conversation destination");
+        var destinations = new Style(typeof(ListBoxItem), (Style?)owner.TryFindResource(typeof(ListBoxItem)));
+        destinations.Setters.Add(new Setter(AutomationProperties.NameProperty, new Binding(nameof(ClaudeChat.Label))));
+        destinations.Setters.Add(new Setter(AutomationProperties.AutomationIdProperty, new Binding(nameof(ClaudeChat.Conversation))));
+        claudeChats.ItemContainerStyle = destinations;
+        desktop.Children.Add(claudeChats);
+        var desktopActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        desktopActions.Children.Add(Button("Find open Claude chats", () => RunAsync(DiscoverClaudeAsync)));
+        var link = Button("Link and test selected chat", () => RunAsync(LinkClaudeAndTestAsync));
+        link.IsEnabled = false;
+        claudeChats.SelectionChanged += (_, _) => link.IsEnabled = claudeChats.SelectedItem is ClaudeChat;
+        desktopActions.Children.Add(link);
+        desktop.Children.Add(desktopActions);
+        root.Children.Add(desktop);
+
+        var manual = new Expander { Header = "Manual pairing" };
+        var manualPanel = new StackPanel();
+        manualPanel.Children.Add(Button("Create invitation", () => RunAsync(CreatePairAsync)));
+        manualPanel.Children.Add(invitation);
+        manualPanel.Children.Add(new TextBlock { Text = "Paste the invitation in the two existing chats you want to link.", Margin = new Thickness(0, 0, 0, 6) });
+        manualPanel.Children.Add(Button("Copy chat invitation", () => RunAsync(CopyInvitationAsync)));
+        manualPanel.Children.Add(Button("Copy round-trip test", () => RunAsync(CopyTestAsync)));
+        manual.Content = manualPanel;
+        root.Children.Add(manual);
 
         var actions = new WrapPanel();
-        actions.Children.Add(Button("Copy round-trip test", () => RunAsync(CopyTestAsync)));
         actions.Children.Add(Button("End pairing", () => RunAsync(EndPairAsync)));
         actions.Children.Add(Button("Save SQLite snapshot", () => RunAsync(SnapshotAsync)));
         actions.Children.Add(Button("Refresh", () => RunAsync(RefreshAsync)));
         root.Children.Add(actions);
         messages.Height = 150;
         root.Children.Add(messages);
-        var tabs = new TabControl();
         tabs.Items.Add(new TabItem
         {
             Header = "Connection",
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         });
-        tabs.Items.Add(new TabItem { Header = "Diagnostics", Content = diagnostics });
+        diagnosticsTab.Content = diagnostics;
+        tabs.Items.Add(diagnosticsTab);
         layout.Children.Add(tabs);
         Content = layout;
 
@@ -179,13 +212,103 @@ internal sealed class BridgeWindow : Window
 
     private async Task CreatePairAsync()
     {
-        if (projects.SelectedItem is not string project) throw new InvalidOperationException("Select a member repository.");
-        if (!int.TryParse(retention.Text, out int days)) throw new InvalidOperationException("Enter retention in whole days.");
-        var invite = await store.CreatePairAsync(target.Id, target.Root, project, keepText.IsChecked == true, days);
+        var invite = await CreateInvitationAsync(SelectedProject());
         preferredPair = invite.Id;
         invitation.Text = invite.Code;
         feedback.Text = "Invitation is valid for 15 minutes. Each role can join once.";
         await RefreshAsync();
+    }
+
+    private string SelectedProject() => projects.SelectedItem as string
+        ?? throw new InvalidOperationException("Select a repository.");
+
+    private Task<Invitation> CreateInvitationAsync(string project)
+    {
+        if (!int.TryParse(retention.Text, out int days)) throw new InvalidOperationException("Enter retention in whole days.");
+        return store.CreatePairAsync(target.Id, target.Root, project, keepText.IsChecked == true, days);
+    }
+
+    private async Task DiscoverClaudeAsync()
+    {
+        string? selected = (claudeChats.SelectedItem as ClaudeChat)?.Conversation;
+        var candidates = await Task.Run(ClaudeDesktop.Discover);
+        claudeChats.ItemsSource = candidates;
+        claudeChats.SelectedItem = candidates.FirstOrDefault(chat => chat.Conversation == selected);
+        feedback.Text = candidates.Count == 0
+            ? "Open the desired conversation in Claude Desktop, then search again."
+            : "Select the Claude conversation that should receive the invitation.";
+    }
+
+    private async Task LinkClaudeAndTestAsync()
+    {
+        if (claudeChats.SelectedItem is not ClaudeChat chat)
+            throw new InvalidOperationException("Select an open Claude Desktop conversation.");
+        string project = SelectedProject();
+        await Task.Run(() => ClaudeDesktop.CheckReady(chat));
+        if (pairs.SelectedItem is PairRow { Pair: { Enabled: true, Claude: not null } current } &&
+            string.Equals(current.Project, project, StringComparison.OrdinalIgnoreCase) &&
+            await Task.Run(() => store.GetDesktopLink(target.Id, current.Id)) is { } existing &&
+            existing.Conversation == chat.Conversation)
+        {
+            await SendDesktopPingAsync();
+            return;
+        }
+        Invitation invite = await CreateInvitationAsync(project);
+        var link = new DesktopLink(chat.Conversation, Guid.NewGuid());
+        try
+        {
+            Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, invite.Id, link));
+            string prompt = SetupPrompt(link.Chat, project, request, invite.Code);
+            bool submitted = await Task.Run(() => ClaudeDesktop.Send(chat, prompt));
+            preferredPair = invite.Id;
+            invitation.Text = invite.Code;
+            feedback.Text = submitted ? $"Invitation sent to {chat.Title}."
+                : $"Claude Desktop reported an uncertain submission for {chat.Title}. Check Diagnostics before retrying.";
+        }
+        catch
+        {
+            await Task.Run(() => store.Revoke(target.Id, invite.Id));
+            throw;
+        }
+        tabs.SelectedItem = diagnosticsTab;
+        await RefreshAsync();
+    }
+
+    private async Task SendDesktopPingAsync()
+    {
+        if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Claude: not null } pair })
+            throw new InvalidOperationException("Select an active pairing with a linked Claude chat.");
+        Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, pair.Id));
+        DesktopLink? link = await Task.Run(() => store.GetDesktopLink(target.Id, pair.Id));
+        feedback.Text = "Ping queued. Diagnostics shows when Claude receives it.";
+        if (link is not null)
+        {
+            ClaudeChat? open = (await Task.Run(ClaudeDesktop.Discover)).FirstOrDefault(chat => chat.Conversation == link.Conversation);
+            if (open is not null)
+            {
+                try
+                {
+                    bool submitted = await Task.Run(() => ClaudeDesktop.Send(open, SetupPrompt(link.Chat, pair.Project, request, null)));
+                    feedback.Text = submitted ? $"Ping queued. Asked {open.Title} to listen."
+                        : "Ping queued. Claude Desktop reported an uncertain prompt submission.";
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Windows.Automation.ElementNotAvailableException
+                    or System.Runtime.InteropServices.COMException)
+                {
+                    feedback.Text = $"Ping queued. {error.Message}";
+                }
+            }
+        }
+        tabs.SelectedItem = diagnosticsTab;
+        await RefreshAsync();
+    }
+
+    private static string SetupPrompt(Guid chat, string project, Guid request, string? code)
+    {
+        string invitation = code is null ? "with an empty code" : $"with invitation code {code}";
+        return $"VAW Setup connection test. Use the VAW Bridge MCP (vaw_bridge or vaw-bridge) bridge_connect {invitation}, " +
+            $"chat UUID {chat:D}, and worktree {project}. Call bridge_wait with that chat UUID. " +
+            $"Use bridge_reply with exactly ACK only for request {request:D} from VAW Setup. Keep project files untouched.";
     }
 
     private void UpdateMember()
@@ -253,9 +376,10 @@ internal sealed class BridgeWindow : Window
             pairs.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             var current = rows.FirstOrDefault(row => row.Pair.Id == oldSelection) ?? rows.FirstOrDefault();
             pairs.SelectedItem = current;
+            sendPing.IsEnabled = current?.Pair is { Enabled: true, Claude: not null };
             if (current is null)
             {
-                state.Text = "Create an invitation to link the two conversations.";
+                state.Text = "Choose an open Claude conversation to link and test the bridge.";
                 messages.Text = "";
                 lastSnapshot = "";
                 diagnostics.Update(null, [], [], DateTimeOffset.Now);
@@ -263,15 +387,20 @@ internal sealed class BridgeWindow : Window
             }
             var pair = current.Pair;
             state.Text = $"{ActiveLabel(pair)}\nCodex · {LastSeen(pair.CodexSeen)}   Claude · {LastSeen(pair.ClaudeSeen)}";
-            var (history, errors) = await Task.Run(() => (store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id)));
+            var (history, errors) = await Task.Run(() =>
+            {
+                store.CollectDesktopReplies(target.Id, pair.Id);
+                return (store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id));
+            });
             diagnostics.Update(pair, history, errors, DateTimeOffset.Now);
             if (testPair == pair.Id && history.FirstOrDefault(row => row.Id == testId) is { } test)
                 state.Text += test.Collected is not null ? "\nRound trip confirmed. Codex collected the Claude reply."
                     : test.Replied is not null ? "\nClaude replied. Waiting for Codex to collect the reply."
                     : test.Read is not null ? "\nTest read by Claude. Awaiting response." : "\nTest sent. Awaiting the Claude chat.";
             string currentText = string.Join("\n\n", history.Select(row =>
-                $"{LastSeen(row.Queued)}  ·  {row.Sender} → {(row.Sender == "codex" ? "claude" : "codex")}  ·  " +
-                (row.Collected is not null ? "Reply collected" : row.Replied is not null ? "Replied" : row.Read is not null ? "Read" : "Waiting for read") +
+                $"{LastSeen(row.Queued)}  ·  {(row.SetupProbe ? "VAW Setup" : row.Sender)} → {(row.Sender == "codex" ? "claude" : "codex")}  ·  " +
+                (row.ProbeResult is "ack" ? "ACK confirmed" : row.ProbeResult is "unexpected" ? "Unexpected reply" :
+                    row.Collected is not null ? "Reply collected" : row.Replied is not null ? "Replied" : row.Read is not null ? "Read" : "Waiting for read") +
                 (row.Question is not null ? $"\n{row.Question}" : "") + (row.Answer is not null ? $"\nReply: {row.Answer}" : "")));
             if (errors.Count > 0)
                 currentText += "\n\nErrors\n" + string.Join("\n", errors.Select(error =>
@@ -287,6 +416,7 @@ internal sealed class BridgeWindow : Window
 
     private static string ActiveLabel(Pairing row) => !row.Enabled ? "Inactive" :
         row.Codex is not null && row.Claude is not null ? "Both chats linked" :
+        row.Claude is not null ? "Claude linked" :
         DateTimeOffset.Parse(row.InviteUntil) < DateTimeOffset.UtcNow ? "Invitation expired" : "Awaiting chats";
 
     private static string LastSeen(string? value) => DateTimeOffset.TryParse(value, out var time)

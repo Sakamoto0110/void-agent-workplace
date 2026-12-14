@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -89,7 +90,55 @@ def run(args, **options):
     return subprocess.run(args, encoding="utf-8", capture_output=True, timeout=120, **options)
 
 
-def exercise(package, folder, fixture, diagnostics_ui):
+def wait_for_file(path, process):
+    until = time.monotonic() + 35
+    while not path.is_file() and time.monotonic() < until:
+        if process.poll() is not None:
+            raise AssertionError(process.communicate()[0])
+        time.sleep(0.15)
+    assert path.is_file(), f"Timed out waiting for {path.name}"
+    return path.read_text(encoding="utf-8")
+
+
+def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fixture):
+    receipt = folder / "claude-dispatch.txt"
+    ready = folder / "claude-retry-ready.txt"
+    script = Path(__file__).resolve().parent / "diagnostics-smoke.ps1"
+    with contextlib.ExitStack() as stack:
+        host = stack.enter_context(subprocess.Popen([native_fixture, "host", receipt], creationflags=subprocess.CREATE_NO_WINDOW))
+        stack.callback(lambda: host.kill() if host.poll() is None else None)
+        wait_for_file(receipt.with_suffix(".txt.ready"), host)
+        desktop = stack.enter_context(subprocess.Popen(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+             "-PackageRoot", package, "-RuntimeRoot", runtime, "-InstallationId", scope,
+             "-ClaudeDispatch", "-ReadyPath", ready],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+        ))
+        stack.callback(lambda: desktop.kill() if desktop.poll() is None else None)
+        sent = wait_for_file(receipt, desktop)
+        first = re.search(r"invitation code ([0-9A-F]{32}), chat UUID ([0-9a-f-]+), .*request ([0-9a-f-]+) from VAW Setup", sent)
+        assert first, sent
+        code, chat, first_request = first.groups()
+        receipt.unlink()
+        peer = Peer(package / "bridge" / "Vaw.Bridge.exe", "claude", runtime)
+        stack.callback(peer.close)
+        peer.tool("bridge_connect", chat=chat, code=code, worktree=str(project))
+        assert peer.tool("bridge_wait", chat=chat, waitSeconds=0)["requestId"] == first_request
+        peer.tool("bridge_reply", chat=chat, requestId=first_request, message="ACK")
+        assert wait_for_file(ready, desktop) == first_request
+        retry = wait_for_file(receipt, desktop)
+        second = re.search(r"with an empty code, chat UUID ([0-9a-f-]+), .*request ([0-9a-f-]+) from VAW Setup", retry)
+        assert second and second[1] == chat and second[2] != first_request, retry
+        peer.tool("bridge_connect", chat=chat, code="", worktree=str(project))
+        assert peer.tool("bridge_wait", chat=chat, waitSeconds=0)["requestId"] == second[2]
+        peer.tool("bridge_reply", chat=chat, requestId=second[2], message="ACK")
+        output = desktop.communicate(timeout=35)[0]
+        assert desktop.returncode == 0, output
+        assert not receipt.with_suffix(".txt.draft").exists()
+        print(output.strip(), flush=True)
+
+
+def exercise(package, folder, fixture, native_fixture):
     runtime = folder / "vaw"
     shutil.copytree(package / "runtime", runtime)
     shell = package / "powershell" / "pwsh.exe"
@@ -257,7 +306,7 @@ def exercise(package, folder, fixture, diagnostics_ui):
                 assert claude.tool("bridge_ask", chat=claude_chat, requestId=reverse, message="reverse diagnostic ping",
                                    waitSeconds=0)["state"] == "pending"
                 with contextlib.ExitStack() as ui:
-                    if diagnostics_ui:
+                    if native_fixture:
                         ready = folder / "diagnostics-ready.txt"
                         script = Path(__file__).resolve().parent / "diagnostics-smoke.ps1"
                         desktop = ui.enter_context(subprocess.Popen(
@@ -277,7 +326,7 @@ def exercise(package, folder, fixture, diagnostics_ui):
                     assert codex.tool("bridge_wait", chat=codex_chat, waitSeconds=0)["requestId"] == reverse
                     codex.tool("bridge_reply", chat=codex_chat, requestId=reverse, message="ACK")
                     assert claude.tool("bridge_wait", chat=claude_chat, requestId=reverse, waitSeconds=0)["message"] == "ACK"
-                    if diagnostics_ui:
+                    if native_fixture:
                         output = desktop.communicate(timeout=36)[0]
                         assert desktop.returncode == 0, output
                         print(output.strip(), flush=True)
@@ -290,13 +339,38 @@ def exercise(package, folder, fixture, diagnostics_ui):
 
     private = round_trip(ident, project, False)
     recorded = round_trip(group["activationId"], workspace, True, refuse_member=True)
+    desktop = administer("invite", ident, project, project, "false")
+    claude_chat = str(uuid.uuid4())
+    session = "https://claude.ai/epitaxy/local_" + str(uuid.uuid4())
+    probe = administer("desktop-probe", ident, project, desktop["Id"], session, claude_chat)
+    with contextlib.ExitStack() as stack:
+        claude = Peer(binary, "claude", runtime)
+        stack.callback(claude.close)
+        claude.tool("bridge_connect", expect_error=True, chat=str(uuid.uuid4()), code=desktop["Code"], worktree=str(project))
+        claude.tool("bridge_connect", chat=claude_chat, code=desktop["Code"], worktree=str(project))
+        assert administer("desktop-probe", ident, project, desktop["Id"]) == probe
+        incoming = claude.tool("bridge_wait", chat=claude_chat, waitSeconds=0)
+        assert incoming["requestId"] == probe and "VAW Setup ping" in incoming["message"]
+        claude.tool("bridge_reply", chat=claude_chat, requestId=probe, message="ACK")
+        observed = administer("desktop-collect", ident, desktop["Id"])[0]
+        assert observed["SetupProbe"] and observed["ProbeResult"] == "ack" and observed["Collected"]
+        assert observed["Question"] is None and observed["Answer"] is None
+        second_probe = administer("desktop-probe", ident, project, desktop["Id"])
+        assert second_probe != probe
+        assert claude.tool("bridge_wait", chat=claude_chat, waitSeconds=0)["requestId"] == second_probe
+        claude.tool("bridge_reply", chat=claude_chat, requestId=second_probe, message="other reply")
+        assert administer("desktop-collect", ident, desktop["Id"])[0]["ProbeResult"] == "unexpected"
+    print("PASS: setup-origin probes, target chat guard and ACK collection without a Codex chat", flush=True)
     snapshot = Path(administer("snapshot"))
     assert snapshot.parent == runtime / "data" / "bridge"
     with contextlib.closing(sqlite3.connect(snapshot)) as db:
         assert db.execute("SELECT question,answer FROM message WHERE pair=?", (private,)).fetchone() == (None, None)
         assert db.execute("SELECT question,answer FROM message WHERE pair=?", (recorded,)).fetchone() == ("tracked ping", "pong")
+        assert db.execute("SELECT sender,probe_result,question,answer FROM message WHERE id=?", (probe,)).fetchone() == ("setup", "ack", None, None)
         assert "invite_hash" not in [column[1] for column in db.execute("PRAGMA table_info(pairing)")]
     print("PASS: bidirectional MCP transport, pause enforcement and validated archive", flush=True)
+    if native_fixture:
+        verify_desktop_dispatch(package, folder, runtime, ident, project, native_fixture)
 
     assert request("lifecycle", **target, verb="disable")["status"] == "paused_all"
     assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
@@ -324,6 +398,12 @@ if __name__ == "__main__":
     built = run(["dotnet", "build", script_root / "BridgeFixture.csproj", "--nologo"])
     assert built.returncode == 0, built.stdout + built.stderr
     helper = script_root / "bin" / "Debug" / "net10.0" / "BridgeFixture.dll"
+    native = None
+    if "--diagnostics-ui" in sys.argv[2:]:
+        native_root = script_root / "ClaudeDesktopFixture"
+        built = run(["dotnet", "build", native_root / "ClaudeDesktopFixture.csproj", "--nologo"])
+        assert built.returncode == 0, built.stdout + built.stderr
+        native = native_root / "bin" / "Debug" / "net10.0-windows" / "Claude.exe"
     with tempfile.TemporaryDirectory(prefix="vaw-setup-smoke-") as name:
-        exercise(Path(sys.argv[1]).resolve(), Path(name), helper, "--diagnostics-ui" in sys.argv[2:])
+        exercise(Path(sys.argv[1]).resolve(), Path(name), helper, native)
     print("PASS: packaged runtime, project and workspace setup, lifecycle, Git inventory, MCP pairing, retention and SQLite snapshot")

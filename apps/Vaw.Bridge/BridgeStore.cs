@@ -11,12 +11,12 @@ namespace Vaw.Bridge;
 internal sealed record Pairing(string Id, string Scope, string Project, string Repository, string? Codex, string? Claude,
     string? CodexSeen, string? ClaudeSeen, string InviteUntil, bool Enabled, bool KeepText, int Days);
 internal sealed record Exchange(string Id, string Pair, string Sender, string Queued, string? Read, string? Replied,
-    string? Collected, string? Question, string? Answer);
+    string? Collected, string? Question, string? Answer, bool SetupProbe = false, string? ProbeResult = null);
 internal sealed record BridgeFailure(string Time, string Role, string Operation, string Detail);
 internal sealed record Invitation(string Id, string Code);
 internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null);
 
-internal sealed class BridgeStore(string vawRoot)
+internal sealed partial class BridgeStore(string vawRoot)
 {
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -102,6 +102,8 @@ internal sealed class BridgeStore(string vawRoot)
             if (!reconnecting && string.CompareOrdinal(record.GetString(5), Now()) < 0)
                 throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
         }
+        if (role == "claude" && ReadDesktopLink(db, tx, pair) is { } desktop && desktop.Chat != chat)
+            throw new InvalidOperationException("Use the Claude chat identity supplied by VAW Setup.");
         using var update = Sql(db, tx, """
             INSERT INTO member(pair,role,chat,checkout,seen) VALUES($pair,$role,$chat,$checkout,$seen)
             ON CONFLICT(pair,role) DO UPDATE SET checkout=excluded.checkout, seen=excluded.seen
@@ -257,16 +259,21 @@ internal sealed class BridgeStore(string vawRoot)
         if (!File.Exists(Database)) return [];
         using var db = Open();
         Prune(db);
-        using var command = Sql(db, null, """
+        bool desktop = HasDesktopTables(db);
+        using var command = Sql(db, null, $"""
             SELECT m.id,m.pair,sender,queued,read_at,replied,collected,
-                CASE WHEN keep_text=1 THEN question END,CASE WHEN keep_text=1 THEN answer END
-            FROM message m JOIN pairing p ON p.id=m.pair WHERE p.scope=$scope AND m.pair=$pair ORDER BY m.rowid DESC LIMIT 500
+                CASE WHEN keep_text=1 THEN question END,CASE WHEN keep_text=1 THEN answer END,
+                {(desktop ? "d.request IS NOT NULL,d.result" : "0,NULL")}
+            FROM message m JOIN pairing p ON p.id=m.pair
+            {(desktop ? "LEFT JOIN desktop_probe d ON d.request=m.id" : "")}
+            WHERE p.scope=$scope AND m.pair=$pair ORDER BY m.rowid DESC LIMIT 500
             """, ("$scope",scope), ("$pair",pair));
         using var records = command.ExecuteReader();
         var history = new List<Exchange>();
         while (records.Read())
             history.Add(new(records.GetString(0),records.GetString(1),records.GetString(2),records.GetString(3),
-                GetText(records,4),GetText(records,5),GetText(records,6),GetText(records,7),GetText(records,8)));
+                GetText(records,4),GetText(records,5),GetText(records,6),GetText(records,7),GetText(records,8),
+                records.GetBoolean(9),GetText(records,10)));
         return history;
     }
 
@@ -307,17 +314,21 @@ internal sealed class BridgeStore(string vawRoot)
             using (var db = Open())
             {
                 Prune(db);
+                bool desktop = HasDesktopTables(db);
                 using var attach = Sql(db, null, "ATTACH DATABASE $file AS snapshot", ("$file",temporary));
                 attach.ExecuteNonQuery();
-                using var snapshot = Sql(db, null, """
+                using var snapshot = Sql(db, null, $"""
                     BEGIN;
                     CREATE TABLE snapshot.pairing AS
                         SELECT id,scope,project,c.chat AS codex,a.chat AS claude,enabled,keep_text,days FROM pairing p
                         LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
                         LEFT JOIN member a ON a.pair=p.id AND a.role='claude';
-                    CREATE TABLE snapshot.message AS SELECT m.id,m.pair,sender,queued,read_at,replied,
+                    CREATE TABLE snapshot.message AS SELECT m.id,m.pair,
+                        {(desktop ? "CASE WHEN d.request IS NOT NULL THEN 'setup' ELSE sender END" : "sender")} AS sender,
+                        queued,read_at,replied,collected,{(desktop ? "d.result" : "NULL")} AS probe_result,
                         CASE WHEN keep_text=1 THEN question END AS question,CASE WHEN keep_text=1 THEN answer END AS answer
-                        FROM message m JOIN pairing p ON p.id=m.pair;
+                        FROM message m JOIN pairing p ON p.id=m.pair
+                        {(desktop ? "LEFT JOIN desktop_probe d ON d.request=m.id" : "")};
                     CREATE TABLE snapshot.bridge_error AS SELECT pair,time,role,operation,detail FROM bridge_error;
                     COMMIT;
                     """);
@@ -475,6 +486,13 @@ internal sealed class BridgeStore(string vawRoot)
             DELETE FROM bridge_error WHERE julianday('now') - julianday(time) > (SELECT days FROM pairing WHERE id=bridge_error.pair);
             """);
         command.ExecuteNonQuery();
+        if (!HasDesktopTables(db)) return;
+        using var desktop = Sql(db, null, """
+            DELETE FROM desktop_probe WHERE NOT EXISTS(SELECT 1 FROM message m WHERE m.id=desktop_probe.request);
+            DELETE FROM desktop_link WHERE EXISTS(SELECT 1 FROM pairing p WHERE p.id=desktop_link.pair AND (
+                p.enabled=0 OR (p.invite_until<$now AND NOT EXISTS(SELECT 1 FROM member m WHERE m.pair=p.id AND m.role='claude'))));
+            """, ("$now",Now()));
+        desktop.ExecuteNonQuery();
     }
 
     private static void CheckText(Guid request, string text)

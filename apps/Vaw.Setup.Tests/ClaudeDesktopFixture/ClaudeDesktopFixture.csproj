@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Claude</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Vaw.Setup/ClaudeDesktop.cs" Link="ClaudeDesktop.cs" />
+  </ItemGroup>
+</Project>

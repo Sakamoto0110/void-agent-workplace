@@ -6,7 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="ClaudeDesktopFixture/**/*.cs" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
-    <Compile Include="../Vaw.Bridge/BridgeStore.cs" Link="BridgeStore.cs" />
+    <Compile Include="../Vaw.Bridge/BridgeStore*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
