@@ -1,0 +1,7 @@
+# Keep private profiles local. Only the two built-in templates ship with VAW.
+*
+!.gitignore
+!local-project/
+!local-project/**
+!managed-project/
+!managed-project/**

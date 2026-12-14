@@ -72,6 +72,10 @@ try {
             InfrastructureRoot=$PSScriptRoot; Relocate=$Relocate
         }
         if ($ActivationId) { $registration.Id = $ActivationId }
+        if ($Type -eq 'Project' -and $ProfileId) {
+            $registration.DefinitionId = $ProfileId
+            if ($ProfilesPath) { $registration.DefinitionRoot = $ProfilesPath }
+        }
         $result.activation = Register-VoidAgentLocalActivation @registration
         if ($Type -eq 'Project' -and !$RegisterOnly -and
             $PSCmdlet.ShouldProcess($layout.root,'Bind, install and validate the selected project adapters')) {

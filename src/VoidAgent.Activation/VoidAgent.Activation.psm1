@@ -32,9 +32,9 @@ function Test-ActivationGitIgnored([string]$Root, [string]$Path) {
     return $result.output[0] -cmatch '^.+:\d+:[^!\t][^\t]*\t'
 }
 
-function Protect-ActivationFiles([string]$Directory, [string[]]$Files) {
+function Protect-ActivationFiles([string]$Directory, [string[]]$Files, [switch]$SingleFile) {
     $ignore = Get-ActivationPath (Join-Path $Directory '.gitignore')
-    $Files += $ignore
+    if (!$SingleFile) { $Files += $ignore }
     # A governance directory can be a separate Git repository inside another checkout.
     for ($root = $Directory; $root; $root = [IO.Path]::GetDirectoryName($root)) {
         if (!(Test-Path -LiteralPath (Join-Path $root '.git'))) { continue }
@@ -46,6 +46,7 @@ function Protect-ActivationFiles([string]$Directory, [string[]]$Files) {
         $paths = @($Files | ForEach-Object { [IO.Path]::GetRelativePath($root,$_).Replace('\','/') })
         $tracked = Invoke-ActivationGit $root (@('--literal-pathspecs','ls-files','--') + $paths)
         if ($tracked.output.Count) { throw "An activation path is tracked in '$root'. Remove it from the index before recording paths." }
+        if ($SingleFile) { $relative = $paths[0] }
         if (!(Test-ActivationGitIgnored $root $relative)) {
             $exclude = (Invoke-ActivationGit $root @('rev-parse','--path-format=absolute','--git-path','info/exclude')).output[0]
             $exclude = Get-ActivationPath $exclude
@@ -71,6 +72,7 @@ function Protect-ActivationFiles([string]$Directory, [string[]]$Files) {
             }
         }
     }
+    if ($SingleFile) { return }
     # Keep paths ignored if a workspace later initializes a nested Git repository.
     [IO.Directory]::CreateDirectory($Directory) | Out-Null
     $stream = [IO.File]::Open($ignore,'OpenOrCreate','ReadWrite','Read')
@@ -90,6 +92,8 @@ function Protect-ActivationFiles([string]$Directory, [string[]]$Files) {
 function Read-ActivationMap([string]$Path) {
     (Read-VoidAgentJsonFile -Path (Get-ActivationPath $Path)).Text | ConvertFrom-Json -AsHashtable
 }
+
+. (Join-Path $PSScriptRoot 'ProjectIdentity.ps1')
 
 function Read-ActivationIndex([string]$Path) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return @{schemaVersion=1; activations=[ordered]@{}} }
@@ -141,7 +145,9 @@ function Register-VoidAgentLocalActivation {
         [switch]$Relocate,
         [ValidatePattern('^[a-z0-9][a-z0-9-]*$')][string]$ProfileId,
         [string]$ProfileRevision,
-        [switch]$ReplaceProfile
+        [switch]$ReplaceProfile,
+        [string]$DefinitionId,
+        [string]$DefinitionRoot
     )
     $type = $Type.ToLowerInvariant()
     if ([bool]$ProfileId -ne [bool]$ProfileRevision -or ($ProfileId -and $type -cne 'project')) {
@@ -222,6 +228,10 @@ function Register-VoidAgentLocalActivation {
                     $needsWrite = $true
                 }
             }
+            if ($type -ceq 'project') {
+                $definition = if ($DefinitionId) { $DefinitionId } elseif ($record['profileBinding']) { $record.profileBinding.profileId }
+                Initialize-ProjectIdentity $root $vaw $Id $definition $DefinitionRoot
+            }
             if ($needsWrite) {
                 Write-VoidAgentJsonFile -Path $activationPath -Value $record | Out-Null
             }
@@ -293,6 +303,8 @@ function Get-VoidAgentProjectActivation {
         !$resolved.root.Equals($root,$pathComparison) -or !$resolved.activationPath.Equals($path,$pathComparison)) {
         throw 'The project activation does not match its registered checkout.'
     }
+    $identity = Read-ProjectIdentity $root $resolved.infrastructureRoot $resolved.id
+    if ($identity) { $resolved.definitionId = $identity.profileId }
     return $resolved
 }
 
@@ -321,7 +333,7 @@ function Resolve-VoidAgentProjectPackageDestination {
 . (Join-Path $PSScriptRoot 'Teardown.ps1')
 . (Join-Path $PSScriptRoot 'Commands.ps1')
 . (Join-Path $PSScriptRoot 'Relocation.ps1')
-Export-ModuleMember -Function Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
+Export-ModuleMember -Function Copy-VoidAgentProjectDefinition, Get-VoidAgentProjectIdentity, Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
     Get-VoidAgentOwnerPolicy, Set-VoidAgentOwnerPolicy, Assert-VoidAgentPackagePolicy, `
     Get-VoidAgentActivationRestrictions, Assert-VoidAgentActivationAllowsWork, Invoke-VoidAgentActivationLifecycle, `
     Resolve-VoidAgentInstallationTarget, Get-VoidAgentExposureLinks, Invoke-VoidAgentPause, Invoke-VoidAgentResume, `

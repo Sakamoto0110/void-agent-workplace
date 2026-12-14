@@ -100,7 +100,11 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     $selector = Get-ActivationPath (Join-Path $Infrastructure '.local/installation.json')
     $activationLock = Join-Path $governance '.local/activation.lock'
     $setupLock = Join-Path $governance '.local/project-setup.lock'
-    $plan.files = @(foreach ($file in $entry.activationPath, $setupPath, $selector, $activationLock, $setupLock) {
+    $identity = if ($entry.type -ceq 'project' -and (Read-ProjectIdentity $Root $Infrastructure $Id)) {
+        Join-Path $governance 'profile.json'
+    }
+    $plan.files = @(foreach ($file in $entry.activationPath, $setupPath, $selector, $activationLock, $setupLock, $identity) {
+        if (!$file) { continue }
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         if ($file -eq $selector) {
             $selection = Read-ActivationMap $selector

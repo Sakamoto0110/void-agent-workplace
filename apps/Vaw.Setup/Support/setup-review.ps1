@@ -110,6 +110,10 @@ function Get-SetupReviewCatalog($Member, $Warnings) {
             $composition = Resolve-VoidAgentContainedPath -Root (Split-Path -Parent $file) -RelativePath $profile.composition
             $plan = @{repositoryRoot=$Member.root; profilePath=$file; profileId=$profile.id; profileRevision=$profile.revision
                 capabilities=@(Get-VoidAgentCapabilityAvailability -CompositionPath $composition -HasGit -RemoteIdentity $remote.Identity)}
+            if ($Member.receipt -and (Test-Path -LiteralPath (Join-Path $runtime "profiles/$($Member.profileId)/profile.json"))) {
+                $plan.profilesPath = Join-Path $runtime 'profiles'
+                $plan.remoteIdentity = $remote.Identity
+            }
             return Get-SetupCatalog $plan
         } catch { $Warnings.Add($_.Exception.Message) }
     }

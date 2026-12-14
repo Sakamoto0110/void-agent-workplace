@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         if (busy) return;
         busy = true;
         SetupPane.IsEnabled = InstalledPane.IsEnabled = McpPane.IsEnabled = false;
-        SettingsButton.IsEnabled = false;
+        AdvancedButton.IsEnabled = SettingsButton.IsEnabled = false;
         BusyIndicator.Visibility = Visibility.Visible;
         Status.Text = "Working…";
         try
@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         {
             busy = false;
             SetupPane.IsEnabled = InstalledPane.IsEnabled = McpPane.IsEnabled = true;
-            SettingsButton.IsEnabled = true;
+            AdvancedButton.IsEnabled = SettingsButton.IsEnabled = true;
             BusyIndicator.Visibility = Visibility.Collapsed;
         }
     }
@@ -482,7 +482,10 @@ public partial class MainWindow : Window
         };
     }
 
-    private bool ReplacingAdapters => ReplaceAdapters.IsChecked == true || updateDestinations is { } update &&
+    private bool ReplacingAdapters => ReplaceAdapters.IsChecked == true ||
+        (discovery.Strings("installedAgents").Length > 0 && discovery.Str("repositoryRoot").Equals(TargetPath.Text.Trim(), StringComparison.OrdinalIgnoreCase)
+            && CodexDestination.Text.Trim().Length == 0 && ClaudeDestination.Text.Trim().Length == 0) ||
+        updateDestinations is { } update &&
         string.Equals(update.Root, TargetPath.Text.Trim(), StringComparison.OrdinalIgnoreCase) &&
         string.Equals(update.Codex, CodexDestination.Text.Trim(), StringComparison.OrdinalIgnoreCase) &&
         string.Equals(update.Claude, ClaudeDestination.Text.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -745,6 +748,13 @@ public partial class MainWindow : Window
             string key = agent + "/" + skill.Str("name");
             if (include)
             {
+                // Enabling an absent capability must not silently select the other adapter.
+                var additions = skill.Strings("capabilityIds").Where(disabledCapabilities.Contains).ToHashSet();
+                if (skill.Str("name") == "void-baseline-propagation" && disabledCapabilities.Contains("baseline-management"))
+                    additions.Add("baseline-management");
+                foreach (var other in Skills().Where(s => s.Str("agent") != agent && Available(s) &&
+                             !s.Flag("required") && s.Strings("capabilityIds").Any(additions.Contains)))
+                    excludedSkills.Add(other.Str("agent") + "/" + other.Str("name"));
                 excludedSkills.Remove(key);
                 if (skill.Str("name") == "void-baseline-propagation") excludedSkills.Remove(agent + "/void-baseline");
                 await ChangeCapabilitiesAsync(skill.Strings("capabilityIds"), true);
@@ -811,6 +821,8 @@ public partial class MainWindow : Window
             "Capabilities shared by all selected adapters: " + string.Join(", ", preview.Strings("capabilityIds").Where(id =>
                 chosen.All(row => row["catalog"].Strings("capabilityIds").Contains(id))))
         };
+        if (preview.Strings("profileAdditions") is { Length: > 0 } additions)
+            summary.Insert(1, $"Add to the project profile on Apply\n{preview.Str("definitionPath")}\n{string.Join(", ", additions)}");
         foreach (var adapter in chosen)
         {
             string label = adapter.Str("action") switch
@@ -937,29 +949,38 @@ public partial class MainWindow : Window
 
     private async void EditInstalledConfiguration_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } item || editableConfiguration is not { } configuration || configuration["edit"] is not { } edit) return;
-        await RunAsync(async () =>
-        {
-            ProjectType.IsChecked = true;
-            TargetPath.Text = item.Root;
-            ActivationId.Text = item.Id;
-            ProfileId.Text = configuration.Str("profileId");
-            ProfilesPath.Clear();
-            BindingsPath.Text = edit.Str("bindingsPath");
-            RemoteName.Text = edit.Str("remoteName");
-            LocalBinding.IsChecked = edit.Flag("local");
-            CodexDestination.Text = edit["destinations"].Str("codex");
-            ClaudeDestination.Text = edit["destinations"].Str("claude");
-            ReplaceAdapters.IsChecked = false;
-            EnableProjectBridge.IsChecked = false;
-            assistedBinding = null;
-            updateDestinations = (item.Root, CodexDestination.Text, ClaudeDestination.Text);
-            draftRoot = null;
-            MainTabs.SelectedItem = SetupTab;
-            string[] enabled = configuration.Items("capabilities").Where(row => row.Str("selection") == "Enabled")
-                .Select(row => $"{row.Str("id")}/{row.Str("version")}").ToArray();
-            await DiscoverAsync(enabled);
-        });
+        if (Selected is { } item && editableConfiguration is { } configuration)
+            await RunAsync(() => EditProfileAsync(item, configuration));
+    }
+
+    private async Task EditProfileAsync(Installation item, JsonNode configuration)
+    {
+        var edit = configuration["edit"] ?? throw new InvalidOperationException("Review this installation through its governing workspace.");
+
+        ProjectType.IsChecked = true;
+        TargetPath.Text = item.Root;
+        ActivationId.Text = item.Id;
+        ProfileId.Text = configuration.Str("profileId");
+        ProfilesPath.Clear();
+        BindingsPath.Text = edit.Str("bindingsPath");
+        RemoteName.Text = edit.Str("remoteName");
+        LocalBinding.IsChecked = edit.Flag("local");
+        CodexDestination.Text = edit["destinations"].Str("codex");
+        ClaudeDestination.Text = edit["destinations"].Str("claude");
+        ReplaceAdapters.IsChecked = false;
+        EnableProjectBridge.IsChecked = false;
+        assistedBinding = null;
+        updateDestinations = (item.Root, CodexDestination.Text, ClaudeDestination.Text);
+        draftRoot = null;
+        MainTabs.SelectedItem = SetupTab;
+        string[] enabled = configuration.Items("capabilities").Where(row => row.Str("selection") == "Enabled")
+            .Select(row => $"{row.Str("id")}/{row.Str("version")}").ToArray();
+        await DiscoverAsync(enabled);
+        if (!HasProjectPlan) return;
+        Details.IsExpanded = true;
+        DetailTabs.SelectedItem = SkillDetails;
+        Details.BringIntoView();
+        Status.Text = $"Editing {item.Id} · Changes are saved only on Apply.";
     }
 
     private async void Lifecycle_Click(object sender, RoutedEventArgs e)

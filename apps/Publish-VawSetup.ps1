@@ -45,10 +45,15 @@ Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath (Join-Path $outp
 
 $runtime = Join-Path $output 'runtime'
 [IO.Directory]::CreateDirectory($runtime) | Out-Null
-foreach ($name in 'src','adapters','capabilities','contracts','docs','examples','profiles','schemas','scripts','workplaces',
+foreach ($name in 'src','adapters','capabilities','contracts','docs','examples','schemas','scripts','workplaces',
     'Activate.ps1','AGENTS.md','README.md','version.json','vaw.ps1') {
     $source = Join-Path $root $name
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $runtime -Recurse }
+}
+# The active runtime can contain private project profiles alongside the bundled templates.
+$templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
+foreach ($template in 'local-project','managed-project') {
+    Copy-Item -LiteralPath (Join-Path $root "profiles/$template") -Destination $templates.FullName -Recurse
 }
 [IO.Directory]::CreateDirectory((Join-Path $runtime '.local/frozen-capabilities')) | Out-Null
 $protections = [ordered]@{

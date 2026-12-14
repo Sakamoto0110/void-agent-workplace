@@ -98,6 +98,9 @@ function New-SetupSkillRow($Entry, [string]$Agent, [string]$Origin, [string]$Roo
             }
         }
     }
+    if ($state -eq 'available' -and ($requiredRows | Where-Object addition)) {
+        $reason = 'Apply adds the required capabilities to the project profile.'
+    }
     return [ordered]@{
         key="$Agent/$name/$Origin"; agent=$Agent; name=$name; scope=$Scope;
         description=$description; path=$path; state=$state; reason=$reason;
@@ -130,6 +133,11 @@ function Get-SetupCatalog($Plan) {
     if ($Plan -and (Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue)) {
         $restrictions.policy = (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $Plan.repositoryRoot).effective
     }
+    $optional = @(Get-SetupAdditions $Plan)
+    if ($optional.Count) {
+        $Plan = $Plan.Clone()
+        $Plan.capabilities = @($Plan.capabilities) + $optional
+    }
     $capabilityRows = @{}
     $resources = @{}
     Add-SetupCatalogResources $resources $registry.capabilities $runtime
@@ -146,8 +154,10 @@ function Get-SetupCatalog($Plan) {
             ($Plan -and $definition.version -cin @($Plan.capabilities | Where-Object id -CEQ $definition.id | ForEach-Object version)) -or
             (!$Plan -and $definition.version -cin @($foundation.capabilities | Where-Object id -CEQ $definition.id | ForEach-Object version)))
         $state = Get-SetupCapabilityState $definition $Plan $restrictions $isRequired
+        $addition = $definition.id -cin $optional.id -and $state.state -eq 'available'
+        if ($addition) { $state.reason = 'Selecting this capability adds it to the project profile on Apply.' }
         $capabilityRows["$($definition.id)/$($definition.version)"] = [ordered]@{
-            id=$definition.id; version=$definition.version; required=$isRequired; state=$state.state; reason=$state.reason
+            id=$definition.id; version=$definition.version; addition=$addition; required=$isRequired; state=$state.state; reason=$state.reason
         }
     }
     # Partial coverage of a native skill is invalid. Explain the dependency and

@@ -211,15 +211,15 @@ def exercise(package, folder, fixture, native_fixture):
     assert next(row for row in draft["referenceCatalog"]["capabilities"] if row["id"] == "versioning")["state"] == "available"
     legacy = request("discover", path=str(project), local=True, profileId="local-project")
     outside = next(row for row in legacy["referenceCatalog"]["capabilities"] if row["id"] == "baseline-propagation")
-    assert outside["state"] == "unavailable"
-    assert outside["reason"] == "Profile 'local-project' revision 2 does not include baseline-propagation/1."
+    assert outside["state"] == "available" and outside["addition"]
+    assert "baseline-propagation" in legacy["profileAdditions"]
     assert all(skill["description"] for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
     skills = discovery["referenceCatalog"]["skills"]
     assert all(isinstance(skill["capabilityIds"], list) for skill in skills)
     version_skill = next(skill for skill in skills if skill["agent"] == "codex" and "versioning" in skill["capabilityIds"])
     assert version_skill["state"] == "available"
     assert request("catalog-detail", **options, key=version_skill["key"])["content"]
-    assert any(skill["state"] == "incompatible" and skill["reason"] for skill in legacy["referenceCatalog"]["skills"])
+    assert not any(skill["state"] == "incompatible" for skill in legacy["referenceCatalog"]["skills"])
     temporary_hold = runtime / ".local" / "frozen-capabilities" / "versioning"
     temporary_hold.write_text("Synthetic hold", encoding="utf-8")
     frozen_plan = request("discover", **options)
@@ -268,14 +268,16 @@ def exercise(package, folder, fixture, native_fixture):
     assert receipt.read_bytes() == receipt_before and stale_manifest.is_file()
     existing = request("discover", path=str(project))
     assert existing["profileId"] == profile_id and existing["profileRevision"] == preview["profileRevision"], existing["profileId"]
-    assert Path(existing["profilesPath"]) == definition_root
+    assert Path(existing["profilesPath"]) == runtime / "profiles"
+    marker = json.loads((project / ".governance/profile.json").read_bytes())
+    assert marker["profileId"] == profile_id and Path(marker["infrastructureRoot"]) == runtime
     assert set(existing["installedAgents"]) == {"codex", "claude"}
     assert set(existing["capabilityIds"]) == {"project-binding", "skill-discovery", "versioning"}
-    assert existing["disabledCapabilities"] == ["validation-workspace"]
+    assert "validation-workspace" in existing["disabledCapabilities"]
     assert receipt.read_bytes() == receipt_before
-    wrong_root = request("discover", path=str(project), profilesPath=str(runtime / "profiles"))
-    assert wrong_root["status"] == "error" and profile_id in wrong_root["message"]
-    profile_file = definition / "profile.json"
+    wrong_root = request("discover", path=str(project), profilesPath=str(folder / "unknown"))
+    assert wrong_root["status"] == "error"
+    profile_file = runtime / "profiles" / profile_id / "profile.json"
     original_profile = profile_file.read_bytes()
     try:
         drifted_profile = json.loads(original_profile)
@@ -286,7 +288,7 @@ def exercise(package, folder, fixture, native_fixture):
     finally:
         profile_file.write_bytes(original_profile)
     preferred_root = runtime / "profiles"
-    shutil.copytree(definition, preferred_root / profile_id)
+    assert (preferred_root / profile_id / "profile.json").read_bytes() == (definition / "profile.json").read_bytes()
     preferred = request("discover", path=str(project))
     assert Path(preferred["profilesPath"]) == preferred_root
     explicit = request("discover", path=str(project), profilesPath=str(definition_root))

@@ -103,7 +103,10 @@ try {
         $null = Find-Control 'Policies'
         $null = Find-Control 'Hide skills'
         $null = Find-Control 'Preview uninstall'
-        Invoke-Button 'Policies'
+        Invoke-Button 'Advanced'
+        $null = Find-PolicyDialogControl 'Edit profile'
+        $adminPolicy = Find-PolicyDialogControl 'Policies'
+        $adminPolicy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $field = Find-PolicyDialogControl 'Prevent uninstall and governance removal'
         $field.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         $save = Find-PolicyDialogControl 'Save policies'

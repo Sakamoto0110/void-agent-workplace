@@ -67,6 +67,20 @@ observed through their declared VAW definitions and existing activations.
 Deployment transitions follow the owner-approved procedure. Workspace and standalone
 project registrations retain separate installation identities and removal plans.
 
+**Advanced** opens the administration panel. Select a project and choose
+**Edit profile** to review skills for each adapter. For a standalone project,
+Setup can add supported capabilities to a narrow profile. The review lists
+the additions before Apply. Existing selections are preserved. The two
+built-in templates stay unchanged. Governed workspaces retain their own
+configuration procedure.
+
+A registered project has a local `.governance/profile.json` with the registration
+ID, profile ID and absolute VAW infrastructure root. The definition lives in
+`profiles/<profileId>/profile.json` under that runtime. Git ignores the locator
+and private definitions. The portable build includes only the two templates.
+Existing adapter bindings, including older template IDs, keep their revisions.
+Uninstall removes the matching locator and preserves the private definition.
+
 **Installed** filters registrations by name, profile, folder or status.
 **Review configuration** shows workspace member paths, profiles and adapters.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**

@@ -6,6 +6,9 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'setup-catalog.ps1')
 . (Join-Path $PSScriptRoot 'setup-review.ps1')
+. (Join-Path $PSScriptRoot 'setup-profile.ps1')
+$script:draftRoot = $null
+$script:profileEdit = $null
 
 function Invoke-Vaw([string]$File, [hashtable]$Named, [string[]]$Words = @()) {
     $output = & (Join-Path $runtime $File) @Words @Named 3>$null 4>$null 5>$null 6>$null
@@ -46,6 +49,20 @@ function Get-ProjectOptions {
         if ($value) { $options[$field.Value] = [string]$value }
     }
     if ($request.local) { $options.Local = $true }
+    if (!$options.ProfileId -and !$options.ProfilesPath -and (Get-Command Get-VoidAgentProjectIdentity -ErrorAction SilentlyContinue)) {
+        $identity = Get-VoidAgentProjectIdentity -RepositoryRoot $options.RepositoryPath -InfrastructureRoot $runtime
+        if ($identity) {
+            $registered = Get-VoidAgentProjectActivation -RepositoryRoot $options.RepositoryPath
+            if (!$registered -or $registered.id -cne $identity.id) { throw 'The project identity does not match its registration.' }
+            $receipt = Read-SetupProjectReceipt $options.RepositoryPath
+            if (!$registered.profileBinding -and !$receipt) {
+                $parent = Join-Path (Split-Path -Parent $options.RepositoryPath) '.governance/.local/activation.json'
+                if (!(Test-Path -LiteralPath $parent) -or !(Read-SetupCatalogJson $parent).packages) {
+                    $options.ProfileId = $identity.profileId
+                }
+            }
+        }
+    }
     return $options
 }
 
@@ -62,17 +79,19 @@ function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Found
     Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
     Set-SetupProfileDefault $Options
     if ($Selection) {
+        $base = Get-VoidAgentProjectActivationPlan @Options -Capability @(Get-VoidAgentRequiredProjectCapabilities)
         if ($request.excludedSkills) { $Options.ExcludedSkill = @($request.excludedSkills) }
         $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities) + @($request.capabilities | Where-Object { $_ })
     } elseif ($Foundation) {
         $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities)
     }
-    $plan = Get-VoidAgentProjectActivationPlan @Options
+    $plan = if ($Selection) { Get-SetupSelectionPlan $base $Options $Options.Capability }
+        else { Get-VoidAgentProjectActivationPlan @Options }
     $Options.Remove('DefaultLocalProfile')
     $Options.ProfileId = $plan.profileId
     if ($plan.bindingKind -ceq 'local') { $Options.Local = $true }
     if ($plan.capabilityIds -contains 'worktree-closure') { throw 'This plan selects the permanently retired worktree-closure capability.' }
-    if (!$Foundation) {
+    if (!$Foundation -and !$Selection) {
         Assert-SetupCapabilitiesSelectable $plan.capabilityIds
         Add-SetupAdapterCatalogs $plan
     }
@@ -82,7 +101,9 @@ function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Found
 function Get-SetupReviewToken($Plan) {
     $review = [ordered]@{
         root=$Plan.repositoryRoot; binding=$Plan.bindingKind; remote=$Plan.remoteIdentity; registry=$Plan.bindingsPath
-        profile=$Plan.profilePath; revision=$Plan.profileRevision; fingerprint=(Get-FileHash -LiteralPath $Plan.profilePath).Hash
+        profile=$Plan.definitionPath; revision=$Plan.profileRevision; fingerprint=$Plan.definitionHash
+        additions=@($Plan.profileAdditions); activationId=[string]$request.activationId
+        selected=@($Plan.capabilityIds | Sort-Object -Unique); omissions=@($Plan.excludedSkills | Sort-Object)
         adapters=@(foreach ($row in $Plan.adapterCatalogs | Where-Object { $_.id -cin $request.agents }) {
             $manifest = Join-Path $row.destination 'void-package.json'
             [ordered]@{agent=$row.id; path=$row.destination; action=$row.action
@@ -144,13 +165,14 @@ function Get-SetupProjectDiscovery([hashtable]$Options) {
     $receipt = Read-SetupProjectReceipt $foundation.repositoryRoot
     $installedAgents = @(if ($receipt.profileId -ceq $foundation.profileId) { $receipt.adapters.Keys })
     $disabled = @(if ($request.Contains('savedCapabilityVersions')) {
-        $foundation.capabilities | Where-Object {
+        $catalog.capabilities | Where-Object {
             "$($_.id)/$($_.version)" -cnotin @($request.savedCapabilityVersions)
         } | ForEach-Object id
     } elseif ($request.draftRoot -eq $foundation.repositoryRoot -and $request.draftProfile -ceq $foundation.profileId) {
         $request.disabledCapabilities | Where-Object { $_ }
     } elseif ($receipt.profileId -ceq $foundation.profileId) {
-        $receipt.capabilities | Where-Object { $_.available -and !$_.selected } | ForEach-Object id
+        $enabled = @($receipt.capabilities | Where-Object selected | ForEach-Object id)
+        $catalog.capabilities | Where-Object { $_.state -eq 'available' -and $_.id -cnotin $enabled } | ForEach-Object id
     })
 
     $omitted = @(if (!$request.Contains('savedCapabilityVersions') -and $request.draftRoot -eq $foundation.repositoryRoot -and
@@ -176,12 +198,7 @@ function Get-SetupProjectDiscovery([hashtable]$Options) {
 
     Assert-SetupCapabilitiesSelectable $selected
     $Options.ProfileRevision = $foundation.profileRevision
-    $plan = Get-VoidAgentProjectActivationPlan @Options -Capability $selected
-    if ($plan.profilePath -ne $foundation.profilePath -or $plan.bindingKind -cne $foundation.bindingKind -or
-        $plan.remoteIdentity -cne $foundation.remoteIdentity) {
-        throw 'The project binding changed during discovery. Discover the folder again.'
-    }
-    Add-SetupAdapterCatalogs $plan
+    $plan = Get-SetupSelectionPlan $foundation $Options $selected
     $plan.referenceCatalog = $catalog
     $plan.disabledCapabilities = $disabled
     $plan.installedAgents = $installedAgents
@@ -419,7 +436,7 @@ try {
                 }
                 $options["${agent}Destination"] = [string]$target.destination
             }
-            Invoke-Vaw 'Activate.ps1' $options
+            Invoke-SetupProfileApply $plan $options
         }
         'activate-workspace' {
             $root = Get-Folder $request.path
@@ -502,4 +519,12 @@ try {
 } catch {
     @{status='error';message=$_.Exception.Message} | ConvertTo-Json -Depth 4
     exit 1
+} finally {
+    if ($script:draftRoot -and (Test-Path -LiteralPath $script:draftRoot)) {
+        $folder = Get-Item -LiteralPath $script:draftRoot -Force
+        if ($folder.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
+            $folder.Name -clike 'vaw-profile-*' -and !$folder.LinkType) {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+        }
+    }
 }
