@@ -96,6 +96,17 @@ try {
     $packageShown = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($packageResume.status -ceq 'resumed' -and $packageShown.skills.Count -eq $catalog.skills.Count) 'The installed package could not resume its own installation.'
     $codexBefore = (Get-FileHash $manifest).Hash
+    $receipt = Join-Path $local '.governance/.local/project-setup.json'
+    $goodReceipt = (Get-FileHash -LiteralPath $receipt).Hash
+    $staleDirectory = Join-Path $local '.governance/.local/packages/claude'
+    $staleManifest = Join-Path $staleDirectory 'void-package.json'
+    New-Item -ItemType Directory -Path $staleDirectory -Force | Out-Null
+    Copy-Item -LiteralPath $manifest -Destination $staleManifest
+    try {
+        $conflict = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-BindingsPath',$bindings,'-ReplaceAdapters') 1
+        Assert ($conflict.message -match "package for 'codex'" -and (Get-FileHash -LiteralPath $receipt).Hash -ceq $goodReceipt -and
+            (Get-FileHash -LiteralPath $manifest).Hash -ceq $codexBefore) 'A destination conflict modified a working setup or its package.'
+    } finally { Remove-Item -LiteralPath $staleManifest }
     Invoke-FixtureGit $local @('remote','add','origin','https://example.invalid/local/fixture.git')
     Invoke-FixtureGit $local @('worktree','add','--quiet','--detach',$inherited)
     $remoteRequired = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$inherited,'-RemoteName','origin','-BindingsPath',$bindings) 1
@@ -103,14 +114,14 @@ try {
     $localWorktree = Invoke-JsonCli $activate @('-Type','Project','-Root',$inherited,'-Adapter','codex','-BindingsPath',$bindings)
     Assert ($localWorktree.status -eq 'completed' -and $localWorktree.setup.bindingKind -eq 'local' -and
         $localWorktree.setup.adapters.codex.status -eq 'validated' -and !(Test-Path -LiteralPath $bindings)) 'An unapproved inherited remote blocked local worktree activation.'
-    $resumed = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-CodexDestination','.agents/skills','-BindingsPath',$bindings)
+    $resumed = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-BindingsPath',$bindings)
     Assert ($resumed.setup.bindingKind -eq 'local' -and $resumed.setup.adapters.Count -eq 2 -and
+        $resumed.setup.adapters.codex.destinationRoot -ceq $selected.setup.adapters.codex.destinationRoot -and
         $resumed.setup.adapters.claude.status -eq 'validated' -and $codexBefore -ceq (Get-FileHash $manifest).Hash) 'Retry changed binding authority or rewrote a validated package.'
     foreach ($privatePath in '.governance/.local/project-setup.json','.agents/skills/project-binding/runtime.json') {
         Invoke-FixtureGit $local @('check-ignore','-q','--',$privatePath)
     }
     Assert (!(& git -C $local ls-files --others --exclude-standard)) 'An activation file containing machine paths is visible to Git.'
-    $receipt = Join-Path $local '.governance/.local/project-setup.json'
     $receiptHash = (Get-FileHash $receipt).Hash
     Invoke-FixtureGit $local @('add','-f','--','.governance/.local/project-setup.json')
     $tracked = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-Adapter','codex','-BindingsPath',$bindings) 1

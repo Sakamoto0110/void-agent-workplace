@@ -429,6 +429,7 @@ public partial class MainWindow : Window
             ["profilesPath"] = ProfilesPath.Text.Trim(), ["bindingsPath"] = BindingsPath.Text.Trim(),
             ["remoteName"] = assistedBinding?.Local == true ? "" : RemoteName.Text.Trim(),
             ["destinations"] = new Dictionary<string, string> { ["codex"] = CodexDestination.Text.Trim(), ["claude"] = ClaudeDestination.Text.Trim() },
+            ["expectedDestinations"] = preview?.Items("adapterCatalogs").ToDictionary(row => row.Str("id"), row => row.Str("destination")),
             ["activationId"] = ActivationId.Text.Trim(), ["replace"] = ReplacingAdapters,
             ["expectedRevision"] = preview.Str("profileRevision"), ["expectedProfile"] = preview.Str("profileId")
         };
@@ -651,7 +652,7 @@ public partial class MainWindow : Window
         if (Agents.Length == 0) throw new InvalidOperationException("Choose Codex, Claude or both.");
         preview = await Client.RequestAsync("preview", ProjectRequest());
         var chosen = preview.Items("adapterCatalogs").Where(row => Agents.Contains(row.Str("id"))).ToArray();
-        bool available = chosen.All(row => row.Flag("available"));
+        bool available = chosen.All(row => row.Flag("available") && row.Str("action") != "blocked");
         var summary = new List<string>
         {
             $"{preview.Str("repositoryRoot")}\n{preview.Str("profileId")} revision {preview.Str("profileRevision")}",
@@ -659,8 +660,14 @@ public partial class MainWindow : Window
         };
         foreach (var adapter in chosen)
         {
-            string label = adapter.Flag("replaceCandidate") && ReplacingAdapters ? " (replace on apply)" : "";
+            string label = adapter.Str("action") switch
+            {
+                "reuse" => " (reuse installed package)",
+                "replace" => " (replace on apply)",
+                _ => ""
+            };
             summary.Add($"{adapter.Str("id")} → {adapter.Str("destination")}{label}");
+            if (adapter.Str("action") == "blocked") summary.Add(adapter.Str("destinationReason"));
             if (!adapter.Flag("available"))
                 summary.Add(adapter.Str("reason") + " " + string.Join(" ", adapter["catalog"].Items("diagnostics").Select(row => row.Str("message"))));
             else
@@ -679,8 +686,14 @@ public partial class MainWindow : Window
         {
             var result = await Client.RequestAsync("activate-project", ProjectRequest());
             string id = result["activation"].Str("id");
-            if (result.Str("status") == "completed")
-                await EnableBridgeAsync(EnableProjectBridge.IsChecked == true, id, result.Str("root"));
+            if (result.Str("status") != "completed")
+            {
+                Status.Text = "Project setup incomplete.";
+                string error = result["setup"].Str("failure");
+                Dialogs.Report(this, "Project setup incomplete", error.Length > 0 ? error : result.Str("message"));
+                return;
+            }
+            await EnableBridgeAsync(EnableProjectBridge.IsChecked == true, id, result.Str("root"));
             await RefreshAsync(id);
             MainTabs.SelectedItem = InstalledTab;
             Status.Text = $"Project setup {result.Str("status")}.";

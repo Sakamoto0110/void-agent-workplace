@@ -60,20 +60,28 @@ function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Found
     $plan = Get-VoidAgentProjectActivationPlan @Options
     if ($plan.capabilityIds -contains 'worktree-closure') { throw 'This plan selects the permanently retired worktree-closure capability.' }
     if (!$Foundation) { Assert-SetupCapabilitiesSelectable $plan.capabilityIds }
+    $resolveTarget = Get-Command Get-VoidAgentProjectAdapterTarget -ErrorAction SilentlyContinue
     $plan.adapterCatalogs = @(foreach ($adapter in $plan.adapters) {
         $catalog = try {
             Get-VoidAgentSkills -ProfilePath $plan.profilePath -Agent $adapter.id -IncludeSelection -InfrastructureRoot $runtime -CapabilityId $plan.capabilityIds
         } catch {
             @{ complete=$false; skills=@(); diagnostics=@(@{ message=$_.Exception.Message }) }
         }
-        $destination = if ($request.destinations -and $request.destinations[$adapter.id]) {
-            if (![IO.Path]::IsPathFullyQualified([string]$request.destinations[$adapter.id])) { throw 'Adapter destinations must be absolute paths.' }
-            [IO.Path]::GetFullPath([string]$request.destinations[$adapter.id])
+        $override = if ($request.destinations) { [string]$request.destinations[$adapter.id] }
+        if ($override -and ![IO.Path]::IsPathFullyQualified($override)) { throw 'Adapter destinations must be absolute paths.' }
+        $target = if ($resolveTarget) {
+            Get-VoidAgentProjectAdapterTarget -Plan $plan -Agent $adapter.id -Destination $override -ReplaceAdapters:([bool]$request.replace)
         } else {
-            Join-Path $plan.repositoryRoot ".governance/.local/packages/$($adapter.id)"
+            $receipt = Read-SetupProjectReceipt $plan.repositoryRoot
+            $saved = if ($receipt.profileId -ceq $plan.profileId -and $receipt.adapters) { $receipt.adapters[$adapter.id].destinationRoot }
+            $destination = $override ? $override : ($saved ? $saved : (Join-Path $plan.repositoryRoot ".governance/.local/packages/$($adapter.id)"))
+            $action = if (Test-Path -LiteralPath (Join-Path $destination 'void-package.json') -PathType Leaf) {
+                if ($request.replace) { 'replace' } else { 'reuse' }
+            } else { 'install' }
+            @{destination=$destination; action=$action}
         }
-        @{id=$adapter.id; available=$adapter.available; reason=$adapter.reason; destination=$destination;
-            replaceCandidate=(Test-Path -LiteralPath (Join-Path $destination 'void-package.json')); catalog=$catalog}
+        @{id=$adapter.id; available=$adapter.available; reason=$adapter.reason; destination=$target.destination;
+            action=$target.action; destinationReason=$target.reason; catalog=$catalog}
     })
     return $plan
 }
@@ -271,7 +279,12 @@ try {
             if ($request.replace) { $options.ReplaceAdapters = $true }
             if ($request.activationId) { $options.ActivationId = [string]$request.activationId }
             foreach ($agent in $agents) {
-                if ($request.destinations -and $request.destinations[$agent]) { $options["${agent}Destination"] = [string]$request.destinations[$agent] }
+                $target = $plan.adapterCatalogs | Where-Object id -CEQ $agent
+                if ($target.action -ceq 'blocked') { throw $target.destinationReason }
+                if ($request.expectedDestinations -and $request.expectedDestinations[$agent] -cne $target.destination) {
+                    throw "The '$agent' destination changed. Review the plan again."
+                }
+                $options["${agent}Destination"] = [string]$target.destination
             }
             Invoke-Vaw 'Activate.ps1' $options
         }

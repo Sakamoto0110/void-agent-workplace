@@ -143,6 +143,57 @@ function Get-VoidAgentProjectActivationPlan {
     }
 }
 
+function Get-VoidAgentProjectAdapterTarget {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Plan,
+        [Parameter(Mandatory)][ValidateSet('codex','claude')][string]$Agent,
+        [string]$Destination,
+        [switch]$ReplaceAdapters
+    )
+
+    $setupRoot = Join-Path $Plan.repositoryRoot '.governance/.local'
+    if (!$Destination) {
+        $receiptPath = Join-Path $setupRoot 'project-setup.json'
+        if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+            $receipt = (Read-VoidAgentJsonFile -Path $receiptPath).Text | ConvertFrom-Json -AsHashtable
+            if ($receipt['profileId'] -ceq $Plan.profileId -and $receipt['adapters'] -and $receipt.adapters[$Agent]) {
+                $Destination = [string]$receipt.adapters[$Agent]['destinationRoot']
+                if ($Destination -and ![IO.Path]::IsPathFullyQualified($Destination)) {
+                    throw "The saved '$Agent' package path is relative. Choose an absolute adapter destination."
+                }
+            }
+        }
+        if (!$Destination) { $Destination = Join-Path $setupRoot "packages/$Agent" }
+    }
+    $target = @{destination=[IO.Path]::GetFullPath($Destination, $Plan.repositoryRoot); action='install'; reason=$null}
+    $manifestPath = Join-Path $target.destination 'void-package.json'
+    if (!(Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return $target }
+
+    try { $manifest = (Read-VoidAgentJsonFile -Path $manifestPath).Text | ConvertFrom-Json -AsHashtable }
+    catch {
+        $target.action = 'blocked'
+        $target.reason = "The package manifest at '$($target.destination)' could not be read. Choose a different adapter directory."
+        return $target
+    }
+    if ($manifest['agentId'] -cne $Agent -or $manifest['profileId'] -cne $Plan.profileId -or $manifest.Contains('workplace')) {
+        $target.action = 'blocked'
+        $target.reason = "This directory contains a package for '$($manifest['agentId'])' and profile '$($manifest['profileId'])'. Choose the installed '$Agent' package for '$($Plan.profileId)' or an empty directory."
+        return $target
+    }
+
+    $version = (Read-VoidAgentJsonFile -Path (Join-Path $platformRoot 'version.json')).Value.version
+    $expected = @($Plan.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" })
+    $installed = @($manifest['capabilities'] | Where-Object { $_ } | ForEach-Object { "$($_.id)/$($_.version)" })
+    if ($ReplaceAdapters) { $target.action = 'replace' }
+    elseif ($manifest['platformVersion'] -cne $version -or $manifest['profileRevision'] -cne $Plan.profileRevision -or
+        (Compare-Object $expected $installed -CaseSensitive)) {
+        $target.action = 'blocked'
+        $target.reason = "The installed '$Agent' package differs from this plan. Review and enable adapter replacement to update it."
+    } else { $target.action = 'reuse' }
+    return $target
+}
+
 function Invoke-VoidAgentProjectActivationPlan {
     [CmdletBinding()]
     param(
@@ -165,6 +216,7 @@ function Invoke-VoidAgentProjectActivationPlan {
     }
     Assert-VoidAgentActivationAllowsWork -Path $RepositoryPath -RuntimeRoot $platformRoot
     $plan = Get-VoidAgentProjectActivationPlan @intent
+    if ('worktree-closure' -cin $plan.capabilityIds) { throw 'The worktree-closure capability is permanently retired.' }
     $agents = @(if ($Adapter) {
         $Adapter | ForEach-Object { ($_ -split ',').Trim().ToLowerInvariant() } | Select-Object -Unique
     } else { $plan.adapters | Where-Object available | ForEach-Object id })
@@ -177,22 +229,10 @@ function Invoke-VoidAgentProjectActivationPlan {
     }
     $statePath = Join-Path $plan.repositoryRoot '.governance/.local/project-setup.json'
     $root = Split-Path -Parent $statePath
-    $destinations = @{}
     $overrides = @{codex=$CodexDestination; claude=$ClaudeDestination}
     foreach ($agent in $agents) {
         $choice = $plan.adapters | Where-Object id -CEQ $agent
         if (!$choice.available) { throw "Adapter '$agent' is unavailable: $($choice.reason)" }
-        $target = if ($overrides[$agent]) { $overrides[$agent] } else { Join-Path $root "packages/$agent" }
-        $destination = Resolve-VoidAgentProjectPackageDestination -RepositoryRoot $plan.repositoryRoot -Path $target
-        foreach ($existing in $destinations.Values) {
-            $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-            $separator = [IO.Path]::DirectorySeparatorChar
-            if ($destination.Equals($existing,$comparison) -or $destination.StartsWith($existing + $separator,$comparison) -or
-                $existing.StartsWith($destination + $separator,$comparison)) {
-                throw 'Select separate adapter destinations.'
-            }
-        }
-        $destinations[$agent] = $destination
     }
 
     $result = @{
@@ -212,6 +252,7 @@ function Invoke-VoidAgentProjectActivationPlan {
     }
     function Save-ProjectSetup { Write-VoidAgentJsonFile -Path $statePath -Value $result | Out-Null }
     $lease = [IO.File]::Open((Join-Path $root 'project-setup.lock'),'OpenOrCreate','ReadWrite','None')
+    $started = $false
     try {
         Assert-VoidAgentActivationAllowsWork -Path $plan.repositoryRoot -RuntimeRoot $platformRoot
         $fresh = Get-VoidAgentProjectActivationPlan @intent
@@ -222,7 +263,25 @@ function Invoke-VoidAgentProjectActivationPlan {
             (Compare-Object @($plan.adapters | Where-Object available | ForEach-Object id) @($fresh.adapters | Where-Object available | ForEach-Object id) -CaseSensitive)) {
             throw 'The project identity, profile, or availability changed during activation. Resolve a new plan.'
         }
+        $targets = @{}
+        foreach ($agent in $agents) {
+            $target = Get-VoidAgentProjectAdapterTarget -Plan $fresh -Agent $agent -Destination $overrides[$agent] -ReplaceAdapters:$ReplaceAdapters
+            if ($target.action -ceq 'blocked') { throw $target.reason }
+            $target.destination = Resolve-VoidAgentProjectPackageDestination -RepositoryRoot $plan.repositoryRoot -Path $target.destination
+            foreach ($existingTarget in $targets.Values) {
+                $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+                $separator = [IO.Path]::DirectorySeparatorChar
+                $destination = $target.destination
+                $existing = $existingTarget.destination
+                if ($destination.Equals($existing,$comparison) -or $destination.StartsWith($existing + $separator,$comparison) -or
+                    $existing.StartsWith($destination + $separator,$comparison)) {
+                    throw 'Select separate adapter destinations.'
+                }
+            }
+            $targets[$agent] = $target
+        }
         Save-ProjectSetup
+        $started = $true
         $bind = @{
             RepositoryPath=$plan.repositoryRoot; ProfilesPath=$plan.profilesPath; BindingsPath=$plan.bindingsPath
             ProfileId=$plan.profileId; ProfileRevision=$plan.profileRevision
@@ -233,27 +292,21 @@ function Invoke-VoidAgentProjectActivationPlan {
         $result.phase = 'adapters'
         Save-ProjectSetup
         foreach ($agent in $agents) {
-            $destination = $destinations[$agent]
-            $manifest = Join-Path $destination 'void-package.json'
+            $target = $targets[$agent]
+            $destination = $target.destination
             $command = Join-Path $destination 'project-binding/vaw.ps1'
-            $previous = if (Test-Path -LiteralPath $manifest -PathType Leaf) { (Read-VoidAgentJsonFile $manifest).Value }
-            if (!$previous -or $ReplaceAdapters) {
+            if ($target.action -cne 'reuse') {
                 $install = @{
                     ProfilePath=$plan.profilePath; Adapter=$agent; DestinationRoot=$destination; BindingsPath=$plan.bindingsPath
-                    InfrastructureRoot=$platformRoot; Replace=[bool]$previous; CapabilityId=$plan.capabilityIds
+                    InfrastructureRoot=$platformRoot; Replace=($target.action -ceq 'replace'); CapabilityId=$plan.capabilityIds
                 }
                 Install-VoidAgentProfileAdapter @install | Out-Null
-                $previous = (Read-VoidAgentJsonFile $manifest).Value
             }
             $result.adapters[$agent] = @{status='installed'; destinationRoot=$destination; commandPath=$command}
             Save-ProjectSetup
-            $platform = (Read-VoidAgentJsonFile (Join-Path $platformRoot 'version.json')).Value
-            if ($previous.agentId -cne $agent -or $previous.profileId -cne $plan.profileId -or
-                $previous.profileRevision -cne $plan.profileRevision -or $previous.platformVersion -cne $platform.version) {
-                throw "The installed '$agent' package does not match the selected profile and platform."
-            }
-            if (Compare-Object $plan.capabilityIds @($previous.capabilities | ForEach-Object id) -CaseSensitive) {
-                throw "The installed '$agent' package has a different capability selection. Use -ReplaceAdapters to refresh it."
+            $verified = Get-VoidAgentProjectAdapterTarget -Plan $plan -Agent $agent -Destination $destination
+            if ($verified.action -cne 'reuse') {
+                throw ($verified.reason ?? "The installed '$agent' package could not be verified.")
             }
             $catalog = & $command skills list -RepositoryPath $plan.repositoryRoot -Json | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or !$catalog.complete -or $catalog.profileId -cne $plan.profileId -or !$catalog.PSObject.Properties['capabilities']) {
@@ -267,10 +320,12 @@ function Invoke-VoidAgentProjectActivationPlan {
         $result.phase = 'validated'
         Save-ProjectSetup
     } catch {
+        if (!$started) { throw }
         $result.failure = $_.Exception.Message
         Save-ProjectSetup
     } finally { $lease.Dispose() }
     return $result
 }
 
-Export-ModuleMember -Function Get-VoidAgentRequiredProjectCapabilities, Get-VoidAgentProjectActivationPlan, Invoke-VoidAgentProjectActivationPlan
+Export-ModuleMember -Function Get-VoidAgentRequiredProjectCapabilities, Get-VoidAgentProjectActivationPlan, `
+    Get-VoidAgentProjectAdapterTarget, Invoke-VoidAgentProjectActivationPlan

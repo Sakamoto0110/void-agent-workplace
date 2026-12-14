@@ -219,11 +219,32 @@ def exercise(package, folder, fixture, native_fixture):
     options |= {"profileId": profile_id, "profilesPath": str(definition_root)}
     preview = request("preview", **options)
     assert not (project / ".governance" / ".local").exists()
-    activation = request("activate-project", **options, expectedProfile=preview["profileId"],
+    packages = project / ".governance/.local/packages"
+    destinations = {agent: str(packages / "current" / agent) for agent in options["agents"]}
+    activation = request("activate-project", **options, destinations=destinations, expectedProfile=preview["profileId"],
                          expectedRevision=preview["profileRevision"])
     assert activation["status"] == "completed", activation
     receipt = project / ".governance/.local/project-setup.json"
     receipt_before = receipt.read_bytes()
+    manifest = Path(destinations["claude"]) / "void-package.json"
+    stale_directory = packages / "claude"
+    stale_directory.mkdir()
+    stale_manifest = stale_directory / "void-package.json"
+    stale = json.loads(manifest.read_text(encoding="utf-8"))
+    stale["profileId"] = "local-project"
+    stale_manifest.write_text(json.dumps(stale), encoding="utf-8")
+    reviewed = request("preview", **options)
+    assert {row["id"]: row["destination"] for row in reviewed["adapterCatalogs"]} == destinations
+    assert all(row["action"] == "reuse" for row in reviewed["adapterCatalogs"])
+    stale_options = options | {"destinations": {"claude": str(stale_directory)}, "replace": True}
+    refused = request("preview", **stale_options)
+    assert next(row for row in refused["adapterCatalogs"] if row["id"] == "claude")["action"] == "blocked"
+    assert request("activate-project", **stale_options, expectedProfile=reviewed["profileId"],
+                   expectedRevision=reviewed["profileRevision"])["status"] == "error"
+    assert request("activate-project", **options, expectedProfile=reviewed["profileId"],
+                   expectedRevision=reviewed["profileRevision"],
+                   expectedDestinations=destinations | {"claude": str(stale_directory)})["status"] == "error"
+    assert receipt.read_bytes() == receipt_before and stale_manifest.is_file()
     existing = request("discover", path=str(project))
     assert existing["profileId"] == profile_id and existing["profileRevision"] == preview["profileRevision"], existing["profileId"]
     assert Path(existing["profilesPath"]) == definition_root
