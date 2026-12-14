@@ -90,7 +90,14 @@ function Get-VoidAgentProjectActivationPlan {
             $current.remoteName -ceq $RemoteName) { $ProfileId = $current.profileId }
         if (!$ProfileId) {
             $candidates = @($remoteProfiles | Where-Object { $_ -and $remote.Identity -cin @($_.Value.acceptedRemoteIdentities) })
-            if ($candidates.Count -ne 1) { throw "Select an approved profile for remote '$RemoteName' with -ProfileId." }
+            if ($candidates.Count -ne 1) {
+                $selection = [InvalidOperationException]::new("Select an approved profile for remote '$RemoteName' with -ProfileId.")
+                $selection.Data['vaw.profileSelection'] = @{
+                    status='profile_required'; remoteName=$RemoteName
+                    profiles=@($candidates | ForEach-Object { $_.Value.id } | Sort-Object)
+                }
+                throw $selection
+            }
             $selected = $candidates[0]
         } else {
             $selected = Read-VoidAgentProfile -ProfilesPath $profiles -ProfileId $ProfileId

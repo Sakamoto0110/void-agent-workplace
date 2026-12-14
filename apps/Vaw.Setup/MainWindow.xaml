@@ -36,7 +36,8 @@
                   <Button x:Name="UseRoot" Visibility="Collapsed" Content="Use Git root" Click="UseRoot_Click"/>
                   <Button x:Name="InitGit" Visibility="Collapsed" Content="Initialize Git here" Click="InitGit_Click"/>
                 </WrapPanel>
-                <TextBlock x:Name="TargetSummary" Text="Choose a folder to discover its profile, capabilities and skills." Style="{StaticResource MutedText}"/>
+                <TextBlock x:Name="TargetSummary" Text="Choose a folder to discover its profile, capabilities and skills." Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                <WrapPanel x:Name="BindingOptions" Visibility="Collapsed" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
             <Expander x:Name="Advanced" Header="Advanced paths and binding" Margin="2,0,0,12">

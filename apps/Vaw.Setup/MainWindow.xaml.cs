@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly HashSet<string> disabledCapabilities = new(StringComparer.Ordinal);
     private string? draftRoot;
     private string? draftProfile;
+    private (string Profile, bool Local)? assistedBinding;
     private bool busy;
     private bool fresh;
     private bool rendering;
@@ -70,6 +71,7 @@ public partial class MainWindow : Window
         fresh = false;
         client = null;
         globalCatalog = null;
+        assistedBinding = null;
         InvalidateDiscovery();
         string root = VawClient.IsVawRoot(settings.Root) ? settings.Root : VawClient.FindVawRoot() ?? "";
         Installations.ItemsSource = settings.Root == root ? settings.Installations ?? [] : [];
@@ -191,12 +193,15 @@ public partial class MainWindow : Window
     private void Intent_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || rendering) return;
+        if (sender == TargetPath || sender == LocalBinding || sender == ProfileId || sender == RemoteName ||
+            sender == ProfilesPath || sender == BindingsPath) assistedBinding = null;
         InvalidateDiscovery();
     }
 
     private void TargetType_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
+        assistedBinding = null;
         ProjectAdvanced.Visibility = Type == "Workspace" ? Visibility.Collapsed : Visibility.Visible;
         InvalidateDiscovery();
     }
@@ -211,6 +216,7 @@ public partial class MainWindow : Window
         Review.Visibility = Visibility.Collapsed;
         InitGit.Visibility = Visibility.Collapsed;
         UseRoot.Visibility = Visibility.Collapsed;
+        BindingOptions.Visibility = Visibility.Collapsed;
         TargetSummary.Text = "Discover this folder to review available options.";
         if (hadProjectPlan || globalCatalog is null) RenderChoices();
     }
@@ -272,6 +278,11 @@ public partial class MainWindow : Window
 
         if (probe.Str("status") != "repository") throw new InvalidOperationException("The folder did not resolve to a Git project.");
         discovery = await Client.RequestAsync("discover", ProjectRequest());
+        if (discovery.Str("status") == "profile_required")
+        {
+            OfferBindings(discovery);
+            return;
+        }
         string root = discovery.Str("repositoryRoot");
         string profile = discovery.Str("profileId");
         if (!root.Equals(draftRoot, StringComparison.OrdinalIgnoreCase) || profile != draftProfile)
@@ -286,6 +297,32 @@ public partial class MainWindow : Window
         }
         TargetSummary.Text = $"{discovery.Str("profileId")}  ·  Revision {discovery.Str("profileRevision")}  ·  {discovery.Str("bindingKind")} binding";
         RenderChoices();
+    }
+
+    private void OfferBindings(JsonObject selection)
+    {
+        string remote = selection.Str("remoteName");
+        string[] profiles = selection.Strings("profiles");
+        TargetSummary.Text = profiles.Length > 0 ? $"Choose an approved profile for the Git remote '{remote}'."
+            : selection["profiles"] is not null
+                ? $"No loaded profile accepts the Git remote '{remote}'. You can use a local profile or load an approved profile in Advanced paths and binding."
+                : $"Choose an approved profile for the Git remote '{remote}' in Advanced paths and binding, or use a local profile.";
+        BindingOptions.Children.Clear();
+        foreach (string profile in profiles) AddOption($"Use {profile}", profile, false);
+        AddOption("Use local profile", "", true);
+        BindingOptions.Visibility = Visibility.Visible;
+        Status.Text = "Choose a profile to continue discovery.";
+
+        void AddOption(string label, string profile, bool local)
+        {
+            var button = new Button { Content = label };
+            button.Click += async (_, _) => await RunAsync(async () =>
+            {
+                assistedBinding = (profile, local);
+                await DiscoverAsync();
+            });
+            BindingOptions.Children.Add(button);
+        }
     }
 
     private bool IsAvailableAgent(string agent, string[] savedAgents) =>
@@ -379,11 +416,13 @@ public partial class MainWindow : Window
     private Dictionary<string, object?> ProjectRequest()
     {
         string[] capabilities = EffectiveCapabilities().Order(StringComparer.Ordinal).ToArray();
+        bool useLocal = assistedBinding?.Local == true || LocalBinding.IsChecked == true;
         return new()
         {
             ["path"] = TargetPath.Text.Trim(), ["agents"] = Agents, ["capabilities"] = capabilities,
-            ["local"] = LocalBinding.IsChecked == true, ["profileId"] = ProfileId.Text.Trim(),
-            ["profilesPath"] = ProfilesPath.Text.Trim(), ["bindingsPath"] = BindingsPath.Text.Trim(), ["remoteName"] = RemoteName.Text.Trim(),
+            ["local"] = useLocal, ["profileId"] = assistedBinding?.Profile ?? ProfileId.Text.Trim(),
+            ["profilesPath"] = ProfilesPath.Text.Trim(), ["bindingsPath"] = BindingsPath.Text.Trim(),
+            ["remoteName"] = assistedBinding?.Local == true ? "" : RemoteName.Text.Trim(),
             ["destinations"] = new Dictionary<string, string> { ["codex"] = CodexDestination.Text.Trim(), ["claude"] = ClaudeDestination.Text.Trim() },
             ["activationId"] = ActivationId.Text.Trim(), ["replace"] = ReplaceAdapters.IsChecked == true,
             ["expectedRevision"] = preview.Str("profileRevision"), ["expectedProfile"] = preview.Str("profileId")

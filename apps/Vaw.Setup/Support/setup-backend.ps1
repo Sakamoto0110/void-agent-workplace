@@ -217,7 +217,16 @@ try {
         }
         'catalog' { Get-SetupCatalog }
         'discover' {
-            $plan = Get-ProjectPlan (Get-ProjectOptions) -Foundation
+            try { $plan = Get-ProjectPlan (Get-ProjectOptions) -Foundation }
+            catch {
+                $selection = $_.Exception.Data['vaw.profileSelection']
+                if (!$selection -and $_.Exception.Message -cmatch "^Select an approved profile for remote '([^']+)' with -ProfileId\.$") {
+                    $selection = @{status='profile_required'; remoteName=$Matches[1]}
+                }
+                if (!$selection) { throw }
+                $selection
+                break
+            }
             $plan.referenceCatalog = Get-SetupCatalog $plan
             $setupPath = Join-Path $plan.repositoryRoot '.governance/.local/project-setup.json'
             if (Test-Path -LiteralPath $setupPath -PathType Leaf) {

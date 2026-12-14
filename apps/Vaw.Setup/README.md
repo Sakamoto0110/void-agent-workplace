@@ -36,6 +36,9 @@ skills are available. Discovering a project evaluates the full catalog and
 shows the reason for restricted entries. Eligible choices start enabled on a
 new project. **Discover** rereads the catalog and preserves disabled choices
 for the current project. **Apply installation** is the separate write action.
+If a Git remote needs a profile selection, choose a matching approved profile
+in Setup or choose **Use local profile**. Discovery previews the choice before
+any binding is written. Load additional profiles in **Advanced paths and binding**.
 
 The project flow previews exact profile and
 capability selections, each adapter's skills, paths and replacement intent.

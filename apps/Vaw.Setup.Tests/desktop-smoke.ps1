@@ -11,6 +11,8 @@ Copy-Item -LiteralPath (Join-Path $package 'runtime') -Destination $runtime -Rec
 $project = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'UI Project'))
 & git -C $project.FullName init --quiet
 if ($LASTEXITCODE) { throw 'Fixture Git initialization failed.' }
+& git -C $project.FullName remote add origin 'https://example.invalid/vaw/setup-smoke.git'
+if ($LASTEXITCODE) { throw 'Fixture Git remote setup failed.' }
 
 $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $package 'Vaw.Setup.exe'))
 $start.WorkingDirectory = $runtime
@@ -49,6 +51,7 @@ try {
     $field = Find-Control 'Project or workspace path'
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($project.FullName)
     Invoke-Button 'Discover'
+    Invoke-Button 'Use local profile'
     (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $versioning = 'void-versioning  ·  codex'
     $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
@@ -70,7 +73,8 @@ try {
         throw 'The desktop flow did not validate both adapters.'
     }
     if ($receipt.capabilities.id -cnotcontains 'versioning') { throw 'Selecting the skill did not install the versioning capability.' }
-    'PASS: WPF startup, discovery, installation review and validated Codex / Claude adapters'
+    if ($receipt.bindingKind -cne 'local') { throw 'The selected local profile was not preserved through review and apply.' }
+    'PASS: WPF remote profile recovery, discovery, installation review and validated Codex / Claude adapters'
 } finally {
     if (!$desktop.HasExited) {
         [void]$desktop.CloseMainWindow()
