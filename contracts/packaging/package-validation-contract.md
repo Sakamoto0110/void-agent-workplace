@@ -44,6 +44,15 @@ while keeping the authored profile composition. The installed catalog checks
 the package manifest against the selected capabilities and materialized skills.
 Packages without a capability selection use the full profile composition.
 
+For standalone projects, `Activate.ps1 -ExcludedSkill` accepts adapter-qualified
+names such as `codex/void-versioning`. A platform skill exclusion removes its
+covered capabilities for that adapter, including dependent capabilities.
+The project binder remains required. Project-specific exclusions are pinned
+in the installed runtime as `excludeProjectSkills`. The project receipt keeps
+the requested exclusions and each adapter's effective capability IDs. Check
+and reuse compare each package with its own selection. Receipts that predate
+per-adapter selection continue to use the shared capability list.
+
 An explicit `-Replace` installs over an existing package for the same agent and profile.
 It replaces only the paths that package's manifest declares and restores them if the
 replacement fails. Without it, installation keeps refusing to overwrite.

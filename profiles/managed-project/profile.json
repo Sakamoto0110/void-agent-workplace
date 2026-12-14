@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "id": "managed-project",
+  "revision": "1",
+  "displayName": "Managed Git project",
+  "composition": "composition.json",
+  "adapterRegistry": "adapter-registry.json",
+  "allowLocalBinding": true,
+  "acceptedRemoteIdentities": [],
+  "authority": {
+    "governance": ".governance"
+  },
+  "compatibility": {
+    "requiredPaths": [
+      ".governance"
+    ]
+  },
+  "routes": [
+    {
+      "id": "repository",
+      "match": [
+        "**"
+      ],
+      "authority": [
+        ".governance"
+      ]
+    }
+  ],
+  "validation": []
+}

@@ -15,6 +15,31 @@ internal sealed class VawClient(string runtime, string powershell)
     {
         var request = properties is null ? new JsonObject() : JsonSerializer.SerializeToNode(properties)!.AsObject();
         request["operation"] = operation;
+        string label = operation switch
+        {
+            "lifecycle" => request.Str("verb"),
+            "policy" => request.Flag("apply") ? "Save policy" : "Review policy",
+            "removal" => (request.Flag("apply") ? "" : "Preview ") + (request.Flag("purge") ? "Governance removal" : "Uninstall"),
+            _ => operation.Replace('-', ' ')
+        };
+        var target = request.Str("path");
+        if (target.Length == 0) target = request.Str("id");
+        var activity = ActivityJournal.Start(Runtime, label, target.Length == 0 ? Runtime : target);
+        try
+        {
+            var answer = await ExecuteAsync(request);
+            ActivityJournal.Finish(activity, answer.Str("status") is { Length: > 0 } status ? status : "Completed");
+            return answer;
+        }
+        catch
+        {
+            ActivityJournal.Finish(activity, "Failed");
+            throw;
+        }
+    }
+
+    private async Task<JsonObject> ExecuteAsync(JsonObject request)
+    {
         string script = Path.Combine(AppContext.BaseDirectory, "Support", "setup-backend.ps1");
         var result = await RunAsync(PowerShell,
             ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-RuntimeRoot", Runtime],

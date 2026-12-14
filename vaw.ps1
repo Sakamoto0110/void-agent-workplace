@@ -59,6 +59,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$activity = $null
+try {
+    $activityRoot = $PSScriptRoot
+    $activitySource = $PSScriptRoot
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'scripts/runtime/version.json') -PathType Leaf) {
+        $activityRoot = Join-Path $PSScriptRoot 'scripts/runtime'
+        $activitySource = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'runtime.json') | ConvertFrom-Json).sourceRoot
+    }
+    . (Join-Path $activityRoot 'src/VoidAgent.Activation/Activity.ps1')
+    $activity = @{
+        Runtime=$activitySource; Operation=("$Command $Action").Trim(); EventId=[Guid]::NewGuid().ToString('N')
+        Target=$(if ($Id -cmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { $Id } elseif ($WorkspacePath) { $WorkspacePath } else { $RepositoryPath })
+    }
+    Write-VawActivityEvent @activity -State 'Running'
+} catch { $activity = $null }
+$activityState = 'Failed'
 try {
     $scriptName = $Command
     $lifecycle = @{
@@ -79,6 +95,7 @@ try {
             $parameters[$key] = $PSBoundParameters[$key]
         }
         & (Join-Path $PSScriptRoot 'scripts/lifecycle.ps1') @parameters
+        $activityState = if ($LASTEXITCODE) { 'Failed' } else { 'Completed' }
         exit $LASTEXITCODE
     }
     if (!$Action) { throw "'$Command' needs an action, for example 'vaw.ps1 $Command status'." }
@@ -137,9 +154,12 @@ try {
         throw 'Baseline commands require explicit -PolicyPath and -LocationsPath.'
     }
     & (Join-Path $PSScriptRoot "scripts/$scriptName.ps1") @parameters
+    $activityState = if ($LASTEXITCODE) { 'Failed' } else { 'Completed' }
     exit $LASTEXITCODE
 }
 catch {
     [pscustomobject]@{ status = 'error'; message = $_.Exception.Message } | ConvertTo-Json
     exit 1
+} finally {
+    if ($activity) { Write-VawActivityEvent @activity -State $activityState }
 }

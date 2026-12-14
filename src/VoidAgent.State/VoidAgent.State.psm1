@@ -224,7 +224,21 @@ function Save-VoidAgentWorkflowRecord {
     elseif ($ExpectedRevision -ne -1) { throw 'Expected persisted workflow is missing.' }
     # Optimistic rejection only: this read/check and the atomic file replacement
     # are not a compare-and-swap transaction and do not serialize concurrent writers.
-    return Write-VoidAgentJsonFile -Path $Path -Value $Record -WhatIf:$WhatIfPreference
+    $saved = Write-VoidAgentJsonFile -Path $Path -Value $Record -WhatIf:$WhatIfPreference
+    if (!$WhatIfPreference) {
+        try {
+            $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+            . (Join-Path $root 'src/VoidAgent.Activation/Activity.ps1')
+            if ([IO.Path]::GetFileName($root) -ceq 'runtime' -and (Test-Path -LiteralPath (Join-Path $root '../../runtime.json'))) {
+                $root = (Get-Content -LiteralPath (Join-Path $root '../../runtime.json') -Raw | ConvertFrom-Json).sourceRoot
+            }
+            $transition = $Record.payload.history[-1]
+            Write-VawActivityEvent -Source 'Workflow' -Runtime $root -Target $saved -State $Record.payload.state `
+                -Operation "$($transition.producer.adapterId) / $($transition.event) / r$($Record.revision)" -EventId ([Guid]::NewGuid().ToString('N'))
+        } catch { # Observability must not turn a successful save into a failure.
+        }
+    }
+    return $saved
 }
 
 function Read-VoidAgentWorkflowRecord {

@@ -23,7 +23,7 @@ function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Requ
         return @{state='unavailable'; reason='Discover a project to check its profile and prerequisites.'}
     }
     if (!$member) {
-        return @{state='unavailable'; reason="Version $($Definition.version) is outside profile '$($Plan.profileId)' revision $($Plan.profileRevision)."}
+        return @{state='unavailable'; reason="Profile '$($Plan.profileId)' revision $($Plan.profileRevision) does not include $id/$($Definition.version)."}
     }
     if (!$member.available) {
         $reason = switch ($member.reason) {
@@ -34,7 +34,13 @@ function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Requ
         }
         return @{state='unavailable'; reason=$reason}
     }
+    if ('readOnly' -cin $Restrictions.policy -or "deny/$id" -cin $Restrictions.policy) {
+        return @{state='blocked'; reason='Blocked by project or workspace policy for new installations and changes.'}
+    }
     if ($Restrictions.removed) { return @{state='blocked'; reason='The VAW installation is removed or being removed.'} }
+    if (!$Restrictions.paused -and !$Restrictions.skillsEnabled) {
+        return @{state='blocked'; reason='Show skills for this installation and its parent workspace before changing packages.'}
+    }
     if ($Restrictions.paused) { return @{state='blocked'; reason='Resume the paused VAW installation before changing its capabilities.'} }
     return @{state='available'; reason=$(if ($Required) { 'Required for project setup.' } else { '' })}
 }
@@ -76,7 +82,8 @@ function New-SetupSkillRow($Entry, [string]$Agent, [string]$Origin, [string]$Roo
                 $missing = @($Requirements | Where-Object { $Capabilities["$($_.id)/$($_.version)"].state -ne 'available' } |
                     ForEach-Object { "$($_.id)/$($_.version)" })
                 $detail = @($requiredRows | Where-Object state -EQ 'unavailable' | ForEach-Object reason | Select-Object -Unique)
-                "Requires $($missing -join ', '). $($detail -join ' ')".Trim()
+                if ($detail.Count) { $detail -join ' ' }
+                else { "Requires $($missing -join ', ')." }
             }
         } else {
             $missingFiles = @(foreach ($contract in @($Entry.readContracts) + @($Entry.writeContracts) | Sort-Object -Unique) {
@@ -94,7 +101,7 @@ function New-SetupSkillRow($Entry, [string]$Agent, [string]$Origin, [string]$Roo
     return [ordered]@{
         key="$Agent/$name/$Origin"; agent=$Agent; name=$name; scope=$Scope;
         description=$description; path=$path; state=$state; reason=$reason;
-        required=($requiredRows.Count -gt 0 -and @($requiredRows | Where-Object { !$_.required }).Count -eq 0);
+        required=($Scope -ceq 'platform' -and $name -ceq 'project-binding');
         capabilityIds=@($Requirements | ForEach-Object id); readContracts=@($Entry.readContracts); writeContracts=@($Entry.writeContracts)
     }
 }
@@ -120,6 +127,9 @@ function Get-SetupCatalog($Plan) {
     $requirements = @(Get-VoidAgentRequiredProjectCapabilities)
     $foundation = Read-SetupCatalogJson (Join-Path $runtime 'profiles/local-project/composition.json')
     $restrictions = if ($Plan) { Get-VoidAgentActivationRestrictions -Path $Plan.repositoryRoot -RuntimeRoot $runtime }
+    if ($Plan -and (Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue)) {
+        $restrictions.policy = (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $Plan.repositoryRoot).effective
+    }
     $capabilityRows = @{}
     $resources = @{}
     Add-SetupCatalogResources $resources $registry.capabilities $runtime
@@ -138,6 +148,23 @@ function Get-SetupCatalog($Plan) {
         $state = Get-SetupCapabilityState $definition $Plan $restrictions $isRequired
         $capabilityRows["$($definition.id)/$($definition.version)"] = [ordered]@{
             id=$definition.id; version=$definition.version; required=$isRequired; state=$state.state; reason=$state.reason
+        }
+    }
+    # Partial coverage of a native skill is invalid. Explain the dependency and
+    # exclude the whole group when a prerequisite is unavailable.
+    if ($Plan) {
+        foreach ($agent in 'codex','claude') {
+            $manifest = Read-SetupCatalogJson (Join-Path $runtime "adapters/$agent/manifest.json")
+            foreach ($skill in $manifest.skills) {
+                $group = @($skill.capabilities | ForEach-Object { $capabilityRows["$($_.id)/$($_.version)"] })
+                $missing = $group | Where-Object state -CNE 'available' | Select-Object -First 1
+                if ($missing) {
+                    foreach ($row in $group | Where-Object state -CEQ 'available') {
+                        $row.state='blocked'
+                        $row.reason="Shared skill '$($skill.declaredName)' also requires $($missing.id)."
+                    }
+                }
+            }
         }
     }
     foreach ($definition in $retired.capabilities) {
@@ -188,6 +215,8 @@ function Get-SetupCatalog($Plan) {
         status='catalog'; version=(Read-SetupCatalogJson (Join-Path $runtime 'version.json')).version;
         capabilities=@($capabilityRows.Values | Sort-Object id,version);
         skills=@($skills | Sort-Object name,agent,scope)
+        policy=@($restrictions.policy | Where-Object { $_ })
+        independentSkills=(Get-Command Get-VoidAgentProjectActivationPlan).Parameters.ContainsKey('ExcludedSkill')
     }
 }
 

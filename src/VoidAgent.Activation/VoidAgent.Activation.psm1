@@ -316,11 +316,13 @@ function Resolve-VoidAgentProjectPackageDestination {
     return $target
 }
 
+. (Join-Path $PSScriptRoot 'Policy.ps1')
 . (Join-Path $PSScriptRoot 'Lifecycle.ps1')
 . (Join-Path $PSScriptRoot 'Teardown.ps1')
 . (Join-Path $PSScriptRoot 'Commands.ps1')
 . (Join-Path $PSScriptRoot 'Relocation.ps1')
 Export-ModuleMember -Function Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
+    Get-VoidAgentOwnerPolicy, Set-VoidAgentOwnerPolicy, Assert-VoidAgentPackagePolicy, `
     Get-VoidAgentActivationRestrictions, Assert-VoidAgentActivationAllowsWork, Invoke-VoidAgentActivationLifecycle, `
     Resolve-VoidAgentInstallationTarget, Get-VoidAgentExposureLinks, Invoke-VoidAgentPause, Invoke-VoidAgentResume, `
     Get-VoidAgentUpdateCheck, Invoke-VoidAgentUpdateApply, Invoke-VoidAgentRollback, `

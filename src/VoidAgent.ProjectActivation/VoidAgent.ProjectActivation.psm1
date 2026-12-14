@@ -14,6 +14,8 @@ function Get-VoidAgentProjectActivationPlan {
     param(
         [Parameter(Mandatory)][string]$RepositoryPath,
         [string[]]$Capability,
+        [string[]]$ExcludedSkill,
+        [string]$DefaultLocalProfile,
         [ValidatePattern('^[a-z0-9][a-z0-9-]*$')][string]$ProfileId,
         [string]$ProfileRevision,
         [string]$ProfilesPath = (Join-Path $platformRoot 'profiles'),
@@ -58,7 +60,7 @@ function Get-VoidAgentProjectActivationPlan {
     $selected = $null
     if ($useLocal) {
         if (!$ProfileId) {
-            $ProfileId = if ($localBinding) { $localBinding.profileId } else { 'local-project' }
+            $ProfileId = if ($localBinding) { $localBinding.profileId } elseif ($DefaultLocalProfile) { $DefaultLocalProfile } else { 'local-project' }
             if ($ProfileId -ceq 'local-project' -and !(Test-Path -LiteralPath (Join-Path $profiles 'local-project/profile.json'))) {
                 $profiles = Join-Path $platformRoot 'profiles'
             }
@@ -126,16 +128,42 @@ function Get-VoidAgentProjectActivationPlan {
     foreach ($entry in $inventory) {
         $entry | Add-Member -NotePropertyName selected -NotePropertyValue ($entry.id -cin $effective)
     }
+    # A native skill can implement several capabilities. Keep coverage exact in
+    # each package, without dropping the other agent's implementation.
+    $registryPath = Resolve-VoidAgentContainedPath -Root (Split-Path -Parent $selected.Path) -RelativePath $profile.adapterRegistry
+    $projectSkills = (Read-VoidAgentJsonFile -Path $registryPath).Value.skills
+    $known = @()
     $adapters = @(foreach ($agent in 'codex','claude') {
+        $manifest = (Read-VoidAgentJsonFile -Path (Join-Path $platformRoot "adapters/$agent/manifest.json")).Value
+        $omit = @(foreach ($skill in $manifest.skills) {
+            $key = "$agent/$($skill.declaredName)"
+            if ($skill.declaredName -ceq 'project-binding') { continue }
+            $known += $key
+            if ($key -cin $ExcludedSkill) { $skill.capabilities | ForEach-Object id }
+        })
+        if ('baseline-management' -cin $omit) { $omit += 'baseline-propagation' }
+        $skip = @(foreach ($skill in $projectSkills) {
+            $entry = $skill.adapters.PSObject.Properties[$agent]
+            if (!$entry) { continue }
+            $name = $entry.Value.declaredName
+            $key = "$agent/$name"
+            $known += $key
+            if ($key -cin $ExcludedSkill) { $name }
+        })
+        $ids = @($effective | Where-Object { $_ -cnotin $omit })
         try {
-            $skills = Get-VoidAgentSkills -ProfilePath $selected.Path -Agent $agent -InfrastructureRoot $platformRoot -CapabilityId $effective
+            $skills = Get-VoidAgentSkills -ProfilePath $selected.Path -Agent $agent -InfrastructureRoot $platformRoot -CapabilityId $ids -ExcludeProjectSkill $skip
             $diagnostic = if (!$skills.complete) { 'The adapter skill inventory is incomplete.' }
-            [pscustomobject]@{id=$agent; available=$skills.complete; reason=$diagnostic; skills=@($skills.skills | ForEach-Object name)}
+            [pscustomobject]@{id=$agent; capabilityIds=$ids; excludedProjectSkills=$skip; available=$skills.complete; reason=$diagnostic; skills=@($skills.skills | ForEach-Object name)}
         } catch {
-            [pscustomobject]@{id=$agent; available=$false; reason=$_.Exception.Message; skills=@()}
+            [pscustomobject]@{id=$agent; capabilityIds=$ids; excludedProjectSkills=$skip; available=$false; reason=$_.Exception.Message; skills=@()}
         }
     })
+    foreach ($key in $ExcludedSkill) {
+        if ($key -cnotin $known) { throw "Unknown or required skill '$key' cannot be excluded." }
+    }
     return @{
+        excludedSkills=@($ExcludedSkill | Where-Object { $_ })
         status='planned'; repositoryRoot=$context.Root; bindingKind=$(if ($useLocal) {'local'} else {'remote'})
         profileId=$profile.id; profileRevision=$profile.revision; profilePath=$selected.Path; profilesPath=$profiles; bindingsPath=$bindings
         remoteName=$(if (!$useLocal) {$remote.Name}); remoteIdentity=$identity
@@ -183,11 +211,13 @@ function Get-VoidAgentProjectAdapterTarget {
     }
 
     $version = (Read-VoidAgentJsonFile -Path (Join-Path $platformRoot 'version.json')).Value.version
-    $expected = @($Plan.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" })
+    $adapterPlan = $Plan.adapters | Where-Object id -CEQ $Agent
+    $expected = @($Plan.capabilities | Where-Object id -CIn $adapterPlan.capabilityIds | ForEach-Object { "$($_.id)/$($_.version)" })
     $installed = @($manifest['capabilities'] | Where-Object { $_ } | ForEach-Object { "$($_.id)/$($_.version)" })
     if ($ReplaceAdapters) { $target.action = 'replace' }
     elseif ($manifest['platformVersion'] -cne $version -or $manifest['profileRevision'] -cne $Plan.profileRevision -or
-        (Compare-Object $expected $installed -CaseSensitive)) {
+        (Compare-Object $expected $installed -CaseSensitive) -or
+        (Compare-Object @($adapterPlan.skills) @($manifest['skills']) -CaseSensitive)) {
         $target.action = 'blocked'
         $target.reason = "The installed '$Agent' package differs from this plan. Review and enable adapter replacement to update it."
     } else { $target.action = 'reuse' }
@@ -200,6 +230,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         [Parameter(Mandatory)][string]$RepositoryPath,
         [string[]]$Adapter,
         [string[]]$Capability,
+        [string[]]$ExcludedSkill,
         [string]$ProfileId,
         [string]$ProfileRevision,
         [string]$ProfilesPath,
@@ -211,7 +242,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         [switch]$ReplaceAdapters
     )
     $intent = @{RepositoryPath=$RepositoryPath}
-    foreach ($name in 'Capability','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local') {
+    foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local') {
         if ($PSBoundParameters[$name]) { $intent[$name] = $PSBoundParameters[$name] }
     }
     Assert-VoidAgentActivationAllowsWork -Path $RepositoryPath -RuntimeRoot $platformRoot
@@ -238,7 +269,7 @@ function Invoke-VoidAgentProjectActivationPlan {
     $result = @{
         status='incomplete'; phase='binding'; profileId=$plan.profileId; profileRevision=$plan.profileRevision
         bindingKind=$plan.bindingKind; bindingsPath=$plan.bindingsPath; remoteName=$plan.remoteName; remoteIdentity=$plan.remoteIdentity
-        capabilities=$plan.capabilities; adapters=[ordered]@{}; failure=$null
+        capabilities=$plan.capabilities; excludedSkills=$plan.excludedSkills; adapters=[ordered]@{}; failure=$null
     }
     $activation = Get-VoidAgentProjectActivation -RepositoryRoot $plan.repositoryRoot
     if (!$activation -or $activation.infrastructureRoot -ne $platformRoot) {
@@ -263,6 +294,7 @@ function Invoke-VoidAgentProjectActivationPlan {
             (Compare-Object @($plan.adapters | Where-Object available | ForEach-Object id) @($fresh.adapters | Where-Object available | ForEach-Object id) -CaseSensitive)) {
             throw 'The project identity, profile, or availability changed during activation. Resolve a new plan.'
         }
+        Assert-VoidAgentPackagePolicy -RuntimeRoot $platformRoot -Path $plan.repositoryRoot -Agents $agents -Capabilities $fresh.capabilityIds -Replace:$ReplaceAdapters
         $targets = @{}
         foreach ($agent in $agents) {
             $target = Get-VoidAgentProjectAdapterTarget -Plan $fresh -Agent $agent -Destination $overrides[$agent] -ReplaceAdapters:$ReplaceAdapters
@@ -293,23 +325,25 @@ function Invoke-VoidAgentProjectActivationPlan {
         Save-ProjectSetup
         foreach ($agent in $agents) {
             $target = $targets[$agent]
+            $choice = $fresh.adapters | Where-Object id -CEQ $agent
             $destination = $target.destination
             $command = Join-Path $destination 'project-binding/vaw.ps1'
             if ($target.action -cne 'reuse') {
                 $install = @{
                     ProfilePath=$plan.profilePath; Adapter=$agent; DestinationRoot=$destination; BindingsPath=$plan.bindingsPath
-                    InfrastructureRoot=$platformRoot; Replace=($target.action -ceq 'replace'); CapabilityId=$plan.capabilityIds
+                    InfrastructureRoot=$platformRoot; Replace=($target.action -ceq 'replace'); CapabilityId=$choice.capabilityIds
+                    ExcludeProjectSkill=$choice.excludedProjectSkills
                 }
                 Install-VoidAgentProfileAdapter @install | Out-Null
             }
-            $result.adapters[$agent] = @{status='installed'; destinationRoot=$destination; commandPath=$command}
+            $result.adapters[$agent] = @{status='installed'; capabilityIds=$choice.capabilityIds; destinationRoot=$destination; commandPath=$command}
             Save-ProjectSetup
             $verified = Get-VoidAgentProjectAdapterTarget -Plan $plan -Agent $agent -Destination $destination
             if ($verified.action -cne 'reuse') {
                 throw ($verified.reason ?? "The installed '$agent' package could not be verified.")
             }
             $catalog = & $command skills list -RepositoryPath $plan.repositoryRoot -Json | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or !$catalog.complete -or $catalog.profileId -cne $plan.profileId -or !$catalog.PSObject.Properties['capabilities']) {
+            if ($LASTEXITCODE -ne 0 -or !$catalog.complete -or (Compare-Object @($choice.skills) @($catalog.skills.name) -CaseSensitive) -or $catalog.profileId -cne $plan.profileId -or !$catalog.PSObject.Properties['capabilities']) {
                 throw "The installed '$agent' catalog did not validate. Use -ReplaceAdapters to explicitly refresh an older owned package."
             }
             $result.adapters[$agent].status = 'validated'

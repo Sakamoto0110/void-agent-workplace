@@ -13,6 +13,9 @@ isolated desktop preferences or a disposable validation profile.
 
 ## Build
 
+The executable and its windows use the shared vD-Resources app icon
+(`neko-purple-light`).
+
 The build requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
 
 ```powershell
@@ -29,22 +32,34 @@ worktree-closure retirement and the owner hold on workspace deployment.
 
 **Setup** accepts a repository root or a parent workspace folder. You can
 initialize an empty repository, including one without a remote or first commit,
-and install the local profile. The capabilities and skills tabs read the
-selected VAW runtime's versioned registry, adapter manifests, and retirement
-records. Without a project only the required capabilities and their compatible
-skills are available. Discovering a project evaluates the full catalog and
-shows the reason for restricted entries. Eligible choices start enabled on a
-new project. **Discover** rereads the catalog and preserves disabled choices
-for the current project. **Apply installation** is the separate write action.
-If a Git remote needs a profile selection, choose a matching approved profile
-in Setup or choose **Use local profile**. Discovery previews the choice before
-any binding is written. Load additional profiles in **Advanced paths and binding**.
+and install the local profile. **Discover** shows the resolved profile and
+planned skills grouped by adapter. **Review installation** shows the exact
+capabilities, package destinations, skills and replacement intent.
+**Apply installation** writes the reviewed configuration.
 
-The project flow previews exact profile and
-capability selections, each adapter's skills, paths and replacement intent.
-Default packages stay in the project's VAW-managed artifacts. Advanced settings
-can direct them to existing ignored native skill directories using VAW's usual
-destination checks.
+New unbound local repositories use the `managed-project` profile in Setup.
+It offers 23 eligible capabilities and 12 skills per adapter in this release.
+Existing local bindings, explicit profiles and governed workspaces retain their
+own choices and revisions. The CLI keeps its original local profile default.
+An older runtime may require switching to the updated source or bundled
+runtime in **Runtime settings**. Each runtime has its own installation index.
+
+Use **Choose capabilities** or **Choose skills** after discovery. **Select all
+eligible** restores the initial selection. **Clear optional selection** keeps
+the project binder and skill discovery. Native skills that cover more than one
+capability show their dependencies and keep them together. Removing a native
+skill only removes its capabilities from that adapter. A project-specific
+skill can be omitted independently. Review the actual skills for each adapter
+before applying. Installed adapters stay selected to retain ownership records.
+
+Open **View details** to inspect how the profile affects catalog availability or
+change the adapters, capabilities or skills. Eligible choices start enabled on
+new projects. Discover preserves choices you disable for the current project.
+**Paths and binding** inside **View details** contains the activation ID,
+profile, binding and package settings. When a remote needs a profile selection,
+choose an approved profile or select **Use local profile**. Default packages
+stay in the project's VAW-managed artifacts. Package settings can direct them to
+existing ignored native skill directories using VAW's usual destination checks.
 
 A workspace is a container for member repositories. Register the workspace and
 configure its selected member repositories. Governed workspace selections are
@@ -52,8 +67,12 @@ observed through their declared VAW definitions and existing activations.
 Deployment transitions follow the owner-approved procedure. Workspace and standalone
 project registrations retain separate installation identities and removal plans.
 
-**Installed** exposes validation, pause, full disable, resume, and previewed
-uninstall. Governance removal uses the exact two typed confirmations required
+**Installed** filters registrations by name, profile, folder or status.
+**Review configuration** shows workspace member paths, profiles and adapters.
+**Pause** stops managed work while retaining skill discovery. **Hide skills**
+suppresses discovery without pausing. **Disable** combines pause and hidden
+skills. **Resume** restores local access subject to inherited restrictions.
+Uninstall starts with a preview and retains authored governance. Governance removal uses the exact two typed confirmations required
 by the CLI. Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 
@@ -63,9 +82,52 @@ be frozen or blocked. Use **Edit project configuration** to start an editable
 draft from an installed project's saved package selection. Review the changes and
 use **Apply installation** to replace its packages.
 
+## Set policies
+
+Choose **Installed → Policies** for a project or workspace. The checkboxes
+set local restrictions. Inherited rules are listed separately. Workspace rules
+also apply to contained repositories. Policy updates use the installation index
+lock and reject stale edits. Restrictions can prevent package replacement,
+block a client adapter, protect uninstall and governance removal, or exclude
+capabilities from new packages. Managed read-only mode blocks installation,
+removal and operations that use the VAW activation work guard. Pause, resume
+and policy administration remain available.
+
+A policy changes future VAW operations. Existing packages and running clients
+keep their code until explicitly updated. Use **Edit project configuration**
+to review and replace standalone packages. Use the MCP controls separately
+for conversation access. These controls do not impose OS filesystem permissions.
+
+## Follow operations
+
+**Activity** shows the latest 250 matching operations in the selected runtime.
+It refreshes every two seconds while Live is enabled, including during an
+installation. The per-user journal starts on first launch. Setup, updated
+`vaw.ps1` and `Activate.ps1` commands and saved workflow transitions emit
+metadata. Older installed scripts must be updated to emit their own events.
+The journal contains local paths, names, times and outcomes. It omits command
+lines, approval text, workflow reasons, invitations and chat content.
+It reads the last MiB of each of the seven latest daily files in
+`%LOCALAPPDATA%/VAW/Setup/activity` or the configured settings directory.
+Old files remain local until removed. Other desktop applications and agent
+reasoning are outside this log.
+
+## Monitor MCP
+
+**MCP** shows installation access switches, an independent server check
+and local client registration controls. Access can be turned off without
+uninstalling VAW. **Verify MCP tools** starts a short-lived test server.
+Codex and Claude Code own their active stdio server processes. Registration
+removal requires confirmation and a matching executable, role and runtime.
+The panel also recognizes an earlier portable launcher under the same
+runtime's `.local/vaw-setup/windows-x64/VAW-Setup-*/bridge` directory.
+The removal prompt shows the exact launcher and runtime. A different
+registration with the same name stays protected. A client restart may
+be necessary after registration changes. Claude Desktop manages its extension.
+
 ## Pair Codex and Claude
 
-Open the selected installation's **Claude ↔ Codex** panel. Choose a member
+Use **MCP → Pairings and traffic** or the **Claude ↔ Codex** panel under Installed. Choose a member
 repository and choose **Find open Claude chats**. Select the destination and
 choose **Link and test selected chat** to send an invitation and an ACK request
 to that Claude Desktop conversation. Open a conversation with the VAW Bridge
@@ -83,7 +145,7 @@ expiring invitation, and the selected VAW installation. Pausing or removing
 the installation closes access to its pairings. A user registration makes the
 server available in the clients. The invitation governs access per project.
 
-**Set up MCP clients** can register the local executable in the Codex or Claude
+**MCP clients** can register the local executable in the Codex or Claude
 Code CLI and create a `.mcpb` bundle for Claude Desktop. Install that bundle in
 Claude Desktop to expose the tools there. Existing client entries are shown for
 review. **Verify MCP tools** checks handshake and discovery. **Copy round-trip
@@ -110,7 +172,11 @@ secrets and transient payloads. Review the snapshot before committing it.
 
 ```powershell
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder>
+python ./apps/Vaw.Setup.Tests/control-smoke.py <portable-package-folder>
+pwsh -File ./apps/Vaw.Setup.Tests/mcp-control-smoke.ps1 -SetupAssembly <portable-package-folder>/Vaw.Setup.dll -BridgeExecutable <portable-package-folder>/bridge/Vaw.Bridge.exe
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder>
+pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -AdjustSelection
+pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -Management
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder> --diagnostics-ui
 ```
 

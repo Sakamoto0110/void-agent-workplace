@@ -8,12 +8,6 @@ namespace Vaw.Setup;
 
 public partial class BridgeDiagnostics : UserControl
 {
-    private static readonly Brush CodexColor = FixedBrush(0x9C, 0xE8, 0xD3);
-    private static readonly Brush ClaudeColor = FixedBrush(0xCA, 0xBC, 0xFF);
-    private static readonly Brush WaitingColor = FixedBrush(0xF1, 0xC8, 0x79);
-    private static readonly Brush ErrorColor = FixedBrush(0xFF, 0xAA, 0xAA);
-    private static readonly Brush UnobservedColor = FixedBrush(0x63, 0x70, 0x7B);
-
     private Exchange[] recent = [];
     private BridgeFailure[] currentErrors = [];
     private string? pairId;
@@ -100,8 +94,8 @@ public partial class BridgeDiagnostics : UserControl
         TraceDirection.Foreground = row.DirectionColor;
         TraceOrigin.Text = exchange.SetupProbe ? "VAW Setup" : "Codex";
         TraceStatus.Text = row.Status;
-        TraceStatus.Foreground = exchange.ProbeResult == "unexpected" ? ErrorColor
-            : exchange.Collected is null ? WaitingColor : CodexColor;
+        TraceStatus.Foreground = ThemeBrush(exchange.ProbeResult == "unexpected" ? "Error"
+            : exchange.Collected is null ? "Warning" : "Accent");
         TraceId.Text = exchange.Id;
         TraceTiming.Text = $"Time to read  {Elapsed(exchange.Queued, exchange.Read)}   ·   Round trip  {Elapsed(exchange.Queued, exchange.Collected)}";
         int sender = exchange.Sender == "codex" ? 0 : 2;
@@ -121,8 +115,8 @@ public partial class BridgeDiagnostics : UserControl
             bool waiting = stage.Time is null && index == lastObserved + 1;
             string detail = stage.Time is not null ? Clock(stage.Time, precise: true)
                 : index < lastObserved ? "No event recorded" : waiting ? "Waiting" : "Pending";
-            Brush color = stage.Time is not null ? (stage.To > stage.From ? CodexColor : ClaudeColor)
-                : waiting ? WaitingColor : UnobservedColor;
+            Brush color = ThemeBrush(stage.Time is not null ? (stage.To > stage.From ? "TraceCodex" : "TraceClaude")
+                : waiting ? "Warning" : "Muted");
             TraceStages.Children.Add(Stage(stage.Label, detail, stage.From, stage.To, color, stage.Time is not null, waiting));
         }
     }
@@ -142,12 +136,7 @@ public partial class BridgeDiagnostics : UserControl
         return row;
     }
 
-    private static Brush FixedBrush(byte red, byte green, byte blue)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
+    private static Brush ThemeBrush(string key) => (Brush)Application.Current.FindResource(key);
 
     private static string Role(string role) => role == "codex" ? "Codex" : role == "claude" ? "Claude" : role;
 
@@ -169,7 +158,7 @@ public partial class BridgeDiagnostics : UserControl
     {
         public string Direction => Exchange.SetupProbe ? "VAW Setup → Claude"
             : Exchange.Sender == "codex" ? "Codex → Claude" : "Claude → Codex";
-        public Brush DirectionColor => Exchange.Sender == "codex" ? CodexColor : ClaudeColor;
+        public Brush DirectionColor => ThemeBrush(Exchange.Sender == "codex" ? "TraceCodex" : "TraceClaude");
         public string Status => Exchange.ProbeResult == "ack" ? "ACK confirmed"
             : Exchange.ProbeResult == "unexpected" ? "Unexpected reply"
             : Exchange.Collected is not null ? "Round trip complete"

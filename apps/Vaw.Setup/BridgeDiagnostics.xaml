@@ -25,7 +25,7 @@
     <UniformGrid Columns="4" Margin="0,0,-6,0">
       <Border Style="{StaticResource MetricCard}">
         <StackPanel>
-          <TextBlock x:Name="QueuedCount" Text="0" Style="{StaticResource MetricValue}" Foreground="#F1C879"/>
+          <TextBlock x:Name="QueuedCount" Text="0" Style="{StaticResource MetricValue}" Foreground="{StaticResource Warning}"/>
           <TextBlock Text="Waiting for read" Style="{StaticResource MutedText}" FontSize="12"/>
         </StackPanel>
       </Border>
@@ -95,9 +95,9 @@
                        FontFamily="Consolas" FontSize="11" MinHeight="24" Padding="5,3" Margin="0,7,0,6"/>
               <TextBlock x:Name="TraceTiming" Style="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,10"/>
               <UniformGrid Columns="3" Margin="0,0,0,6">
-                <TextBlock x:Name="TraceOrigin" Text="Codex" HorizontalAlignment="Center" Foreground="#9CE8D3" FontWeight="SemiBold" FontSize="12"/>
+                <TextBlock x:Name="TraceOrigin" Text="Codex" HorizontalAlignment="Center" Foreground="{StaticResource TraceCodex}" FontWeight="SemiBold" FontSize="12"/>
                 <TextBlock Text="MCP queue" HorizontalAlignment="Center" Style="{StaticResource MutedText}" FontSize="12"/>
-                <TextBlock Text="Claude" HorizontalAlignment="Center" Foreground="#CABCFF" FontWeight="SemiBold" FontSize="12"/>
+                <TextBlock Text="Claude" HorizontalAlignment="Center" Foreground="{StaticResource TraceClaude}" FontWeight="SemiBold" FontSize="12"/>
               </UniformGrid>
               <StackPanel x:Name="TraceStages"/>
             </StackPanel>
@@ -107,7 +107,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Margin="0,0,0,8">
-                    <TextBlock Text="{Binding Heading}" Foreground="#FFAAAA" FontSize="12"/>
+                    <TextBlock Text="{Binding Heading}" Foreground="{StaticResource Error}" FontSize="12"/>
                     <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" FontSize="12"/>
                   </StackPanel>
                 </DataTemplate>

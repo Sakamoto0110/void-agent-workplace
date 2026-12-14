@@ -1,6 +1,10 @@
 # Validate the packaged desktop workflow using Windows UI Automation.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$PackageRoot)
+param(
+    [Parameter(Mandatory)][string]$PackageRoot,
+    [switch]$AdjustSelection,
+    [switch]$Management
+)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -11,16 +15,24 @@ Copy-Item -LiteralPath (Join-Path $package 'runtime') -Destination $runtime -Rec
 $project = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'UI Project'))
 & git -C $project.FullName init --quiet
 if ($LASTEXITCODE) { throw 'Fixture Git initialization failed.' }
-& git -C $project.FullName remote add origin 'https://example.invalid/vaw/setup-smoke.git'
-if ($LASTEXITCODE) { throw 'Fixture Git remote setup failed.' }
+if ($AdjustSelection) {
+    & git -C $project.FullName remote add origin 'https://example.invalid/vaw/setup-smoke.git'
+    if ($LASTEXITCODE) { throw 'Fixture Git remote setup failed.' }
+}
 
 $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $package 'Vaw.Setup.exe'))
 $start.WorkingDirectory = $runtime
 $start.UseShellExecute = $false
 $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
 $start.Environment['VAW_SETUP_SETTINGS_DIR'] = Join-Path $fixture.FullName 'settings'
+$start.Environment['LOCALAPPDATA'] = Join-Path $fixture.FullName 'local-app-data'
 $gitCommand = Get-Command git -CommandType Application | Select-Object -First 1
 $start.Environment['PATH'] = (Split-Path -Parent $gitCommand.Source) + [IO.Path]::PathSeparator + (Join-Path $env:SystemRoot 'System32')
+if ($Management) {
+    $seed = & (Join-Path $package 'powershell/pwsh.exe') -NoProfile -File (Join-Path $runtime 'Activate.ps1') `
+        -Type Project -Root $project.FullName -RegisterOnly -ActivationId 'ui-management' | ConvertFrom-Json
+    if ($seed.resolution.status -ne 'resolved') { throw "Unable to register the test project." }
+}
 $desktop = [Diagnostics.Process]::Start($start)
 
 function Find-Control([string]$Name, [int]$Seconds = 32) {
@@ -47,34 +59,128 @@ function Invoke-Button([string]$Name) {
     (Find-Control $Name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Assert-MainPlan {
+    $profile = Find-Control 'managed-project · Revision 1'
+    $codex = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+    $claude = Find-Control 'Claude planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+    $review = Find-Control 'Review installation'
+    if (@($profile, $codex, $claude, $review).Current.IsOffscreen -contains $true) {
+        throw 'The discovered profile, both skill lists and Review must be on the main screen.'
+    }
+    $details = (Find-Control 'View details').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($details.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
+        throw 'The catalog and settings must start collapsed.'
+    }
+}
+
+function Select-SetupTab([string]$Name) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+    $nameFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $typeFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+    $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($nameFilter, $typeFilter))
+    $element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
+function Find-PolicyDialogControl([string]$Name) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    $process = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $desktop.Id)
+    $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    do {
+        $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $process)
+        foreach ($dialog in $windows) {
+            $control = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($control -and $control.Current.IsEnabled) { return $control }
+        }
+        Start-Sleep -Milliseconds 200
+    } until ([DateTime]::UtcNow -ge $deadline)
+    throw "Did not find policy control '$Name'."
+}
+
 try {
+    if ($Management) {
+        $null = Find-Control 'Project or workspace path'
+        Select-SetupTab 'Installed'
+        $null = Find-Control 'Policies'
+        $null = Find-Control 'Hide skills'
+        $null = Find-Control 'Preview uninstall'
+        Invoke-Button 'Policies'
+        $field = Find-PolicyDialogControl 'Prevent uninstall and governance removal'
+        $field.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        $save = Find-PolicyDialogControl 'Save policies'
+        $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $null = Find-Control 'Policies'
+        $index = Get-Content -LiteralPath (Join-Path $runtime '.local/activations.json') -Raw | ConvertFrom-Json
+        if ('protectRemoval' -cnotin $index.activations.'ui-management'.ownerPolicy) { throw 'Policy was not saved.' }
+        Select-SetupTab 'Activity'
+        $null = Find-Control 'Setup   ·   Save policy'
+        Select-SetupTab 'MCP'
+        $null = Find-Control 'Local MCP server'
+        $null = Find-Control 'Verify MCP tools'
+        $null = Find-Control 'Pairings and traffic'
+        $access = (Find-Control 'Allow bridge').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($access.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Unexpected bridge access.' }
+        $access.Toggle()
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 300
+            $access = (Find-Control 'Allow bridge').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        } until ($access.Current.ToggleState -eq [Windows.Automation.ToggleState]::On -or [DateTime]::UtcNow -gt $deadline)
+        if ($access.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Bridge scope was not enabled.' }
+        $access.Toggle()
+        Select-SetupTab 'Activity'
+        $null = Find-Control 'Setup   ·   Turn off bridge'
+        'PASS: installed controls, persisted policy, visible activity and per-project bridge on/off'
+        return
+    }
     $field = Find-Control 'Project or workspace path'
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($project.FullName)
     Invoke-Button 'Discover'
-    Invoke-Button 'Use local profile'
-    (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $versioning = 'void-versioning  ·  codex'
-    $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-    if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Eligible skills must start enabled.' }
-    $toggle.Toggle()
-    Invoke-Button 'Discover'
-    $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-    if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Rediscovery must preserve a disabled skill.' }
-    $toggle.Toggle()
+    if ($AdjustSelection) { Invoke-Button 'Use local profile' }
+    Assert-MainPlan
+    if ($AdjustSelection) {
+        $details = (Find-Control 'View details').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $details.Expand()
+        (Find-Control 'Paths and binding').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $null = Find-Control 'Profile ID'
+        (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $versioning = 'void-versioning  ·  codex'
+        $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Eligible skills must start enabled.' }
+        $toggle.Toggle()
+        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-workflow, void-workspace-cleanup, void-worktree-release'
+        $null = Find-Control 'Claude planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+        Invoke-Button 'Discover'
+        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-workflow, void-workspace-cleanup, void-worktree-release'
+        $details.Expand()
+        (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Rediscovery must preserve a disabled skill.' }
+        $toggle.Toggle()
+        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+    }
     Invoke-Button 'Review installation'
-    Invoke-Button 'Apply installation'
+    $apply = Find-Control 'Apply installation'
+    if (Test-Path -LiteralPath (Join-Path $project.FullName '.governance')) { throw 'Discovery and review must be read-only.' }
+    $apply.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(55)
     $receiptPath = Join-Path $project.FullName '.governance/.local/project-setup.json'
     do {
         Start-Sleep -Milliseconds 350
-        $receipt = if (Test-Path -LiteralPath $receiptPath) { Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json }
+        if (Test-Path -LiteralPath $receiptPath) {
+            try { $receipt = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json }
+            catch [IO.IOException] { continue }
+        }
     } until ($receipt.status -eq 'completed' -or [DateTime]::UtcNow -ge $deadline)
     if ($receipt.status -ne 'completed' -or $receipt.adapters.codex.status -ne 'validated' -or $receipt.adapters.claude.status -ne 'validated') {
         throw 'The desktop flow did not validate both adapters.'
     }
     if ($receipt.capabilities.id -cnotcontains 'versioning') { throw 'Selecting the skill did not install the versioning capability.' }
     if ($receipt.bindingKind -cne 'local') { throw 'The selected local profile was not preserved through review and apply.' }
-    'PASS: WPF remote profile recovery, discovery, installation review and validated Codex / Claude adapters'
+    if ($AdjustSelection) {
+        'PASS: settings and catalog under View details, discovery summary updates, rediscovery preserves edits, and both packages validate'
+    } else {
+        'PASS: visible profile and adapter skills, followed by Review and Apply without opening View details'
+    }
 } finally {
     if (!$desktop.HasExited) {
         [void]$desktop.CloseMainWindow()

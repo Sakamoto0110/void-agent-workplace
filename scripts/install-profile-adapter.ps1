@@ -43,6 +43,9 @@ try {
     Import-Module (Join-Path $runtime 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
     Assert-VoidAgentActivationAllowsWork -Path $binding.repositoryRoot -RuntimeRoot $runtime
 
+    $composition = Get-Content -LiteralPath $binding.compositionPath -Raw | ConvertFrom-Json
+    Assert-VoidAgentPackagePolicy -Path $binding.repositoryRoot -RuntimeRoot $runtime -Agents $Adapter -Capabilities $composition.capabilities.id -Replace:$Replace
+
     $installParameters = @{
         ProfilePath = [string]$binding.profilePath
         Adapter = $Adapter

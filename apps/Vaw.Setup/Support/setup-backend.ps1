@@ -49,21 +49,63 @@ function Get-ProjectOptions {
     return $options
 }
 
+function Set-SetupProfileDefault([hashtable]$Options) {
+    $planner = Get-Command Get-VoidAgentProjectActivationPlan
+    if (!$Options.ProfileId -and !$Options.ProfilesPath -and $planner.Parameters.ContainsKey('DefaultLocalProfile') -and
+        (Test-Path -LiteralPath (Join-Path $runtime 'profiles/managed-project/profile.json') -PathType Leaf)) {
+        $Options.DefaultLocalProfile = 'managed-project'
+    }
+}
+
 function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Foundation) {
     Import-Module (Join-Path $runtime 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
     Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
+    Set-SetupProfileDefault $Options
     if ($Selection) {
+        if ($request.excludedSkills) { $Options.ExcludedSkill = @($request.excludedSkills) }
         $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities) + @($request.capabilities | Where-Object { $_ })
     } elseif ($Foundation) {
         $Options.Capability = @(Get-VoidAgentRequiredProjectCapabilities)
     }
     $plan = Get-VoidAgentProjectActivationPlan @Options
+    $Options.Remove('DefaultLocalProfile')
+    $Options.ProfileId = $plan.profileId
+    if ($plan.bindingKind -ceq 'local') { $Options.Local = $true }
     if ($plan.capabilityIds -contains 'worktree-closure') { throw 'This plan selects the permanently retired worktree-closure capability.' }
-    if (!$Foundation) { Assert-SetupCapabilitiesSelectable $plan.capabilityIds }
+    if (!$Foundation) {
+        Assert-SetupCapabilitiesSelectable $plan.capabilityIds
+        Add-SetupAdapterCatalogs $plan
+    }
+    return $plan
+}
+
+function Get-SetupReviewToken($Plan) {
+    $review = [ordered]@{
+        root=$Plan.repositoryRoot; binding=$Plan.bindingKind; remote=$Plan.remoteIdentity; registry=$Plan.bindingsPath
+        profile=$Plan.profilePath; revision=$Plan.profileRevision; fingerprint=(Get-FileHash -LiteralPath $Plan.profilePath).Hash
+        adapters=@(foreach ($row in $Plan.adapterCatalogs | Where-Object { $_.id -cin $request.agents }) {
+            $manifest = Join-Path $row.destination 'void-package.json'
+            [ordered]@{agent=$row.id; path=$row.destination; action=$row.action
+                existing=$(if (Test-Path -LiteralPath $manifest -PathType Leaf) { (Get-FileHash -LiteralPath $manifest).Hash })
+                skills=@($row.catalog.skills | ForEach-Object name | Sort-Object)
+                capabilities=@($row.catalog.capabilityIds | Sort-Object)}
+        })
+    }
+    $json = $review | ConvertTo-Json -Depth 8 -Compress
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
+}
+
+function Add-SetupAdapterCatalogs([hashtable]$Plan) {
     $resolveTarget = Get-Command Get-VoidAgentProjectAdapterTarget -ErrorAction SilentlyContinue
+    $rules = @(if (Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue) {
+        (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $plan.repositoryRoot).effective
+    })
     $plan.adapterCatalogs = @(foreach ($adapter in $plan.adapters) {
         $catalog = try {
-            Get-VoidAgentSkills -ProfilePath $plan.profilePath -Agent $adapter.id -IncludeSelection -InfrastructureRoot $runtime -CapabilityId $plan.capabilityIds
+            $arguments = @{ProfilePath=$plan.profilePath; Agent=$adapter.id; IncludeSelection=$true; InfrastructureRoot=$runtime
+                CapabilityId=($adapter.capabilityIds ?? $plan.capabilityIds)}
+            if ($adapter.excludedProjectSkills) { $arguments.ExcludeProjectSkill = $adapter.excludedProjectSkills }
+            Get-VoidAgentSkills @arguments
         } catch {
             @{ complete=$false; skills=@(); diagnostics=@(@{ message=$_.Exception.Message }) }
         }
@@ -80,9 +122,70 @@ function Get-ProjectPlan([hashtable]$Options, [switch]$Selection, [switch]$Found
             } else { 'install' }
             @{destination=$destination; action=$action}
         }
-        @{id=$adapter.id; available=$adapter.available; reason=$adapter.reason; destination=$target.destination;
+        if ("block$($adapter.id)" -in $rules -or ($target.action -eq 'replace' -and 'protectPackages' -cin $rules)) {
+            $target.action = 'blocked'
+            $target.reason = 'Installation or replacement is blocked by project or workspace policy.'
+        }
+        @{id=$adapter.id; available=($adapter.available -and $catalog.complete); reason=$adapter.reason; destination=$target.destination;
             action=$target.action; destinationReason=$target.reason; catalog=$catalog}
     })
+    $plan.reviewToken = Get-SetupReviewToken $plan
+}
+
+function Get-SetupProjectDiscovery([hashtable]$Options) {
+    Import-Module (Join-Path $runtime 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
+    Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
+    Set-SetupProfileDefault $Options
+    $required = @(Get-VoidAgentRequiredProjectCapabilities)
+    $foundation = Get-VoidAgentProjectActivationPlan @Options -Capability $required
+    $catalog = Get-SetupCatalog $foundation
+    $foundationAdapters = @($foundation.adapters | Where-Object { $_.available -and "block$($_.id)" -notin $catalog.policy } | ForEach-Object id)
+
+    $receipt = Read-SetupProjectReceipt $foundation.repositoryRoot
+    $installedAgents = @(if ($receipt.profileId -ceq $foundation.profileId) { $receipt.adapters.Keys })
+    $disabled = @(if ($request.Contains('savedCapabilityVersions')) {
+        $foundation.capabilities | Where-Object {
+            "$($_.id)/$($_.version)" -cnotin @($request.savedCapabilityVersions)
+        } | ForEach-Object id
+    } elseif ($request.draftRoot -eq $foundation.repositoryRoot -and $request.draftProfile -ceq $foundation.profileId) {
+        $request.disabledCapabilities | Where-Object { $_ }
+    } elseif ($receipt.profileId -ceq $foundation.profileId) {
+        $receipt.capabilities | Where-Object { $_.available -and !$_.selected } | ForEach-Object id
+    })
+
+    $omitted = @(if (!$request.Contains('savedCapabilityVersions') -and $request.draftRoot -eq $foundation.repositoryRoot -and
+        $request.draftProfile -ceq $foundation.profileId) {
+        $request.excludedSkills | Where-Object { $_ }
+    } elseif ($receipt.profileId -ceq $foundation.profileId) {
+        $receipt.excludedSkills | Where-Object { $_ }
+    })
+    if ($omitted.Count) { $Options.ExcludedSkill = $omitted }
+    $eligible = @($catalog.capabilities | Where-Object state -CEQ 'available' | ForEach-Object id)
+    $selected = @($eligible | Where-Object { $_ -cin $required -or $_ -cnotin $disabled } | Sort-Object)
+    if ('baseline-management' -cnotin $selected) {
+        $selected = @($selected | Where-Object { $_ -cne 'baseline-propagation' })
+    }
+
+    if (@($required | Where-Object { $_ -cnotin $eligible }).Count) {
+        return @{
+            status='selection_blocked'; repositoryRoot=$foundation.repositoryRoot; profileId=$foundation.profileId
+            profileRevision=$foundation.profileRevision; bindingKind=$foundation.bindingKind; referenceCatalog=$catalog
+            disabledCapabilities=$disabled; installedAgents=$installedAgents; foundationAdapters=$foundationAdapters
+        }
+    }
+
+    Assert-SetupCapabilitiesSelectable $selected
+    $Options.ProfileRevision = $foundation.profileRevision
+    $plan = Get-VoidAgentProjectActivationPlan @Options -Capability $selected
+    if ($plan.profilePath -ne $foundation.profilePath -or $plan.bindingKind -cne $foundation.bindingKind -or
+        $plan.remoteIdentity -cne $foundation.remoteIdentity) {
+        throw 'The project binding changed during discovery. Discover the folder again.'
+    }
+    Add-SetupAdapterCatalogs $plan
+    $plan.referenceCatalog = $catalog
+    $plan.disabledCapabilities = $disabled
+    $plan.installedAgents = $installedAgents
+    $plan.foundationAdapters = $foundationAdapters
     return $plan
 }
 
@@ -113,14 +216,16 @@ function Get-WorkspaceMemberPlan {
     $agents = @($request.agents | Where-Object { $_ -cin 'codex','claude' } | Sort-Object -Unique)
     if (!$agents.Count -or $agents.Count -ne @($request.agents).Count) { throw 'Select at least one valid adapter.' }
     $plans = @(foreach ($member in $members) {
-        $plan = Get-ProjectPlan @{RepositoryPath=$member}
+        $plan = Get-SetupProjectDiscovery @{RepositoryPath=$member}
+        if ($plan.status -ne 'planned') { throw "Member '$member' cannot be configured in its current state." }
         $chosen = @($plan.adapterCatalogs | Where-Object { $_.id -cin $agents })
         $existing = @(foreach ($entry in (Get-VoidAgentLocalActivation -InfrastructureRoot $runtime).activations) {
             if ($entry.type -eq 'project' -and $entry.activationPath -eq (Join-Path $member '.governance/.local/activation.json')) { $entry.id }
         })
         [ordered]@{ root=$member; profile=$plan.profileId; revision=$plan.profileRevision; existingId=($existing -join '');
-            capabilities=@($plan.capabilityIds); destinations=@($chosen | ForEach-Object destination);
-            available=(@($chosen | Where-Object { !$_.available }).Count -eq 0);
+            capabilities=@($plan.capabilityIds); local=($plan.bindingKind -ceq 'local'); excludedSkills=@($plan.excludedSkills | Where-Object { $_ }); destinations=@($chosen | ForEach-Object destination);
+            available=(@($chosen | Where-Object { !$_.available -or $_.action -eq 'blocked' }).Count -eq 0 -and
+                !@($plan.installedAgents | Where-Object { $_ -cnotin $agents }).Count); reviewToken=$plan.reviewToken;
             skills=@($chosen | ForEach-Object { "$($_.id): " + ($_.catalog.skills.name -join ', ') }) }
     })
     $preview = [ordered]@{ status='planned'; root=$root; members=$plans; agents=$agents; activationId=[string]$request.activationId }
@@ -158,6 +263,12 @@ try {
                     $record = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $entry.id
                     $record.platformVersion = $version
                     if ($record.status -eq 'resolved') {
+                        $effective = Get-VoidAgentActivationRestrictions -Path $record.root -RuntimeRoot $runtime
+                        $record.paused = $effective.paused
+                        $record.skillsEnabled = $effective.skillsEnabled
+                        if (Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue) {
+                            $record.rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $record.root).effective
+                        }
                         $selection = Get-Content -LiteralPath $record.activationPath -Raw | ConvertFrom-Json -AsHashtable
                         $record.platformVersion = if ($selection.platformVersion) { $selection.platformVersion } else { $version }
                         if ($record.installedSelection) { $record.setup = 'selected_packages' }
@@ -178,6 +289,21 @@ try {
                 }
             })
             @{status='listed'; version=$version; activations=$entries}
+        }
+        'policy' {
+            $target = Resolve-Installation
+            if ($target.status -ne 'resolved') { throw 'Choose a registered installation.' }
+            if (!(Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue)) {
+                throw 'This runtime does not support owner policies. Choose the updated VAW runtime.'
+            }
+            $policy = if ($request.apply -eq $true) {
+                if ($request.rules -isnot [array]) { throw 'Provide a complete rule list.' }
+                Set-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $target.root -Id $target.id -ExpectedToken $request.token -Rules $request.rules
+            } else { Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $target.root }
+            $registry = Read-SetupCatalogJson (Join-Path $runtime 'capabilities/registry.json')
+            $policy.options = @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
+                ForEach-Object id | Sort-Object -Unique)
+            $policy
         }
         'review-configuration' { Get-SetupConfigurationReview (Resolve-Installation) }
         'probe' {
@@ -227,7 +353,7 @@ try {
         }
         'catalog' { Get-SetupCatalog }
         'discover' {
-            try { $plan = Get-ProjectPlan (Get-ProjectOptions) -Foundation }
+            try { $plan = Get-SetupProjectDiscovery (Get-ProjectOptions) }
             catch {
                 $selection = $_.Exception.Data['vaw.profileSelection']
                 if (!$selection -and $_.Exception.Message -cmatch "^Select an approved profile for remote '([^']+)' with -ProfileId\.$") {
@@ -236,15 +362,6 @@ try {
                 if (!$selection) { throw }
                 $selection
                 break
-            }
-            $plan.referenceCatalog = Get-SetupCatalog $plan
-            $setupPath = Join-Path $plan.repositoryRoot '.governance/.local/project-setup.json'
-            if (Test-Path -LiteralPath $setupPath -PathType Leaf) {
-                $receipt = Read-SetupCatalogJson $setupPath
-                if ($receipt.profileId -ceq $plan.profileId) {
-                    $plan.previouslyDisabled = @($receipt.capabilities | Where-Object { $_.available -and !$_.selected } | ForEach-Object id)
-                    $plan.installedAgents = @($receipt.adapters.Keys)
-                }
             }
             $plan
         }
@@ -263,6 +380,9 @@ try {
         'activate-project' {
             $options = Get-ProjectOptions
             $plan = Get-ProjectPlan $options -Selection
+            if ($request.reviewToken -and $plan.reviewToken -cne $request.reviewToken) {
+                throw 'The installation, binding or package selection changed. Review the plan again.'
+            }
             if ($plan.profileRevision -cne $request.expectedRevision -or $plan.profileId -cne $request.expectedProfile) {
                 throw 'The project profile changed. Review the plan again.'
             }
@@ -270,6 +390,15 @@ try {
             if (!$agents.Count -or $agents.Count -ne @($request.agents).Count) { throw 'Select at least one valid adapter.' }
             if (@($plan.adapterCatalogs | Where-Object { $_.id -cin $agents -and !$_.available }).Count) { throw 'A selected adapter has an incomplete catalog.' }
             $root = $options.RepositoryPath
+            if (Get-Command Assert-VoidAgentPackagePolicy -ErrorAction SilentlyContinue) {
+                Assert-VoidAgentPackagePolicy -RuntimeRoot $runtime -Path $root -Agents $agents -Capabilities $plan.capabilityIds -Replace:([bool]$request.replace)
+            }
+            $state = Get-VoidAgentActivationRestrictions -RuntimeRoot $runtime -Path $root
+            if ($state.paused -or !$state.skillsEnabled) { throw 'Resume work and enable skill discovery before installation.' }
+            $current = Read-SetupProjectReceipt $root
+            if ($current.status -eq 'completed' -and @($current.adapters.Keys | Where-Object { $_ -cnotin $agents }).Count) {
+                throw 'Keep installed adapters selected to preserve their receipts. Choose their skills individually.'
+            }
             if ($root -ne $plan.repositoryRoot) { throw 'Use the detected Git root for activation.' }
             $options.Remove('RepositoryPath')
             $options.Type = 'Project'
@@ -280,6 +409,10 @@ try {
             if ($request.activationId) { $options.ActivationId = [string]$request.activationId }
             foreach ($agent in $agents) {
                 $target = $plan.adapterCatalogs | Where-Object id -CEQ $agent
+                if ($request.expectedSkills -and (!$request.expectedSkills[$agent] -or
+                    (Compare-Object @($request.expectedSkills[$agent]) @($target.catalog.skills.name) -CaseSensitive))) {
+                    throw "The '$agent' skill selection changed. Review the plan again."
+                }
                 if ($target.action -ceq 'blocked') { throw $target.destinationReason }
                 if ($request.expectedDestinations -and $request.expectedDestinations[$agent] -cne $target.destination) {
                     throw "The '$agent' destination changed. Review the plan again."
@@ -307,6 +440,8 @@ try {
                 try {
                     $options = @{Type='Project'; Root=$member.root; Adapter=$plan.agents; ProfileId=$member.profile;
                         ProfileRevision=$member.revision; Capability=$member.capabilities}
+                    if ($member.local) { $options.Local = $true }
+                    if ($member.excludedSkills) { $options.ExcludedSkill = $member.excludedSkills }
                     if ($member.existingId) { $options.ActivationId = $member.existingId }
                     $receipt = Invoke-Vaw 'Activate.ps1' $options
                     @{root=$member.root; status=$receipt.status; activationId=$receipt.activation.id; receipt=$receipt}
@@ -318,6 +453,13 @@ try {
         'lifecycle' {
             $target = Resolve-Installation
             $verb = [string]$request.verb
+            if ($verb -cin 'hide-skills','show-skills') {
+                $effective = Get-VoidAgentActivationRestrictions -Path $target.root -RuntimeRoot $runtime
+                if ($effective.paused) { throw 'Resume the installation and any paused parent workspace first.' }
+                $action = if ($verb -ceq 'hide-skills') { 'disable' } else { 'enable' }
+                Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $runtime -Id $target.id -Action $action -Confirm:$false
+                break
+            }
             if ($verb -notin 'pause','disable','resume','check') { throw 'Unsupported lifecycle action.' }
             $options = @{ Id=$target.id }
             if ($verb -eq 'disable') { $verb = 'pause'; $options.All = $true }

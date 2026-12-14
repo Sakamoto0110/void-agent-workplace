@@ -51,6 +51,9 @@ function Assert-VoidAgentActivationAllowsWork {
     $state = Get-VoidAgentActivationRestrictions -Path $Path -RuntimeRoot $RuntimeRoot
     if ($state.removed) { throw 'The VAW activation was deleted or is being deleted.' }
     if ($state.paused) { throw 'The VAW activation is paused. Resume it before starting this operation.' }
+    if ('readOnly' -cin (Get-VoidAgentOwnerPolicy -RuntimeRoot $RuntimeRoot -Path $Path).effective) {
+        throw 'Owner policy blocks changes to this installation.'
+    }
 }
 
 function Assert-LifecycleOrdinaryTree([string]$Path) {
@@ -139,6 +142,10 @@ function Invoke-VoidAgentActivationLifecycle {
             throw 'The activation changed during the operation. Resolve it again before retrying.'
         }
         if ($removing) {
+            $rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective
+            if ('protectRemoval' -cin $rules -or 'readOnly' -cin $rules) {
+                throw 'Owner policy protects this installation against removal.'
+            }
             $fresh = Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action
             if (($fresh | ConvertTo-Json -Depth 25 -Compress) -cne ($plan | ConvertTo-Json -Depth 25 -Compress)) {
                 throw 'The teardown target changed. Preview the operation again before retrying.'

@@ -10,7 +10,7 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,15">
-      <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="Runtime settings" Click="Settings_Click" VerticalAlignment="Center"/>
+      <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="⚙  Runtime settings" Click="Settings_Click" VerticalAlignment="Center"/>
       <StackPanel>
         <TextBlock Text="Void Agent Workplace" Style="{StaticResource MutedText}" FontSize="13"/>
         <TextBlock Text="VAW Setup" FontSize="33" FontWeight="SemiBold"/>
@@ -18,7 +18,7 @@
     </DockPanel>
     <TabControl Grid.Row="1" x:Name="MainTabs">
       <TabItem Header="Setup" x:Name="SetupTab">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="SetupPane" Margin="0,0,9,0">
             <Border Style="{StaticResource Panel}">
               <StackPanel>
@@ -29,7 +29,7 @@
                 </WrapPanel>
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseTarget_Click"/>
-                  <Button DockPanel.Dock="Right" Content="Discover" Click="Discover_Click" Style="{StaticResource Primary}"/>
+                  <Button x:Name="DiscoverButton" DockPanel.Dock="Right" Content="Discover" Click="Discover_Click" Style="{StaticResource Primary}"/>
                   <TextBox x:Name="TargetPath" AutomationProperties.Name="Project or workspace path" TextChanged="Intent_Changed"/>
                 </DockPanel>
                 <WrapPanel>
@@ -40,52 +40,39 @@
                 <WrapPanel x:Name="BindingOptions" Visibility="Collapsed" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
-            <Expander x:Name="Advanced" Header="Advanced paths and binding" Margin="2,0,0,12">
-              <Border Style="{StaticResource Panel}" Margin="0,6,0,0">
-                <StackPanel>
-                  <TextBlock Text="Activation ID (optional)"/><TextBox x:Name="ActivationId" TextChanged="Intent_Changed"/>
-                  <StackPanel x:Name="ProjectAdvanced">
-                    <CheckBox x:Name="LocalBinding" Content="Use a local profile even when the repository has a remote" Click="Intent_Changed"/>
-                    <UniformGrid Columns="2">
-                      <StackPanel><TextBlock Text="Profile ID"/><TextBox x:Name="ProfileId" TextChanged="Intent_Changed"/></StackPanel>
-                      <StackPanel><TextBlock Text="Remote name"/><TextBox x:Name="RemoteName" TextChanged="Intent_Changed"/></StackPanel>
-                      <StackPanel><TextBlock Text="Profiles directory"/><TextBox x:Name="ProfilesPath" TextChanged="Intent_Changed"/></StackPanel>
-                      <StackPanel><TextBlock Text="Bindings file"/><TextBox x:Name="BindingsPath" TextChanged="Intent_Changed"/></StackPanel>
-                      <StackPanel><TextBlock Text="Codex package directory"/><TextBox x:Name="CodexDestination" TextChanged="Intent_Changed"/></StackPanel>
-                      <StackPanel><TextBlock Text="Claude package directory"/><TextBox x:Name="ClaudeDestination" TextChanged="Intent_Changed"/></StackPanel>
-                    </UniformGrid>
-                    <CheckBox x:Name="ReplaceAdapters" Content="Replace a different existing VAW adapter after review" Click="Choice_Changed"/>
-                  </StackPanel>
-                </StackPanel>
-              </Border>
-            </Expander>
-            <Border x:Name="Discovery" Style="{StaticResource Panel}" Visibility="Collapsed">
+            <Border x:Name="InstallationPlan" Style="{StaticResource Panel}" Visibility="Collapsed">
               <StackPanel>
-                <DockPanel Margin="0,0,0,9">
-                  <Button x:Name="CatalogSort" DockPanel.Dock="Right" Content="Available first" Click="CatalogSort_Click"
-                          Width="114" MinHeight="25" Padding="7,3" FontSize="12" Margin="6,0,0,0"
-                          ToolTip="Cycle the sort order for capabilities and skills."/>
-                  <TextBlock Text="Capabilities and skills" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <DockPanel>
+                  <Button x:Name="ReviewInstallation" DockPanel.Dock="Right" Content="Review installation" Click="Preview_Click"
+                          Style="{StaticResource Primary}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <StackPanel>
+                    <TextBlock x:Name="PlanProfile" FontSize="20" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="PlanBinding" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                  </StackPanel>
                 </DockPanel>
-                <TextBlock x:Name="CatalogSummary" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
-                <WrapPanel x:Name="ProfileChoices">
-                  <CheckBox x:Name="CodexAgent" Content="Codex" IsChecked="True" Click="Choice_Changed"/>
-                  <CheckBox x:Name="ClaudeAgent" Content="Claude" IsChecked="True" Click="Choice_Changed"/>
-                  <Button Content="Use profile selection" Click="ProfileChoices_Click"/>
-                  <Button Content="Clear optional selection" Click="ClearChoices_Click"/>
+                <WrapPanel Margin="0,10,0,0">
+                  <Button Content="Choose capabilities" Click="Customize_Click"/>
+                  <Button Content="Choose skills" Tag="skills" Click="Customize_Click"/>
                 </WrapPanel>
-                <TabControl>
-                  <TabItem Header="Capabilities">
-                    <StackPanel x:Name="CapabilityRows" Margin="7"/>
-                  </TabItem>
-                  <TabItem Header="Skills">
-                    <StackPanel>
-                      <TextBlock Text="Select a skill to include its required capabilities." Style="{StaticResource MutedText}" Margin="7,0,7,4"/>
-                      <StackPanel x:Name="SkillRows" Margin="7"/>
-                    </StackPanel>
-                  </TabItem>
-                </TabControl>
-                <Button x:Name="ReviewInstallation" Content="Review installation" Click="Preview_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                <TextBlock x:Name="PlanSkillsHeading" Text="Planned skills" FontWeight="SemiBold" Margin="0,14,0,5"/>
+                <ItemsControl x:Name="PlanAdapters">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Rows="1"/>
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Skills}" AutomationProperties.Name="{Binding AccessibleSkills}"
+                                   Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="PlanNotice" Foreground="{StaticResource Warning}" Margin="0,8,0,0"
+                           Visibility="Collapsed"/>
               </StackPanel>
             </Border>
             <Border x:Name="WorkspaceDiscovery" Style="{StaticResource Panel}" Visibility="Collapsed">
@@ -114,8 +101,77 @@
                 <Button x:Name="ApplyButton" Content="Apply installation" Style="{StaticResource Primary}" Click="Apply_Click" HorizontalAlignment="Left"/>
               </StackPanel>
             </Border>
+            <Expander x:Name="Details" Header="View details" Margin="2,0,0,12">
+              <Border Style="{StaticResource Panel}" Margin="0,6,0,0">
+                <StackPanel>
+                  <StackPanel x:Name="Discovery" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,9">
+                      <Button x:Name="CatalogSort" DockPanel.Dock="Right" Content="Available first" Click="CatalogSort_Click"
+                              Width="114" MinHeight="25" Padding="7,3" FontSize="12" Margin="6,0,0,0"
+                              ToolTip="Cycle the sort order for capabilities and skills."/>
+                      <TextBlock Text="Capabilities and skills" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="CatalogSummary" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
+                    <WrapPanel x:Name="ProfileChoices">
+                      <CheckBox x:Name="CodexAgent" Content="Codex" IsChecked="True" Click="Choice_Changed"/>
+                      <CheckBox x:Name="ClaudeAgent" Content="Claude" IsChecked="True" Click="Choice_Changed"/>
+                      <Button Content="Select all eligible" Click="ProfileChoices_Click"/>
+                      <Button Content="Clear optional selection" Click="ClearChoices_Click"/>
+                    </WrapPanel>
+                  </StackPanel>
+                  <TabControl x:Name="DetailTabs">
+                    <TabItem x:Name="CapabilityDetails" Header="Capabilities">
+                      <StackPanel x:Name="CapabilityRows" Margin="7"/>
+                    </TabItem>
+                    <TabItem x:Name="SkillDetails" Header="Skills">
+                      <StackPanel>
+                        <TextBlock Text="Choose skills independently for each adapter. Removing a platform skill excludes its capabilities for that adapter." TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="7,0,7,4"/>
+                        <StackPanel x:Name="SkillRows" Margin="7"/>
+                      </StackPanel>
+                    </TabItem>
+                    <TabItem x:Name="PathDetails" Header="Paths and binding">
+                      <StackPanel Margin="7">
+                        <TextBlock Text="Activation ID (optional)"/><TextBox x:Name="ActivationId" TextChanged="Intent_Changed"/>
+                        <StackPanel x:Name="ProjectAdvanced">
+                          <CheckBox x:Name="LocalBinding" Content="Use a local profile even when the repository has a remote" Click="Intent_Changed"/>
+                          <UniformGrid Columns="2">
+                            <StackPanel><TextBlock Text="Profile ID"/><TextBox x:Name="ProfileId" TextChanged="Intent_Changed"/></StackPanel>
+                            <StackPanel><TextBlock Text="Remote name"/><TextBox x:Name="RemoteName" TextChanged="Intent_Changed"/></StackPanel>
+                            <StackPanel><TextBlock Text="Profiles directory"/><TextBox x:Name="ProfilesPath" TextChanged="Intent_Changed"/></StackPanel>
+                            <StackPanel><TextBlock Text="Bindings file"/><TextBox x:Name="BindingsPath" TextChanged="Intent_Changed"/></StackPanel>
+                            <StackPanel><TextBlock Text="Codex package directory"/><TextBox x:Name="CodexDestination" TextChanged="Intent_Changed"/></StackPanel>
+                            <StackPanel><TextBlock Text="Claude package directory"/><TextBox x:Name="ClaudeDestination" TextChanged="Intent_Changed"/></StackPanel>
+                          </UniformGrid>
+                          <CheckBox x:Name="ReplaceAdapters" Content="Replace a different existing VAW adapter after review" Click="Choice_Changed"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </TabItem>
+                  </TabControl>
+                </StackPanel>
+              </Border>
+            </Expander>
           </StackPanel>
         </ScrollViewer>
+      </TabItem>
+      <TabItem Header="MCP" x:Name="McpTab">
+        <Grid x:Name="McpPane">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*"/>
+            <ColumnDefinition Width="3*"/>
+          </Grid.ColumnDefinitions>
+          <DockPanel Margin="0,0,12,0">
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock Text="Bridge access" FontSize="21" FontWeight="SemiBold"/>
+              <TextBlock Text="Open a project or workspace to manage members, invitations and live traffic."
+                         Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+              <Button Content="Refresh installations" Click="Refresh_Click" HorizontalAlignment="Left"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="BridgeScopes" Margin="0,8,7,0"/>
+            </ScrollViewer>
+          </DockPanel>
+          <ContentControl Grid.Column="1" x:Name="McpClients" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        </Grid>
       </TabItem>
       <TabItem Header="Installed" x:Name="InstalledTab">
         <Grid x:Name="InstalledPane">
@@ -125,6 +181,9 @@
           </Grid.ColumnDefinitions>
           <DockPanel Margin="0,0,14,0">
             <Button Content="Refresh installations" Click="Refresh_Click" DockPanel.Dock="Top" HorizontalAlignment="Left"/>
+            <TextBlock DockPanel.Dock="Top" x:Name="ScopeCount" Margin="0,6,0,6" Style="{StaticResource MutedText}"/>
+            <TextBox DockPanel.Dock="Top" x:Name="ScopeSearch" AutomationProperties.Name="Filter installations"
+                     ToolTip="Filter by name, path, status or profile" TextChanged="ScopeSearch_Changed" Margin="0,0,0,9"/>
             <ListBox x:Name="Installations" SelectionChanged="Installation_Changed">
               <ListBox.ItemTemplate>
                 <DataTemplate>
@@ -143,10 +202,13 @@
                   <TextBlock x:Name="InstalledTitle" Text="Select an installation" FontSize="23" FontWeight="SemiBold"/>
                   <TextBlock x:Name="InstalledSummary" Style="{StaticResource MutedText}" Margin="0,8,0,7"/>
                   <WrapPanel x:Name="InstalledActions" Visibility="Collapsed">
+                    <Button Content="Policies" Click="Policy_Click"/>
+                    <Button Content="Activity" Click="ProjectActivity_Click"/>
                     <Button Content="Check" Tag="check" Click="Lifecycle_Click"/>
-                    <Button Content="Pause" Tag="pause" Click="Lifecycle_Click"/>
-                    <Button Content="Disable" Tag="disable" Click="Lifecycle_Click"/>
+                    <Button Content="Pause" ToolTip="Stop managed work and keep skills visible" Tag="pause" Click="Lifecycle_Click"/>
+                    <Button Content="Disable" ToolTip="Pause work and hide managed skills" Tag="disable" Click="Lifecycle_Click"/>
                     <Button Content="Resume" Tag="resume" Click="Lifecycle_Click"/>
+                    <Button x:Name="SkillExposure" ToolTip="Control VAW skill discovery without pausing work" Click="Lifecycle_Click"/>
                     <Button Content="Review configuration" Click="ReviewConfiguration_Click"/>
                   </WrapPanel>
                 </StackPanel>
@@ -158,6 +220,7 @@
                             Click="EditInstalledConfiguration_Click" Visibility="Collapsed"/>
                     <TextBlock Text="Installed configuration" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                   </DockPanel>
+                  <StackPanel x:Name="ProjectInventory" Margin="0,0,0,9"/>
                   <TextBlock x:Name="ConfigurationNotes" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                   <TabControl Margin="0,8,0,0">
                     <TabItem Header="Capabilities"><StackPanel x:Name="InstalledCapabilities" Margin="7"/></TabItem>
@@ -187,6 +250,41 @@
             </StackPanel>
           </ScrollViewer>
         </Grid>
+      </TabItem>
+      <TabItem Header="Activity" x:Name="ActivityTab">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top">
+            <DockPanel>
+              <Button Content="Refresh" Click="ActivityRefresh_Click" DockPanel.Dock="Right"/>
+              <CheckBox x:Name="FollowOperations" Content="Live" IsChecked="True" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+              <TextBlock Text="Recent operations" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock x:Name="ActivitySummary" Style="{StaticResource MutedText}" Margin="0,5,0,8" TextWrapping="Wrap"/>
+            <DockPanel Margin="0,0,0,8">
+              <Button Content="Clear filter" Click="ClearActivity_Click" DockPanel.Dock="Right"/>
+              <TextBox x:Name="ActivityFilter" TextChanged="ActivityFilter_Changed" AutomationProperties.Name="Filter activity" ToolTip="Search by project, path, action or result"/>
+            </DockPanel>
+          </StackPanel>
+          <ListBox x:Name="ActivityList" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,5,4,5">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="138"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="145"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Stamp}" Style="{StaticResource MutedText}"/>
+                  <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding Heading}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Target}" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Result}" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
       </TabItem>
     </TabControl>
     <DockPanel Grid.Row="2" Margin="0,12,0,0">

@@ -1,9 +1,6 @@
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -30,6 +27,7 @@ internal sealed class BridgeWindow : Window
     private readonly CheckBox memberEnabled = new() { Content = "Enable for selected workspace member" };
     private readonly TextBox messages = Dialogs.Readout("");
     private readonly BridgeDiagnostics diagnostics = new();
+    private readonly McpControlPanel mcpControl;
     private readonly TabControl tabs = new();
     private readonly TabItem diagnosticsTab = new() { Header = "Diagnostics" };
     private readonly Button sendPing;
@@ -40,13 +38,15 @@ internal sealed class BridgeWindow : Window
     private string? preferredPair;
     private string? testId;
     private string? testPair;
-    private readonly string executable = Path.Combine(AppContext.BaseDirectory, "bridge", "Vaw.Bridge.exe");
+    private static readonly string PackagedExecutable = Path.Combine(AppContext.BaseDirectory, "bridge", "Vaw.Bridge.exe");
 
     public BridgeWindow(Window owner, VawClient client, Installation target)
     {
         this.client = client;
         this.target = target;
         store = new BridgeStore(client.Runtime);
+        mcpControl = new McpControlPanel(this, PackagedExecutable, client.Runtime,
+            () => WriteExtensionAsync(this, client.Runtime), () => tabs.SelectedItem = diagnosticsTab);
         Owner = owner;
         Title = $"{target.Id} · Claude ↔ Codex";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -77,14 +77,6 @@ internal sealed class BridgeWindow : Window
         layout.Children.Add(footer);
 
         var root = new StackPanel { Margin = new Thickness(0, 0, 5, 0) };
-        var clients = new Expander { Header = "Set up MCP clients" };
-        var clientButtons = new WrapPanel { Margin = new Thickness(0, 8, 0, 5) };
-        clientButtons.Children.Add(Button("Verify MCP tools", () => RunAsync(ProbeAsync)));
-        clientButtons.Children.Add(Button("Register with Codex", () => RunAsync(() => RegisterAsync("codex"))));
-        clientButtons.Children.Add(Button("Register with Claude Code", () => RunAsync(() => RegisterAsync("claude"))));
-        clientButtons.Children.Add(Button("Save Claude Desktop extension…", () => RunAsync(WriteExtensionAsync)));
-        clients.Content = clientButtons;
-        root.Children.Add(clients);
         root.Children.Add(enabled);
         enabled.Click += async (_, _) => await RunAsync(async () =>
         {
@@ -152,6 +144,7 @@ internal sealed class BridgeWindow : Window
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         });
         diagnosticsTab.Content = diagnostics;
+        tabs.Items.Add(new TabItem { Header = "MCP clients", Content = mcpControl });
         tabs.Items.Add(diagnosticsTab);
         layout.Children.Add(tabs);
         Content = layout;
@@ -177,6 +170,9 @@ internal sealed class BridgeWindow : Window
             catch (Exception e) { state.Text = e.GetBaseException().Message; }
         };
     }
+
+    internal static McpControlPanel CreateStandalone(Window owner, VawClient client) =>
+        new(owner, PackagedExecutable, client.Runtime, () => WriteExtensionAsync(owner, client.Runtime));
 
     private static Button Button(string label, Func<Task> action)
     {
@@ -383,6 +379,7 @@ internal sealed class BridgeWindow : Window
                 messages.Text = "";
                 lastSnapshot = "";
                 diagnostics.Update(null, [], [], DateTimeOffset.Now);
+                mcpControl.UpdateActivity(null, [], 0);
                 return;
             }
             var pair = current.Pair;
@@ -393,6 +390,7 @@ internal sealed class BridgeWindow : Window
                 return (store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id));
             });
             diagnostics.Update(pair, history, errors, DateTimeOffset.Now);
+            mcpControl.UpdateActivity(pair, history, errors.Count);
             if (testPair == pair.Id && history.FirstOrDefault(row => row.Id == testId) is { } test)
                 state.Text += test.Collected is not null ? "\nRound trip confirmed. Codex collected the Claude reply."
                     : test.Replied is not null ? "\nClaude replied. Waiting for Codex to collect the reply."
@@ -422,81 +420,14 @@ internal sealed class BridgeWindow : Window
     private static string LastSeen(string? value) => DateTimeOffset.TryParse(value, out var time)
         ? time.ToLocalTime().ToString("g") : "Waiting for contact";
 
-    private async Task ProbeAsync()
+    private static async Task<bool> WriteExtensionAsync(Window owner, string runtime)
     {
-        EnsureExecutable();
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), ArgumentList = { "codex", client.Runtime }
-        };
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the bridge.");
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"VAW Setup","version":"1.0.0"}}}""");
-            await process.StandardInput.FlushAsync();
-            await ReadMcpResultAsync(process, limit.Token);
-            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"tools/list","id":2}""");
-            await process.StandardInput.FlushAsync();
-            var list = await ReadMcpResultAsync(process, limit.Token);
-            if (!list.Items("tools").Any(tool => tool.Str("name") == "bridge_connect"))
-                throw new InvalidOperationException("The MCP catalog is missing bridge_connect.");
-            feedback.Text = "MCP initialized and exposed its tools. Link the two chats to test message delivery.";
-        }
-        finally
-        {
-            process.StandardInput.Close();
-            if (!process.HasExited) process.Kill();
-            await process.WaitForExitAsync();
-            await error;
-        }
-    }
-
-    private static async Task<JsonNode> ReadMcpResultAsync(Process process, CancellationToken token)
-    {
-        while (await process.StandardOutput.ReadLineAsync(token) is { } line)
-        {
-            var response = JsonNode.Parse(line);
-            if (response?["error"] is { } error) throw new InvalidOperationException(error.Str("message"));
-            if (response?["result"] is { } result) return result;
-        }
-        throw new InvalidOperationException("The MCP process exited before returning a response.");
-    }
-
-    private async Task RegisterAsync(string role)
-    {
-        EnsureExecutable();
-        var additional = role == "claude" ? new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") }
-            : new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "OpenAI", "Codex", "bin") };
-        string command = VawClient.ExecutableCandidates(role + ".exe", additional).FirstOrDefault(File.Exists)
-            ?? throw new InvalidOperationException($"The {role} CLI was not found.");
-        var check = await VawClient.RunAsync(command, ["mcp", "get", "vaw_bridge"]);
-        if (check.ExitCode == 0)
-        {
-            feedback.Text = "An existing vaw_bridge registration was found. Verify it in the client.";
-            return;
-        }
-        if (MessageBox.Show(this, $"Register vaw_bridge for this user in {role}?\n\n{executable}\n{client.Runtime}",
-            "Register MCP server", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        string[] arguments = role == "codex" ? ["mcp", "add", "vaw_bridge", "--", executable, role, client.Runtime]
-            : ["mcp", "add", "--scope", "user", "--transport", "stdio", "vaw_bridge", "--", executable, role, client.Runtime];
-        var registration = await VawClient.RunAsync(command, arguments);
-        if (registration.ExitCode != 0) throw new InvalidOperationException(registration.Error + registration.Output);
-        feedback.Text = "MCP registered. Reload the client MCP tools and link the selected conversation.";
-    }
-
-    private async Task WriteExtensionAsync()
-    {
-        EnsureExecutable();
+        if (!File.Exists(PackagedExecutable)) throw new InvalidOperationException("The packaged VAW Bridge executable is missing.");
         var save = new Microsoft.Win32.SaveFileDialog
         {
             Title = "Save the Claude Desktop MCP extension", Filter = "MCP Bundle|*.mcpb", FileName = "vaw-bridge.mcpb"
         };
-        if (save.ShowDialog(this) != true) return;
+        if (save.ShowDialog(owner) != true) return false;
         string temporary = save.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -512,25 +443,20 @@ internal sealed class BridgeWindow : Window
                     server = new
                     {
                         type = "binary", entry_point = "server/Vaw.Bridge.exe",
-                        mcp_config = new { command = "${__dirname}/server/Vaw.Bridge.exe", args = new[] { "claude", client.Runtime } }
+                        mcp_config = new { command = "${__dirname}/server/Vaw.Bridge.exe", args = new[] { "claude", runtime } }
                     },
                     compatibility = new { platforms = new[] { "win32" } }
                 };
                 using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
                     writer.Write(JsonSerializer.Serialize(manifest));
-                string source = Path.GetDirectoryName(executable)!;
+                string source = Path.GetDirectoryName(PackagedExecutable)!;
                 foreach (string path in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
                     archive.CreateEntryFromFile(path, "server/" + Path.GetRelativePath(source, path).Replace('\\', '/'));
             });
             File.Move(temporary, save.FileName, overwrite: true);
         }
         finally { File.Delete(temporary); }
-        feedback.Text = "MCP bundle saved. Install the bundle as a Claude Desktop extension, then use the chat invitation.";
-    }
-
-    private void EnsureExecutable()
-    {
-        if (!File.Exists(executable)) throw new InvalidOperationException("The packaged VAW Bridge executable is missing.");
+        return true;
     }
 
     private sealed record PairRow(Pairing Pair)

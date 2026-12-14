@@ -270,9 +270,16 @@ try {
                     $member = $members | Where-Object profileId -CEQ $manifest.profileId
                     if ($standalone) {
                         $manifestCapabilities = @($manifest.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })
+                        $recorded = $setup.adapters[$packageAgents[$package]]
+                        $expectedIds = $setupCapabilityIds
+                        if ($recorded.Contains('capabilityIds')) {
+                            $expectedIds = @($setup.capabilities | Where-Object { $_.selected -and $_.id -cin $recorded.capabilityIds } |
+                                ForEach-Object { "$($_.id)/$($_.version)" })
+                            if ($expectedIds.Count -ne $recorded.capabilityIds.Count) { throw 'Invalid adapter capability selection.' }
+                        }
                         if (!$member -or $manifest.agentId -cne $packageAgents[$package] -or $manifest.profileId -cne $setup.profileId -or
                             $manifest.profileRevision -cne $setup.profileRevision -or
-                            (Compare-Object $manifestCapabilities $setupCapabilityIds -CaseSensitive)) {
+                            (Compare-Object $manifestCapabilities $expectedIds -CaseSensitive)) {
                             throw "Package '$package' differs from the validated project setup."
                         }
                     }

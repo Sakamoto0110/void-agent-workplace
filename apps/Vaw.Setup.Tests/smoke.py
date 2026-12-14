@@ -144,7 +144,9 @@ def exercise(package, folder, fixture, native_fixture):
     shell = package / "powershell" / "pwsh.exe"
     backend = package / "Support" / "setup-backend.ps1"
     binary = package / "bridge" / "Vaw.Bridge.exe"
-    env = os.environ | {"PATH": str(shell.parent) + os.pathsep + os.environ["PATH"]}
+    env = os.environ | {"PATH": str(shell.parent) + os.pathsep + os.environ["PATH"],
+                        "LOCALAPPDATA": str(folder / "local-app-data")}
+    env["VAW_SETUP_SETTINGS_DIR"] = str(folder / "settings")
     assert (runtime / ".local/frozen-capabilities/worktree-closure").is_file()
     assert (runtime / ".local/frozen-capabilities/workspace-deployment").is_file()
 
@@ -191,19 +193,38 @@ def exercise(package, folder, fixture, native_fixture):
     assert len(request("probe", path=str(workspace), type="Workspace")["members"]) == 2
 
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
-    discovery = request("discover", **options)
-    assert discovery["profileId"] == "local-project"
-    assert all(catalog["catalog"]["skills"] for catalog in discovery["adapterCatalogs"]), discovery
+    discovery = request("discover", path=str(project), local=True)
+    assert discovery["profileId"] == "managed-project", discovery
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment", "worktree-closure"}
+    planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
+               for adapter in discovery["adapterCatalogs"]}
+    for agent in options["agents"]:
+        manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
+        assert planned[agent] == {row["declaredName"] for row in manifest["skills"]} - {"void-workspace-deployment"}
+    assert not (project / ".governance").exists()
+    draft = request("discover", path=str(project), local=True, draftRoot=str(project),
+                    draftProfile=discovery["profileId"], disabledCapabilities=["versioning"])
+    assert set(draft["capabilityIds"]) == set(discovery["capabilityIds"]) - {"versioning"}
+    assert draft["disabledCapabilities"] == ["versioning"]
+    assert all("void-versioning" not in {skill["name"] for skill in adapter["catalog"]["skills"]}
+               for adapter in draft["adapterCatalogs"])
+    assert next(row for row in draft["referenceCatalog"]["capabilities"] if row["id"] == "versioning")["state"] == "available"
+    legacy = request("discover", path=str(project), local=True, profileId="local-project")
+    outside = next(row for row in legacy["referenceCatalog"]["capabilities"] if row["id"] == "baseline-propagation")
+    assert outside["state"] == "unavailable"
+    assert outside["reason"] == "Profile 'local-project' revision 2 does not include baseline-propagation/1."
     assert all(skill["description"] for adapter in discovery["adapterCatalogs"] for skill in adapter["catalog"]["skills"])
     skills = discovery["referenceCatalog"]["skills"]
     assert all(isinstance(skill["capabilityIds"], list) for skill in skills)
     version_skill = next(skill for skill in skills if skill["agent"] == "codex" and "versioning" in skill["capabilityIds"])
     assert version_skill["state"] == "available"
     assert request("catalog-detail", **options, key=version_skill["key"])["content"]
-    assert any(skill["state"] == "incompatible" and skill["reason"] for skill in skills)
+    assert any(skill["state"] == "incompatible" and skill["reason"] for skill in legacy["referenceCatalog"]["skills"])
     temporary_hold = runtime / ".local" / "frozen-capabilities" / "versioning"
     temporary_hold.write_text("Synthetic hold", encoding="utf-8")
-    reloaded = request("discover", **options)["referenceCatalog"]
+    frozen_plan = request("discover", **options)
+    assert "versioning" not in frozen_plan["capabilityIds"]
+    reloaded = frozen_plan["referenceCatalog"]
     assert next(row for row in reloaded["capabilities"] if row["id"] == "versioning")["state"] == "frozen"
     assert next(row for row in reloaded["skills"] if row["key"] == version_skill["key"])["state"] == "frozen"
     assert request("preview", **options)["status"] == "error"
@@ -248,6 +269,9 @@ def exercise(package, folder, fixture, native_fixture):
     existing = request("discover", path=str(project))
     assert existing["profileId"] == profile_id and existing["profileRevision"] == preview["profileRevision"], existing["profileId"]
     assert Path(existing["profilesPath"]) == definition_root
+    assert set(existing["installedAgents"]) == {"codex", "claude"}
+    assert set(existing["capabilityIds"]) == {"project-binding", "skill-discovery", "versioning"}
+    assert existing["disabledCapabilities"] == ["validation-workspace"]
     assert receipt.read_bytes() == receipt_before
     wrong_root = request("discover", path=str(project), profilesPath=str(runtime / "profiles"))
     assert wrong_root["status"] == "error" and profile_id in wrong_root["message"]
@@ -369,6 +393,9 @@ def exercise(package, folder, fixture, native_fixture):
             status = administer("list", scope, root)[0]
             assert status["Id"] == invite["Id"] and status["CodexSeen"] and status["ClaudeSeen"]
             assert request("lifecycle", **target, verb="pause")["status"] == "paused"
+            blocked = request("discover", path=str(project))
+            assert blocked["status"] == "selection_blocked" and "adapterCatalogs" not in blocked
+            assert {row["state"] for row in blocked["referenceCatalog"]["capabilities"] if row["required"]} == {"blocked"}
             if not retain:
                 paused = request("review-configuration", **target)["members"][0]["capabilities"]
                 active_versioning = next(row for row in paused if row["id"] == "versioning" and row["version"] == "2")

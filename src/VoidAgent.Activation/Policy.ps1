@@ -1,0 +1,75 @@
+# Owner restrictions are attached to the installation, never to a portable profile.
+# A child can add restrictions but cannot grant an exception to an ancestor.
+function Get-VoidAgentOwnerPolicy {
+    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][string]$Path)
+    $infrastructure = Get-LifecycleInfrastructureRoot $RuntimeRoot
+    $index = Read-ActivationIndex (Get-ActivationPath (Join-Path $infrastructure '.local/activations.json'))
+    $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path))
+    $own = @()
+    $inherited = @()
+    $sources = @()
+    $identity = @()
+    foreach ($id in ($index.activations.Keys | Sort-Object)) {
+        $entry = $index.activations[$id]
+        if ($entry['deleted']) { continue }
+        # Ignore unrelated registrations before resolving their filesystem paths.
+        $candidate = [IO.Path]::GetFullPath([IO.Path]::Combine($entry.activationPath, '../../..'))
+        if (!$candidate.Equals($target, $pathComparison) -and !(Test-LifecycleDescendant $target $candidate)) { continue }
+        $root = Get-LifecycleTargetRoot $entry.activationPath
+        $direct = $root.Equals($target, $pathComparison)
+        if (!$direct -and !(Test-LifecycleDescendant $target $root)) { continue }
+        $rules = @($entry['ownerPolicy'] | Where-Object { $_ })
+        $identity += "$id|$root|$($rules -join ',')"
+        if ($direct) { $own = $rules }
+        elseif ($rules.Count) {
+            $inherited += $rules
+            $sources += @{id=$id; rules=$rules}
+        }
+    }
+    $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($identity -join "`n")))
+    return @{status='policy'; own=$own; inherited=@($inherited | Sort-Object -Unique); sources=$sources
+        effective=@($own + $inherited | Sort-Object -Unique); token=[Convert]::ToHexString($hash)}
+}
+
+function Set-VoidAgentOwnerPolicy {
+    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ExpectedToken,
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Rules)
+    $root = Get-LifecycleInfrastructureRoot $RuntimeRoot
+    $allowed = @('readOnly','protectRemoval','protectPackages','blockCodex','blockClaude')
+    $registry = Read-ActivationMap (Join-Path $root 'capabilities/registry.json')
+    $allowed += @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
+        ForEach-Object { "deny/$($_.id)" })
+    foreach ($key in $Rules) {
+        if ($key -cnotin $allowed) { throw "Unsupported policy rule '$key'." }
+    }
+    $indexPath = Get-ActivationPath (Join-Path $root '.local/activations.json')
+    $lockPath = Get-ActivationPath (Join-Path $root '.local/activations.lock')
+    $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $target = Get-VoidAgentLocalActivation -InfrastructureRoot $root -Id $Id
+        if ($target.status -cne 'resolved' -or !$target.root.Equals($Path, $pathComparison)) {
+            throw 'The installation identity changed. Refresh before editing policy.'
+        }
+        $current = Get-VoidAgentOwnerPolicy -RuntimeRoot $root -Path $Path
+        if ($current.token -cne $ExpectedToken) { throw 'Policy changed. Reload before saving.' }
+        $index = Read-ActivationIndex $indexPath
+        $index.activations[$Id].ownerPolicy = @($Rules | Sort-Object -Unique)
+        Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
+        return Get-VoidAgentOwnerPolicy -RuntimeRoot $root -Path $Path
+    } finally { $lease.Dispose() }
+}
+
+function Assert-VoidAgentPackagePolicy {
+    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][string]$Path,
+        [string[]]$Agents, [string[]]$Capabilities, [switch]$Replace)
+    $rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $RuntimeRoot -Path $Path).effective
+    if ('readOnly' -cin $rules) { throw 'Owner policy blocks changes to this installation.' }
+    if ($Replace -and 'protectPackages' -cin $rules) { throw 'Owner policy protects installed packages from replacement.' }
+    foreach ($agent in $Agents) {
+        if ("block$agent" -in $rules) { throw "Owner policy blocks $agent installation." }
+    }
+    foreach ($capability in $Capabilities) {
+        if ("deny/$capability" -cin $rules) { throw "Owner policy blocks installation of '$capability'." }
+    }
+}

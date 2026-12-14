@@ -23,6 +23,7 @@ function Read-VoidAgentAdapterPlan {
         [string]$InfrastructureRoot,
 
         [string[]]$CapabilityId,
+        [string[]]$ExcludeProjectSkill,
         [switch]$DiscoveryOnly
     )
 
@@ -164,7 +165,7 @@ function Read-VoidAgentAdapterPlan {
     foreach ($skill in @($profileRegistry.skills)) {
         if (@(@($skill.readContracts) + @($skill.writeContracts) | Where-Object { $_ -cin $excludedContracts }).Count) { continue }
         $property = @($skill.adapters.PSObject.Properties | Where-Object { $_.Name -ceq $Adapter })
-        if ($property.Count -eq 1) {
+        if ($property.Count -eq 1 -and $property[0].Value.declaredName -cnotin $ExcludeProjectSkill) {
             $profileSkills += [pscustomobject]@{
                 Name = [string]$property[0].Value.declaredName
                 SourcePath = Resolve-VoidAgentContainedPath -Root $profileRoot `
@@ -271,6 +272,7 @@ function Get-VoidAgentSkills {
         [Parameter(Mandatory = $true)][ValidateSet('codex', 'claude')][string]$Agent,
         [string]$Name,
         [string[]]$CapabilityId,
+        [string[]]$ExcludeProjectSkill,
         [switch]$SuppressSkills,
         [switch]$IncludeSelection,
         [string]$InfrastructureRoot = (Join-Path $PSScriptRoot '../..')
@@ -279,18 +281,21 @@ function Get-VoidAgentSkills {
     $ErrorActionPreference = 'Stop'
     $packageRoot = Get-VoidAgentInstalledPackageRoot -Path (Join-Path $InfrastructureRoot 'version.json')
     if ($packageRoot) {
-        if ($CapabilityId) { throw 'Installed discovery uses the package capability selection.' }
+        if ($CapabilityId -or $ExcludeProjectSkill) { throw 'Installed discovery uses the package capability selection.' }
         $package = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'void-package.json')).Value
         $runtime = (Read-VoidAgentJsonFile -Path (Join-Path $packageRoot 'project-binding/runtime.json')).Value
         if ($runtime.PSObject.Properties['capabilityIds']) {
             $CapabilityId = @($runtime.capabilityIds)
+            if ($runtime.PSObject.Properties['excludeProjectSkills']) {
+                $ExcludeProjectSkill = @($runtime.excludeProjectSkills)
+            }
             if (!$CapabilityId.Count -or $package.PSObject.Properties['workplace']) {
                 throw 'Invalid standalone package capability selection.'
             }
         }
     }
     $plan = Read-VoidAgentAdapterPlan -ProfilePath $ProfilePath -Adapter $Agent `
-        -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId -DiscoveryOnly
+        -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId -ExcludeProjectSkill $ExcludeProjectSkill -DiscoveryOnly
     if ($packageRoot) {
         foreach ($document in @($package, $runtime)) {
             if ([string]$document.profileId -cne [string]$plan.Profile.id -or
@@ -472,14 +477,16 @@ function Install-VoidAgentProfileAdapter {
         [switch]$Replace,
 
         [string]$BindingsPath,
-        [string[]]$CapabilityId
+        [string[]]$CapabilityId,
+        [string[]]$ExcludeProjectSkill
     )
 
     # A move that only warned would skip the rollback and leave a mixed package.
     $ErrorActionPreference = 'Stop'
+    if ($ExcludeProjectSkill -and !$CapabilityId) { throw 'Skill selection requires a standalone capability selection.' }
     if ($WorkplaceId -and $CapabilityId) { throw 'Workplace packages require their full pinned profile composition.' }
     $plan = Read-VoidAgentAdapterPlan `
-        -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId
+        -ProfilePath $ProfilePath -Adapter $Adapter -InfrastructureRoot $InfrastructureRoot -CapabilityId $CapabilityId -ExcludeProjectSkill $ExcludeProjectSkill
     $workplace = $null
     if ($WorkplaceId) {
         $workplace = Get-VoidAgentWorkplacePackagePlan -WorkplaceId $WorkplaceId `
@@ -634,6 +641,7 @@ function Install-VoidAgentProfileAdapter {
             platformVersion = [string]$plan.PlatformVersion
         }
         if ($BindingsPath) { $runtime | Add-Member -NotePropertyName bindingsPath -NotePropertyValue $BindingsPath }
+        if ($ExcludeProjectSkill) { $runtime | Add-Member -NotePropertyName excludeProjectSkills -NotePropertyValue @($ExcludeProjectSkill) }
         if ($CapabilityId) { $runtime | Add-Member -NotePropertyName capabilityIds -NotePropertyValue @($plan.Composition.capabilities.id) }
         Write-VoidAgentJsonFile -Path (Join-Path $binder 'runtime.json') -Value $runtime | Out-Null
 

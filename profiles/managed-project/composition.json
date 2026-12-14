@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "profileId": "managed-project",
+  "profileRevision": "1",
+  "capabilities": [
+    {
+      "id": "installation-pause",
+      "version": "1"
+    },
+    {
+      "id": "installation-check",
+      "version": "1"
+    },
+    {
+      "id": "installation-update",
+      "version": "1"
+    },
+    {
+      "id": "installation-relocation",
+      "version": "1"
+    },
+    {
+      "id": "installation-removal",
+      "version": "1"
+    },
+    {
+      "id": "worktree-links",
+      "version": "1"
+    },
+    {
+      "id": "worktree-release",
+      "version": "1"
+    },
+    {
+      "id": "baseline-propagation",
+      "version": "1"
+    },
+    {
+      "id": "baseline-management",
+      "version": "1"
+    },
+    {
+      "id": "documentation-tracking",
+      "version": "1"
+    },
+    {
+      "id": "project-binding",
+      "version": "2"
+    },
+    {
+      "id": "skill-discovery",
+      "version": "1"
+    },
+    {
+      "id": "workflow-state",
+      "version": "1"
+    },
+    {
+      "id": "continuity",
+      "version": "1"
+    },
+    {
+      "id": "campaigns",
+      "version": "1"
+    },
+    {
+      "id": "premises",
+      "version": "1"
+    },
+    {
+      "id": "repository-state",
+      "version": "1"
+    },
+    {
+      "id": "versioning",
+      "version": "2"
+    },
+    {
+      "id": "packaging",
+      "version": "1"
+    },
+    {
+      "id": "execution-control",
+      "version": "1"
+    },
+    {
+      "id": "validation",
+      "version": "1"
+    },
+    {
+      "id": "validation-workspace",
+      "version": "1"
+    },
+    {
+      "id": "workspace-cleanup",
+      "version": "2"
+    }
+  ]
+}

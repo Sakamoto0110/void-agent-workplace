@@ -8,6 +8,7 @@ param(
     [switch]$Relocate,
     [string[]]$Adapter,
     [string[]]$Capability,
+    [string[]]$ExcludedSkill,
     [string]$ProfileId,
     [string]$ProfileRevision,
     [string]$ProfilesPath,
@@ -21,16 +22,26 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$activity = $null
+$activityState = 'Failed'
 
 try {
-    if (($Adapter -or $Capability -or $Local) -and ($Type -ne 'Project' -or $RegisterOnly)) {
+    if (($Adapter -or $Capability -or $ExcludedSkill -or $Local) -and ($Type -ne 'Project' -or $RegisterOnly)) {
         throw 'Adapter, capability, and local binding selections apply to full standalone project activation.'
     }
     Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Force
     Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+    if (!$ResolveOnly) {
+        . (Join-Path $PSScriptRoot 'src/VoidAgent.Activation/Activity.ps1')
+        $activity = @{Runtime=$PSScriptRoot; Operation="Activate $Type"; Target=$Root; EventId=[Guid]::NewGuid().ToString('N')}
+        Write-VawActivityEvent @activity -State 'Running'
+    }
     $layout = Resolve-VoidAgentGovernanceLayout -Type $Type -Root $Root
     if (!$ResolveOnly) {
         $lifecycle = Get-VoidAgentActivationRestrictions -Path $layout.root -RuntimeRoot $PSScriptRoot
+        if ($Type -eq 'Project' -and !$RegisterOnly) {
+            Assert-VoidAgentPackagePolicy -RuntimeRoot $PSScriptRoot -Path $layout.root -Agents $Adapter -Capabilities $Capability -Replace:$ReplaceAdapters
+        }
         if ($lifecycle.deleting) { throw 'Finish the pending activation deletion before registering again.' }
     }
     $status = 'ready'
@@ -66,7 +77,7 @@ try {
             $PSCmdlet.ShouldProcess($layout.root,'Bind, install and validate the selected project adapters')) {
             Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
             $install = @{RepositoryPath=$layout.root; Adapter=$Adapter; ReplaceAdapters=$ReplaceAdapters}
-            foreach ($name in 'Capability','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local','CodexDestination','ClaudeDestination') {
+            foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local','CodexDestination','ClaudeDestination') {
                 if ($PSBoundParameters[$name]) { $install[$name] = $PSBoundParameters[$name] }
             }
             $result.setup = Invoke-VoidAgentProjectActivationPlan @install
@@ -80,9 +91,12 @@ try {
     }
     [pscustomobject]$result | ConvertTo-Json -Depth 8
     if ($result.status -eq 'incomplete') { exit 1 }
+    $activityState = 'Completed'
     exit 0
 }
 catch {
     [pscustomobject]@{ status = 'error'; message = $_.Exception.Message } | ConvertTo-Json
     exit 1
+} finally {
+    if ($activity) { Write-VawActivityEvent @activity -State $activityState }
 }
