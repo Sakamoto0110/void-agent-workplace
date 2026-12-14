@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private string? draftProfile;
     private (string Profile, bool Local)? assistedBinding;
     private CatalogOrder catalogOrder = CatalogOrder.AvailableFirst;
+    private JsonNode? editableConfiguration;
+    private (string Root, string Codex, string Claude)? updateDestinations;
     private bool busy;
     private bool fresh;
     private bool rendering;
@@ -196,6 +198,7 @@ public partial class MainWindow : Window
         if (!IsLoaded || rendering) return;
         if (sender == TargetPath || sender == LocalBinding || sender == ProfileId || sender == RemoteName ||
             sender == ProfilesPath || sender == BindingsPath) assistedBinding = null;
+        if (sender == TargetPath) updateDestinations = null;
         InvalidateDiscovery();
     }
 
@@ -203,6 +206,7 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded) return;
         assistedBinding = null;
+        updateDestinations = null;
         ProjectAdvanced.Visibility = Type == "Workspace" ? Visibility.Collapsed : Visibility.Visible;
         InvalidateDiscovery();
     }
@@ -425,10 +429,15 @@ public partial class MainWindow : Window
             ["profilesPath"] = ProfilesPath.Text.Trim(), ["bindingsPath"] = BindingsPath.Text.Trim(),
             ["remoteName"] = assistedBinding?.Local == true ? "" : RemoteName.Text.Trim(),
             ["destinations"] = new Dictionary<string, string> { ["codex"] = CodexDestination.Text.Trim(), ["claude"] = ClaudeDestination.Text.Trim() },
-            ["activationId"] = ActivationId.Text.Trim(), ["replace"] = ReplaceAdapters.IsChecked == true,
+            ["activationId"] = ActivationId.Text.Trim(), ["replace"] = ReplacingAdapters,
             ["expectedRevision"] = preview.Str("profileRevision"), ["expectedProfile"] = preview.Str("profileId")
         };
     }
+
+    private bool ReplacingAdapters => ReplaceAdapters.IsChecked == true || updateDestinations is { } update &&
+        string.Equals(update.Root, TargetPath.Text.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(update.Codex, CodexDestination.Text.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(update.Claude, ClaudeDestination.Text.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<JsonNode> CatalogCapabilities() => ReferenceCatalog.Items("capabilities");
     private IEnumerable<JsonNode> Skills() => ReferenceCatalog.Items("skills");
@@ -650,7 +659,7 @@ public partial class MainWindow : Window
         };
         foreach (var adapter in chosen)
         {
-            string label = adapter.Flag("replaceCandidate") && ReplaceAdapters.IsChecked == true ? " (replacement allowed)" : "";
+            string label = adapter.Flag("replaceCandidate") && ReplacingAdapters ? " (replace on apply)" : "";
             summary.Add($"{adapter.Str("id")} → {adapter.Str("destination")}{label}");
             if (!adapter.Flag("available"))
                 summary.Add(adapter.Str("reason") + " " + string.Join(" ", adapter["catalog"].Items("diagnostics").Select(row => row.Str("message"))));
@@ -683,7 +692,12 @@ public partial class MainWindow : Window
     private Task EnableBridgeAsync(bool enable, string id, string root) => enable && id.Length != 0
         ? Task.Run(() => new BridgeStore(Client.Runtime).SetEnabled(id, root, true))
         : Task.CompletedTask;
-    private void Installation_Changed(object sender, SelectionChangedEventArgs e) => UpdateInstallationDetails();
+    private void Installation_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        ConfigurationReview.Visibility = Visibility.Collapsed;
+        editableConfiguration = null;
+        UpdateInstallationDetails();
+    }
     private void UpdateInstallationDetails()
     {
         if (!IsLoaded) return;
@@ -699,14 +713,87 @@ public partial class MainWindow : Window
         UninstallButton.IsEnabled = item?.State != "deleted";
     }
 
-    private async void EditInstallation_Click(object sender, RoutedEventArgs e)
+    private async void ReviewConfiguration_Click(object sender, RoutedEventArgs e)
     {
         if (Selected is not { } item) return;
-        if (item.Type == "project") ProjectType.IsChecked = true; else WorkspaceType.IsChecked = true;
-        TargetPath.Text = item.Root;
-        ActivationId.Text = item.Id;
-        MainTabs.SelectedItem = SetupTab;
-        await RunAsync(DiscoverAsync);
+        await RunAsync(async () =>
+        {
+            var report = await Client.RequestAsync("review-configuration", new { id = item.Id, path = item.Root });
+            var members = report.Items("members").ToArray();
+            var notes = report.Strings("warnings");
+            ConfigurationNotes.Text = members.Length == 0 ? string.Join("\n", notes.Append("No member packages were recorded."))
+                : string.Join("\n", notes);
+            ConfigurationNotes.Visibility = ConfigurationNotes.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            editableConfiguration = item.Type == "project" && members.Length == 1 && members[0]["edit"] is not null ? members[0] : null;
+            EditConfiguration.Visibility = editableConfiguration is null ? Visibility.Collapsed : Visibility.Visible;
+            ShowInstalledRows(InstalledCapabilities, members, skills: false);
+            ShowInstalledRows(InstalledSkills, members, skills: true);
+            ConfigurationReview.Visibility = Visibility.Visible;
+            Status.Text = $"{item.Id}  ·  Configuration loaded";
+        });
+    }
+
+    private void ShowInstalledRows(StackPanel panel, JsonNode[] members, bool skills)
+    {
+        panel.Children.Clear();
+        foreach (var member in members)
+        {
+            var details = new List<string> { member.Str("id") };
+            if (member.Str("profileId") is { Length: > 0 } profile) details.Add($"{profile}/{member.Str("profileRevision")}");
+            if (member.Str("version") is { Length: > 0 } version) details.Add("VAW " + version);
+            string[] adapters = member.Strings("adapters");
+            if (adapters.Length > 0) details.Add(string.Join(" + ", adapters));
+            panel.Children.Add(new TextBlock
+            {
+                Text = string.Join("  ·  ", details), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 5, 0, 5)
+            });
+            foreach (string warning in member.Strings("warnings")) panel.Children.Add(StateNote("notice", warning));
+            string field = skills ? "skills" : "capabilities";
+            foreach (var row in member.Items(field).OrderBy(row => row.Str(skills ? "name" : "id"), StringComparer.OrdinalIgnoreCase))
+            {
+                string name = skills ? $"{row.Str("name")}  ·  {row.Str("agent")}" : $"{row.Str("id")}/{row.Str("version")}";
+                panel.Children.Add(new TextBlock { Text = $"{name}  ·  {row.Str("selection")}" });
+                string reason = row.Str("reason");
+                if (skills && row.Str("description") is { Length: > 0 } description)
+                    reason = string.Join("\n", new[] { reason, description }.Where(text => text.Length > 0));
+                TextBlock note = StateNote(row.Str("state"), reason);
+                note.TextWrapping = TextWrapping.Wrap;
+                panel.Children.Add(note);
+            }
+        }
+    }
+
+    private async void EditInstalledConfiguration_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item || editableConfiguration is not { } configuration || configuration["edit"] is not { } edit) return;
+        await RunAsync(async () =>
+        {
+            ProjectType.IsChecked = true;
+            TargetPath.Text = item.Root;
+            ActivationId.Text = item.Id;
+            ProfileId.Text = configuration.Str("profileId");
+            ProfilesPath.Clear();
+            BindingsPath.Text = edit.Str("bindingsPath");
+            RemoteName.Text = edit.Str("remoteName");
+            LocalBinding.IsChecked = edit.Flag("local");
+            CodexDestination.Text = edit["destinations"].Str("codex");
+            ClaudeDestination.Text = edit["destinations"].Str("claude");
+            ReplaceAdapters.IsChecked = false;
+            EnableProjectBridge.IsChecked = false;
+            assistedBinding = null;
+            updateDestinations = (item.Root, CodexDestination.Text, ClaudeDestination.Text);
+            draftRoot = null;
+            MainTabs.SelectedItem = SetupTab;
+            await DiscoverAsync();
+            if (!HasProjectPlan) return;
+            var enabled = configuration.Items("capabilities").Where(row => row.Str("selection") == "Enabled")
+                .Select(row => (row.Str("id"), row.Str("version"))).ToHashSet();
+            disabledCapabilities.Clear();
+            disabledCapabilities.UnionWith(CatalogCapabilities().Where(row => Available(row) &&
+                    !enabled.Contains((row.Str("id"), row.Str("version"))))
+                .Select(row => row.Str("id")));
+            RenderChoices();
+        });
     }
 
     private async void Lifecycle_Click(object sender, RoutedEventArgs e)

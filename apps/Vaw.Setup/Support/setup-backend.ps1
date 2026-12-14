@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$RuntimeRoot)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'setup-catalog.ps1')
+. (Join-Path $PSScriptRoot 'setup-review.ps1')
 
 function Invoke-Vaw([string]$File, [hashtable]$Named, [string[]]$Words = @()) {
     $output = & (Join-Path $runtime $File) @Words @Named 3>$null 4>$null 5>$null 6>$null
@@ -149,13 +150,13 @@ try {
                     $record = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $entry.id
                     $record.platformVersion = $version
                     if ($record.status -eq 'resolved') {
-                        $setupPath = Join-Path $record.root '.governance/.local/project-setup.json'
                         $selection = Get-Content -LiteralPath $record.activationPath -Raw | ConvertFrom-Json -AsHashtable
-                        if ($selection.platformVersion) { $record.platformVersion = $selection.platformVersion }
+                        $record.platformVersion = if ($selection.platformVersion) { $selection.platformVersion } else { $version }
                         if ($record.installedSelection) { $record.setup = 'selected_packages' }
-                        if (Test-Path -LiteralPath $setupPath -PathType Leaf) {
-                            $receipt = Get-Content -LiteralPath $setupPath -Raw | ConvertFrom-Json -AsHashtable
-                            $record.platformVersion = $receipt.platformVersion
+                        $receipt = if ($record.type -ceq 'project') { Read-SetupProjectReceipt $record.root }
+                        if ($receipt) {
+                            $record.platformVersion = if ($receipt.platformVersion) { $receipt.platformVersion }
+                                else { Get-SetupPackageVersion @(Get-SetupReceiptPackages $receipt) }
                             $record.setup = $receipt.status
                             $record.adapters = @($receipt.adapters.Keys)
                             $record.profileId = $receipt.profileId
@@ -170,6 +171,7 @@ try {
             })
             @{status='listed'; version=$version; activations=$entries}
         }
+        'review-configuration' { Get-SetupConfigurationReview (Resolve-Installation) }
         'probe' {
             $folder = Get-Folder $request.path
             if ($request.type -eq 'Workspace') {

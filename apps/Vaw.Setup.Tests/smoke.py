@@ -248,6 +248,18 @@ def exercise(package, folder, fixture, native_fixture):
     assert Path(explicit["profilesPath"]) == definition_root
     ident = activation["activation"]["id"]
     target = {"id": ident, "path": str(project)}
+    activation_path = project / ".governance/.local/activation.json"
+    activation_before = activation_path.read_bytes()
+    installed = next(row for row in request("list")["activations"] if row["id"] == ident)
+    assert installed["platformVersion"] == global_catalog["version"]
+    configuration = request("review-configuration", **target)["members"][0]
+    saved = {(row["id"], row["version"]): row for row in configuration["capabilities"]}
+    assert saved["versioning", "2"]["selection"] == "Enabled"
+    assert saved["validation-workspace", "1"]["selection"] == "Disabled"
+    assert saved["workspace-deployment", "1"]["state"] == "frozen"
+    assert saved["worktree-closure", "1"]["state"] == "retired"
+    assert any(skill["name"] == "void-versioning" and skill["selection"] == "Enabled" for skill in configuration["skills"])
+    assert receipt.read_bytes() == receipt_before and activation_path.read_bytes() == activation_before
     assert request("lifecycle", **target, verb="check")["status"] == "working"
     assert request("inventory", **target)["repositories"][0]["worktrees"]
     assert request("list")["activations"][0]["adapters"]
@@ -270,6 +282,9 @@ def exercise(package, folder, fixture, native_fixture):
     assert request("workspace-members-apply", **group, token="wrong")["status"] == "error"
     group_apply = request("workspace-members-apply", **group, token=group_plan["token"])
     assert group_apply["status"] == "completed", group_apply
+    workspace_config = request("review-configuration", id=group["activationId"], path=str(workspace))
+    assert {Path(member["root"]) for member in workspace_config["members"]} == {project, second}
+    assert all(member["capabilities"] and member["skills"] for member in workspace_config["members"])
     print("PASS: project and workspace activation", flush=True)
 
     def round_trip(scope, root, retain, refuse_member=False):
@@ -333,6 +348,10 @@ def exercise(package, folder, fixture, native_fixture):
             status = administer("list", scope, root)[0]
             assert status["Id"] == invite["Id"] and status["CodexSeen"] and status["ClaudeSeen"]
             assert request("lifecycle", **target, verb="pause")["status"] == "paused"
+            if not retain:
+                paused = request("review-configuration", **target)["members"][0]["capabilities"]
+                active_versioning = next(row for row in paused if row["id"] == "versioning" and row["version"] == "2")
+                assert active_versioning["selection"] == "Enabled" and active_versioning["state"] == "blocked"
             codex.tool("bridge_wait", expect_error=True, chat=codex_chat, waitSeconds=0)
             assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
         return invite["Id"]

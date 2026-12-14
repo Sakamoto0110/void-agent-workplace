@@ -147,8 +147,22 @@
                     <Button Content="Pause" Tag="pause" Click="Lifecycle_Click"/>
                     <Button Content="Disable" Tag="disable" Click="Lifecycle_Click"/>
                     <Button Content="Resume" Tag="resume" Click="Lifecycle_Click"/>
-                    <Button Content="Review configuration" Click="EditInstallation_Click"/>
+                    <Button Content="Review configuration" Click="ReviewConfiguration_Click"/>
                   </WrapPanel>
+                </StackPanel>
+              </Border>
+              <Border x:Name="ConfigurationReview" Style="{StaticResource Panel}" Visibility="Collapsed">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="EditConfiguration" DockPanel.Dock="Right" Content="Edit project configuration"
+                            Click="EditInstalledConfiguration_Click" Visibility="Collapsed"/>
+                    <TextBlock Text="Installed configuration" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock x:Name="ConfigurationNotes" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                  <TabControl Margin="0,8,0,0">
+                    <TabItem Header="Capabilities"><StackPanel x:Name="InstalledCapabilities" Margin="7"/></TabItem>
+                    <TabItem Header="Skills"><StackPanel x:Name="InstalledSkills" Margin="7"/></TabItem>
+                  </TabControl>
                 </StackPanel>
               </Border>
               <Border x:Name="OptionalActions" Style="{StaticResource Panel}" Visibility="Collapsed">

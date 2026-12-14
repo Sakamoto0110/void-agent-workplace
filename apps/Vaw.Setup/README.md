@@ -57,6 +57,12 @@ uninstall. Governance removal uses the exact two typed confirmations required
 by the CLI. Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 
+In **Installed**, **Review configuration** reads the current package selections
+and restrictions for the project or workspace members. A selected item can still
+be frozen or blocked. Use **Edit project configuration** to start an editable
+draft from an installed project's saved package selection. Review the changes and
+use **Apply installation** to replace its packages.
+
 ## Pair Codex and Claude
 
 Open the selected installation's **Claude ↔ Codex** panel. Choose a member
