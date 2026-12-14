@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private string? draftRoot;
     private string? draftProfile;
     private (string Profile, bool Local)? assistedBinding;
+    private CatalogOrder catalogOrder = CatalogOrder.AvailableFirst;
     private bool busy;
     private bool fresh;
     private bool rendering;
@@ -434,6 +435,40 @@ public partial class MainWindow : Window
 
     private static bool Available(JsonNode row) => row.Str("state") == "available";
 
+    private enum CatalogOrder { AvailableFirst, UnavailableFirst, NameAscending, NameDescending }
+
+    private void CatalogSort_Click(object sender, RoutedEventArgs e)
+    {
+        catalogOrder = catalogOrder switch
+        {
+            CatalogOrder.AvailableFirst => CatalogOrder.UnavailableFirst,
+            CatalogOrder.UnavailableFirst => CatalogOrder.NameAscending,
+            CatalogOrder.NameAscending => CatalogOrder.NameDescending,
+            _ => CatalogOrder.AvailableFirst
+        };
+        CatalogSort.Content = catalogOrder switch
+        {
+            CatalogOrder.UnavailableFirst => "Unavailable first",
+            CatalogOrder.NameAscending => "A–Z",
+            CatalogOrder.NameDescending => "Z–A",
+            _ => "Available first"
+        };
+        RenderChoices();
+    }
+
+    private IEnumerable<JsonNode> OrderCatalog(IEnumerable<JsonNode> rows, string nameField)
+    {
+        string Name(JsonNode row) => row.Str(nameField);
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        return catalogOrder switch
+        {
+            CatalogOrder.AvailableFirst => rows.OrderByDescending(Available).ThenBy(Name, comparer),
+            CatalogOrder.UnavailableFirst => rows.OrderBy(Available).ThenBy(Name, comparer),
+            CatalogOrder.NameDescending => rows.OrderByDescending(Name, comparer),
+            _ => rows.OrderBy(Name, comparer)
+        };
+    }
+
     private HashSet<string> EffectiveCapabilities() => new(
         CatalogCapabilities().Where(row => Available(row) &&
             (row.Flag("required") || HasProjectPlan && !disabledCapabilities.Contains(row.Str("id"))))
@@ -447,8 +482,8 @@ public partial class MainWindow : Window
         rendering = true;
         try
         {
-            var capabilities = CatalogCapabilities().ToArray();
-            var skills = Skills().ToArray();
+            var capabilities = OrderCatalog(CatalogCapabilities(), "id").ToArray();
+            var skills = OrderCatalog(Skills(), "name").ToArray();
             HashSet<string> effective = EffectiveCapabilities();
             ProfileChoices.Visibility = HasProjectPlan ? Visibility.Visible : Visibility.Collapsed;
             ReviewInstallation.IsEnabled = HasProjectPlan && Agents.Length > 0 &&

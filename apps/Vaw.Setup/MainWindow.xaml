@@ -61,7 +61,12 @@
             </Expander>
             <Border x:Name="Discovery" Style="{StaticResource Panel}" Visibility="Collapsed">
               <StackPanel>
-                <TextBlock Text="Capabilities and skills" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,9"/>
+                <DockPanel Margin="0,0,0,9">
+                  <Button x:Name="CatalogSort" DockPanel.Dock="Right" Content="Available first" Click="CatalogSort_Click"
+                          Width="114" MinHeight="25" Padding="7,3" FontSize="12" Margin="6,0,0,0"
+                          ToolTip="Cycle the sort order for capabilities and skills."/>
+                  <TextBlock Text="Capabilities and skills" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
                 <TextBlock x:Name="CatalogSummary" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
                 <WrapPanel x:Name="ProfileChoices">
                   <CheckBox x:Name="CodexAgent" Content="Codex" IsChecked="True" Click="Choice_Changed"/>
