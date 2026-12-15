@@ -885,24 +885,27 @@ public partial class MainWindow : Window
     }
     private void UpdateInstallationDetails()
     {
-        if (!IsLoaded) return;
+        if (!IsInitialized) return;
         var item = Selected;
         InstalledTitle.Text = item?.Id ?? "Select an installation";
         string cached = !fresh && settings.Checked is { } checkedAt ? $"\nCached on {checkedAt.ToLocalTime():g}. Verify the runtime to resume management." : "";
         InstalledSummary.Text = item is null ? (fresh ? "No installations registered in this runtime." : "Connect the runtime to load installations.")
             : $"{item.Summary}\n{item.Root}" + (item.Profile.Length == 0 ? "" : $"\nProfile: {item.Profile}") +
               (string.IsNullOrEmpty(item.Policy) ? "" : $"\nEffective restrictions: {item.Policy}") +
-              (item.IsMember ? $"\nManaged by {item.OwnerId}. Use project policies to restrict capabilities and skills." : "") +
+              (item.IsMember ? $"\nWorkspace: {item.OwnerId}" : "") +
               (string.IsNullOrWhiteSpace(item.Explanation) ? "" : $"\n{item.Explanation}") + cached;
         bool resolved = fresh && item?.State == "resolved";
         bool independent = resolved && !inspectionOnly && item!.Setup != "workspace";
         LifecyclePause.IsEnabled = LifecycleDisable.IsEnabled = LifecycleResume.IsEnabled = independent;
-        PolicyButton.Content = item?.IsMember == true ? "Project policies & skills" : "Policies";
+        PolicyButton.Content = inspectionOnly ? "View policies" : item?.IsMember == true ? "Project policies & skills" : "Policies";
+        LifecyclePause.Visibility = LifecycleDisable.Visibility = LifecycleResume.Visibility = SkillExposure.Visibility =
+            independent ? Visibility.Visible : Visibility.Collapsed;
         SkillExposure.IsEnabled = independent && !item!.Paused;
         SkillExposure.Content = item?.SkillsEnabled == true ? "Hide skills" : "Show skills";
         SkillExposure.Tag = item?.SkillsEnabled == true ? "hide-skills" : "show-skills";
         InstalledActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
         OpenScopeBridge.IsEnabled = !inspectionOnly;
+        OpenScopeBridge.Visibility = inspectionOnly ? Visibility.Collapsed : Visibility.Visible;
         OptionalActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
         RemovalActions.Visibility = fresh && !inspectionOnly && item is { IsMember: false, State: "resolved" or "deleted" or "deleting" } ? Visibility.Visible : Visibility.Collapsed;
         UninstallButton.IsEnabled = item?.State != "deleted";

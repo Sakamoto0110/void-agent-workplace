@@ -115,7 +115,11 @@ public partial class MainWindow
         Installations.Items.Filter = row => row is Installation item && (filter.Length == 0
             ? !item.IsMember || entries.Any(parent => parent.Id == item.OwnerId && parent.Expanded)
             : Matches(item) || entries.Any(child => child.OwnerId == item.Id && Matches(child)));
-        ScopeCount.Text = $"{entries.Count(item => !item.IsMember)} installations  ·  {entries.Count(item => item.IsMember)} members";
+        int roots = entries.Count(item => !item.IsMember);
+        int members = entries.Length - roots;
+        ScopeCount.Text = filter.Length == 0
+            ? $"{roots} installation{(roots == 1 ? "" : "s")}  ·  {members} member{(members == 1 ? "" : "s")}"
+            : $"{entries.Count(Matches)} of {entries.Length} match the filter";
         if (Installations.SelectedIndex < 0 && Installations.Items.Count > 0) Installations.SelectedIndex = 0;
     }
 

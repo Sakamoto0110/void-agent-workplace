@@ -186,12 +186,13 @@
             <TextBox DockPanel.Dock="Top" x:Name="ScopeSearch" AutomationProperties.Name="Filter installations"
                      ToolTip="Filter by name, path, status or profile" TextChanged="ScopeSearch_Changed" Margin="0,0,0,9"/>
             <ListBox x:Name="Installations" SelectionChanged="Installation_Changed"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
                      PreviewMouseLeftButtonUp="ScopeClicked" PreviewKeyDown="ScopeKey">
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Margin="{Binding Indent}" ToolTip="{Binding Root}">
                     <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}"/>
+                    <TextBlock Text="{Binding Summary}" FontSize="13" Style="{StaticResource MutedText}"/>
                   </StackPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
