@@ -68,21 +68,22 @@ try {
 
         # An owner can manage a sibling portable build. A path swap between
         # inspection and confirmation must still refuse removal.
-        $build = [IO.Directory]::CreateDirectory((Join-Path $runtime '.local/vaw-setup/windows-x64/VAW-Setup-earlier')).FullName
-        $folder = [IO.Directory]::CreateDirectory((Join-Path $build 'bridge')).FullName
-        $earlier = [IO.Path]::Combine($folder, 'Vaw.Bridge.exe')
-        foreach ($path in $earlier,(Join-Path $folder 'Vaw.Bridge.dll'),(Join-Path $build 'Vaw.Setup.exe')) {
-            [IO.File]::WriteAllText($path, 'Fixture launcher marker. Never execute it.')
+        foreach ($location in '.local/vaw-setup/windows-x64','tools/vaw/windows-x64') {
+            $build = [IO.Directory]::CreateDirectory((Join-Path $runtime "$location/VAW-Setup-earlier")).FullName
+            $folder = [IO.Directory]::CreateDirectory((Join-Path $build 'bridge')).FullName
+            $earlier = [IO.Path]::Combine($folder, 'Vaw.Bridge.exe')
+            foreach ($path in $earlier,(Join-Path $folder 'Vaw.Bridge.dll'),(Join-Path $build 'Vaw.Setup.exe')) {
+                [IO.File]::WriteAllText($path, 'Fixture launcher marker. Never execute it.')
+            }
+            $legacy = [Activator]::CreateInstance($registration, @($role, $earlier, $runtime))
+            Set-Registration $legacy $true
+            $refused = $false
+            try { Set-Registration $controller $false } catch { $refused = $true }
+            if (!$refused) { throw 'An unreviewed change to a sibling build was accepted.' }
+            Confirm-State $controller 'Registered'
+            Set-Registration $controller $false
+            Confirm-State $controller 'Missing'
         }
-        $legacy = [Activator]::CreateInstance($registration, @($role, $earlier, $runtime))
-        Set-Registration $legacy $true
-        $refused = $false
-        try { Set-Registration $controller $false } catch { $refused = $true }
-        if (!$refused) { throw 'An unreviewed change to a sibling build was accepted.' }
-        Confirm-State $controller 'Registered'
-        Set-Registration $controller $false
-        Confirm-State $controller 'Missing'
-        Confirm-State $controller 'Missing'
 
         $initial = [System.Text.Json.Nodes.JsonNode]::Parse('{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"VAW MCP control fixture","version":"1"}}')
         $arguments = [string[]]@($role, $runtime)

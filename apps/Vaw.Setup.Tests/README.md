@@ -1,0 +1,38 @@
+# Portable Setup validation
+
+Use a trusted Windows x64 package and a private scratch directory. These tests do not require an invitation, a live workspace or credentials. Run each WPF script in a new PowerShell 7 STA process. Do not point a fixture at a selected runtime.
+
+## Workspace selection
+
+Set `$package` to the absolute package folder and `$scratch` to a private test directory. Use new output folders for each run.
+
+```powershell
+$fixture = Join-Path $scratch 'workspace-test'
+$shell = Join-Path $package 'powershell/pwsh.exe'
+$assembly = Join-Path $package 'Vaw.Setup.dll'
+$bridge = Join-Path $package 'bridge/Vaw.Bridge.exe'
+pwsh -NoProfile -File tests/Recovery/Stabilization.Tests.ps1 -Fixture $fixture
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/scope-smoke.ps1 -Fixture $fixture -AssemblyPath $assembly
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -OutputDirectory "$scratch/renders"
+```
+
+The scope test checks expansion, search, member selection and denied access without creating a database. The renderer binds saved catalog data to the actual controls. It verifies that the selected row fits at both widths and checks the policy action against the runtime version. A bitmap at 120 DPI exercises a different rendering scale. It does not test Windows display scaling, native window chrome or live pointer input. Images can contain project names and absolute paths.
+
+## Transport and authorization
+
+```powershell
+python -B apps/Vaw.Setup.Tests/smoke.py $package
+```
+
+The packaged test uses disposable Git repositories, a copy of the runtime, two MCP peers and a .NET fixture. One test pauses the copied verifier after a successful scope check and disables the scope through the normal controller. The in-flight poll must fail without changing the participant timestamp. This checks concurrent revocation without a machine-specific latency threshold. The integration test also checks that a profile revision mismatch leaves the receipt, locator and changed definition intact.
+
+## Local CLI discovery
+
+Use the Windows Codex and Claude Code executables on PATH. These tests write temporary client profiles. Use a private test home without credentials. No model request or real conversation is required.
+
+```powershell
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/mcp-control-smoke.ps1 -SetupAssembly $assembly -BridgeExecutable $bridge
+python -B apps/Vaw.Setup.Tests/native-client-smoke.py $bridge
+```
+
+The controller test checks registration ownership, name collisions, removal, both distribution paths and the exposed MCP tools. The native test checks the Codex app-server inventory and Claude Code connection health. Neither test drives Claude Desktop. A successful handshake does not establish chat membership or permission to exchange messages.
