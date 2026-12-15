@@ -8,6 +8,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$version = (Get-Content -LiteralPath (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
+if ($version -isnot [string] -or $version -cnotmatch '^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}$') {
+    throw 'A four-component VAW product version is required.'
+}
 if (!$OutputRoot) {
     $OutputRoot = Join-Path $root ('tools/vaw/windows-x64/VAW-Setup-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
@@ -37,9 +41,9 @@ if ((Get-FileHash -LiteralPath $PowerShellArchive).Hash -ne $checksum) {
     throw "Portable PowerShell archive '$PowerShellArchive' differs from the published SHA-256."
 }
 
-& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Setup/Vaw.Setup.csproj') -c Release -r win-x64 --self-contained -o $output
+& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Setup/Vaw.Setup.csproj') -c Release -r win-x64 --self-contained "-p:Version=$version" -o $output
 if ($LASTEXITCODE) { throw 'VAW Setup publish failed.' }
-& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Bridge/Vaw.Bridge.csproj') -c Release -r win-x64 --self-contained -o (Join-Path $output 'bridge')
+& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Bridge/Vaw.Bridge.csproj') -c Release -r win-x64 --self-contained "-p:Version=$version" -o (Join-Path $output 'bridge')
 if ($LASTEXITCODE) { throw 'VAW Bridge publish failed.' }
 Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath (Join-Path $output 'powershell')
 
@@ -67,10 +71,21 @@ foreach ($marker in $protections.Keys) {
     else { [IO.File]::WriteAllText($targetMarker, $protections[$marker]) }
 }
 
+$bundledVersion = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
+if ($bundledVersion -cne $version) { throw 'The runtime version changed during packaging.' }
+if ($IsWindows) {
+    foreach ($file in 'Vaw.Setup.exe','Vaw.Setup.dll','bridge/Vaw.Bridge.exe','bridge/Vaw.Bridge.dll') {
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output $file))
+        if ($info.FileVersion -cne $version -or ($info.ProductVersion -split '[+]', 2)[0] -cne $version) {
+            throw "The version of '$file' differs from the bundled VAW runtime."
+        }
+    }
+}
+
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Vaw.Setup/README.md') -Destination (Join-Path $output 'README.md')
 $zipPath = $null
 if ($Zip) {
     $zipPath = $output + '.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($output, $zipPath, [IO.Compression.CompressionLevel]::Fastest, $true)
 }
-[pscustomobject]@{ executable=(Join-Path $output 'Vaw.Setup.exe'); bundledPowerShell=$archiveName; archive=$zipPath } | ConvertTo-Json
+[pscustomobject]@{ version=$version; executable=(Join-Path $output 'Vaw.Setup.exe'); bundledPowerShell=$archiveName; archive=$zipPath } | ConvertTo-Json
