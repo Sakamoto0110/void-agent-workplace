@@ -4,6 +4,8 @@ foreach ($module in 'Filesystem','Binding','Adapters','Activation') {
     Import-Module (Join-Path $platformRoot "src/VoidAgent.$module/VoidAgent.$module.psm1")
 }
 
+. (Join-Path $platformRoot 'src/VoidAgent.Filesystem/Storage.ps1')
+
 function Get-VoidAgentRequiredProjectCapabilities {
     'project-binding'
     'skill-discovery'
@@ -180,7 +182,7 @@ function Get-VoidAgentProjectAdapterTarget {
         [switch]$ReplaceAdapters
     )
 
-    $setupRoot = Join-Path $Plan.repositoryRoot '.governance/.local'
+    $setupRoot = Get-VawProjectState $Plan.repositoryRoot
     if (!$Destination) {
         $receiptPath = Join-Path $setupRoot 'project-setup.json'
         if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
@@ -258,7 +260,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         $reasons = $plan.adapters | ForEach-Object { "$($_.id): $($_.reason)" }
         throw "No project adapter is available. $($reasons -join ' | ')"
     }
-    $statePath = Join-Path $plan.repositoryRoot '.governance/.local/project-setup.json'
+    $statePath = Join-Path (Get-VawProjectState $plan.repositoryRoot) 'project-setup.json'
     $root = Split-Path -Parent $statePath
     $overrides = @{codex=$CodexDestination; claude=$ClaudeDestination}
     foreach ($agent in $agents) {

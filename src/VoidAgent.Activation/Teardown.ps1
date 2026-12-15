@@ -40,7 +40,7 @@ function Get-LifecycleOtherOwners($Index, [string]$Id) {
         if ($otherId -ceq $Id -or $entry['deleted'] -or !(Test-Path -LiteralPath $entry.activationPath -PathType Leaf)) { continue }
         $root = Get-LifecycleTargetRoot $entry.activationPath
         $record = Read-ActivationMap $entry.activationPath
-        $setupPath = Join-Path $root '.governance/.local/project-setup.json'
+        $setupPath = Join-Path (Get-VawProjectState $root) 'project-setup.json'
         $setup = if ($entry.type -ceq 'project' -and (Test-Path -LiteralPath $setupPath -PathType Leaf)) { Read-ActivationMap $setupPath }
         [ordered]@{root=$root; record=$record; setup=$setup}
     })
@@ -58,7 +58,7 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
         return $plan
     }
     $record = Read-ActivationMap $entry.activationPath
-    $setupPath = Join-Path $governance '.local/project-setup.json'
+    $setupPath = Join-Path (Get-VawStateDirectory $governance Project) 'project-setup.json'
     $setup = if ($entry.type -ceq 'project' -and (Test-Path -LiteralPath $setupPath -PathType Leaf)) { Read-ActivationMap $setupPath }
     $otherOwners = Get-LifecycleOtherOwners $Index $Id
     $otherPackages = @(foreach ($owner in $otherOwners) {
@@ -67,7 +67,7 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     })
     $packages = @(if ($entry.type -ceq 'workspace') {
         foreach ($path in @($record['packages'] | Where-Object { $_ })) {
-            if (!(Test-LifecycleDescendant (Get-ActivationPath $path) (Join-Path $Infrastructure '.local'))) {
+            if (!(Test-LifecycleDescendant (Get-ActivationPath $path) (Get-VawStateDirectory $Infrastructure Selection))) {
                 throw "Workspace package is outside the installation's local directory: '$path'."
             }
             $package = Get-LifecyclePackage $path $Infrastructure
@@ -97,9 +97,9 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     if ($registryPaths.Count) {
         $plan.registries = @(Get-LifecycleRegistryTargets $entry.type $Root $record $setup $packages $registryPaths $otherOwners)
     }
-    $selector = Get-ActivationPath (Join-Path $Infrastructure '.local/installation.json')
-    $activationLock = Join-Path $governance '.local/activation.lock'
-    $setupLock = Join-Path $governance '.local/project-setup.lock'
+    $selector = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Infrastructure Selection) 'installation.json')
+    $activationLock = Join-Path (Get-VawStateDirectory $governance Project) 'activation.lock'
+    $setupLock = Join-Path (Get-VawStateDirectory $governance Project) 'project-setup.lock'
     $identity = if ($entry.type -ceq 'project' -and (Read-ProjectIdentity $Root $Infrastructure $Id)) {
         Join-Path $governance 'profile.json'
     }
@@ -116,7 +116,7 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     if ($record['packageInventoryPath']) {
         $inventory = Get-ActivationPath $record.packageInventoryPath
         $generation = Split-Path -Parent $inventory
-        if ((Split-Path -Parent $generation).Equals((Join-Path $Infrastructure '.local/deployments'), $pathComparison) -and
+        if ((Split-Path -Parent $generation).Equals((Join-Path (Get-VawStateDirectory $Infrastructure Selection) 'deployments'), $pathComparison) -and
             (Split-Path -Leaf $inventory) -ceq 'package-inventory.json') {
             if (!$record['packageInventorySha256'] -or (Get-VoidAgentFileHash $inventory) -ne $record.packageInventorySha256) {
                 throw "The selected deployment inventory changed: '$inventory'."
@@ -257,7 +257,7 @@ function Remove-LifecycleRegistryEntries($Target) {
 
 function Remove-LifecyclePackage($Package, [string]$Infrastructure, [string]$Root) {
     $path = Get-ActivationPath $Package.path
-    if (!(Test-LifecycleDescendant $path $Root) -and !(Test-LifecycleDescendant $path (Join-Path $Infrastructure '.local'))) {
+    if (!(Test-LifecycleDescendant $path $Root) -and !(Test-LifecycleDescendant $path (Get-VawStateDirectory $Infrastructure Selection))) {
         throw "Package destination is outside the teardown scope: '$path'."
     }
     $manifest = Get-ActivationPath (Join-Path $path 'void-package.json')
@@ -276,7 +276,7 @@ function Remove-LifecyclePackage($Package, [string]$Infrastructure, [string]$Roo
 
 function Remove-LifecycleGeneration($Generation, $OtherOwners, [string]$Infrastructure, [string]$DeletionId) {
     $path = Get-ActivationPath $Generation.path
-    $parent = Join-Path $Infrastructure '.local/deployments'
+    $parent = Join-Path (Get-VawStateDirectory $Infrastructure Selection) 'deployments'
     if (!(Split-Path -Parent $path).Equals($parent, $pathComparison)) { throw 'Purge generation is outside its expected deployment directory.' }
     foreach ($owner in $OtherOwners) {
         $references = @($owner.record['packages']) + @($owner.record['packageInventoryPath']) + @($owner.record['evidence'])
@@ -309,7 +309,7 @@ function Complete-LifecycleTeardown($Index, [string]$IndexPath, [string]$Id, [st
         $entry.teardown = $Plan
         Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null
     }
-    $setupLock = Get-ActivationPath (Join-Path $Governance '.local/project-setup.lock')
+    $setupLock = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Governance Project) 'project-setup.lock')
     if (Test-Path -LiteralPath $setupLock -PathType Leaf) {
         $setupLease = [IO.File]::Open($setupLock, 'Open', 'ReadWrite', 'None')
         $setupLease.Dispose()

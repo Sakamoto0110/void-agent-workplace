@@ -81,13 +81,19 @@ and private definitions. The portable build includes only the two templates.
 Existing adapter bindings, including older template IDs, keep their revisions.
 Uninstall removes the matching locator and preserves the private definition.
 
-**Installed** filters registrations by name, profile, folder or status.
+**Installed** groups projects under their verified workspaces. Click a workspace
+or use the arrow keys to expand or collapse it. A filter keeps the parent of
+a matching project visible. A registered project with workspace packages
+appears once. A member without a separate registration still has its own view.
+Select a member and open **Project policies & skills** to restrict capability
+selection or hide individual skills per adapter. An older runtime opens for
+inspection. Changes require a compatible runtime and package generation.
 **Review configuration** shows workspace member paths, profiles and adapters.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**
 suppresses discovery without pausing. **Disable** combines pause and hidden
 skills. **Resume** restores local access subject to inherited restrictions.
-Uninstall starts with a preview and retains authored governance. Governance removal uses the exact two typed confirmations required
-by the CLI. Git inventory and artifact cleanup-policy plans are read-only.
+Removal and destructive cleanup are suspended in 0.17. Preview remains available.
+Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 
 In **Installed**, **Review configuration** reads the current package selections
@@ -134,7 +140,7 @@ uninstalling VAW. **Verify MCP tools** starts a short-lived test server.
 Codex and Claude Code own their active stdio server processes. Registration
 removal requires confirmation and a matching executable, role and runtime.
 The panel also recognizes an earlier portable launcher under the same
-runtime's `.local/vaw-setup/windows-x64/VAW-Setup-*/bridge` directory.
+runtime's `tools/vaw/windows-x64/VAW-Setup-*/bridge` directory and its legacy equivalent.
 The removal prompt shows the exact launcher and runtime. A different
 registration with the same name stays protected. A client restart may
 be necessary after registration changes. Claude Desktop manages its extension.
@@ -175,12 +181,13 @@ request by ID. The view updates every four seconds and displays timing and
 bridge errors. Message bodies remain in the connection history when text
 retention is enabled.
 
-The active database lives at `.local/setup-bridge/bridge.sqlite` in the selected
-VAW runtime. The bridge updates it independently of the setup window. Each
-pairing chooses its history retention and whether to keep text. **Save SQLite
-snapshot** writes `data/bridge/history.sqlite` in the VAW repository. The
-snapshot contains historical rows and the selected text, and omits invitation
-secrets and transient payloads. Review the snapshot before committing it.
+New installations use `mcp/bridge.sqlite` in the selected VAW runtime.
+Existing installations keep their original database until an approved cutover.
+Two active database locations block access. Each pairing controls its retention.
+**Save SQLite snapshot** writes a history export under `mcp/exports/`.
+The snapshot omits invitation secrets and transient payloads. Retained text
+can be sensitive. Keep exports private and use a full independent backup
+for disaster recovery.
 
 ## Integration smoke test
 

@@ -5,6 +5,7 @@ if (-not (Test-Path -LiteralPath $filesystemModule -PathType Leaf)) {
     $filesystemModule = Join-Path $PSScriptRoot 'runtime\src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
 }
 Import-Module $filesystemModule -Force
+. (Join-Path (Split-Path -Parent $filesystemModule) 'Storage.ps1')
 $registrationModule = Join-Path (Split-Path -Parent (Split-Path -Parent $filesystemModule)) 'VoidAgent.Registration/VoidAgent.Registration.psm1'
 
 function Read-VoidAgentBindingJson {
@@ -406,7 +407,7 @@ function Resolve-VoidAgentBinding {
     })
 
     $local = $null
-    if (!$RemoteOnly -and (Test-Path -LiteralPath (Join-Path $context.Root '.governance/.local/activation.json') -PathType Leaf)) {
+    if (!$RemoteOnly -and (Test-Path -LiteralPath (Join-Path (Get-VawProjectState $context.Root) 'activation.json') -PathType Leaf)) {
         Import-Module $registrationModule
         $activation = Get-VoidAgentProjectActivation -RepositoryRoot $context.Root
         if ($activation -and $activation.profileBinding) { $local = $activation.profileBinding }

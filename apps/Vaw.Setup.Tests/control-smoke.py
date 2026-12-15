@@ -103,7 +103,7 @@ def exercise(package, folder):
     assert "void-baseline" in result["setup"]["adapters"]["claude"]["skills"]
     print("PASS: project policy, inherited uninstall protection, read-only mode and reviewed package changes", flush=True)
 
-    command = project / ".governance/.local/packages/codex/project-binding/scripts/new-workflow-state.ps1"
+    command = project / ".governance/state/packages/codex/project-binding/scripts/new-workflow-state.ps1"
     subprocess.run([shell, "-NoProfile", "-File", command, "-RecordId", "workflow-control", "-AgentId", "test",
                     "-AdapterId", "codex", "-OutputPath", project / "demo.json", "-Reason", "PRIVATE_DETAIL"],
                    env=env, stdout=subprocess.DEVNULL, check=True)

@@ -10,9 +10,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 try {
     $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('/','\')
+    . (Join-Path $root 'src/VoidAgent.Filesystem/Storage.ps1')
     $prefix = $root + [IO.Path]::DirectorySeparatorChar
     # A local context identifies one active installation; retained copies stay inspectable.
-    if (Test-Path -LiteralPath (Join-Path $root '.local/installation.json') -PathType Leaf) {
+    if (Test-Path -LiteralPath (Join-Path (Get-VawStateDirectory $root Selection) 'installation.json') -PathType Leaf) {
         $contextOutput = & (Join-Path $PSScriptRoot 'installation.ps1')
         $contextExit = $LASTEXITCODE
         if ($contextExit -ne 0) { $contextOutput | Write-Output; exit $contextExit }

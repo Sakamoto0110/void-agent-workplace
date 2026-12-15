@@ -112,7 +112,7 @@ try {
         $save = Find-PolicyDialogControl 'Save policies'
         $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $null = Find-Control 'Policies'
-        $index = Get-Content -LiteralPath (Join-Path $runtime '.local/activations.json') -Raw | ConvertFrom-Json
+        $index = Get-Content -LiteralPath (Join-Path $runtime 'registry/activations.json') -Raw | ConvertFrom-Json
         if ('protectRemoval' -cnotin $index.activations.'ui-management'.ownerPolicy) { throw 'Policy was not saved.' }
         Select-SetupTab 'Activity'
         $null = Find-Control 'Setup   ·   Save policy'
@@ -166,7 +166,7 @@ try {
     if (Test-Path -LiteralPath (Join-Path $project.FullName '.governance')) { throw 'Discovery and review must be read-only.' }
     $apply.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(55)
-    $receiptPath = Join-Path $project.FullName '.governance/.local/project-setup.json'
+    $receiptPath = Join-Path $project.FullName '.governance/state/project-setup.json'
     do {
         Start-Sleep -Milliseconds 350
         if (Test-Path -LiteralPath $receiptPath) {

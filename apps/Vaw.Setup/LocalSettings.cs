@@ -4,16 +4,27 @@ using System.Text.Json;
 namespace Vaw.Setup;
 
 internal sealed record Installation(string Id, string Root, string Type, string State, string Version,
-    string Setup, string Profile, bool Paused, bool SkillsEnabled, string Policy = "")
+    string Setup, string Profile, bool Paused, bool SkillsEnabled, string Policy = "",
+    string OwnerId = "", int ChildCount = 0, string Explanation = "")
 {
+    public bool IsMember => !string.IsNullOrEmpty(OwnerId);
+    public bool HasChildren => ChildCount > 0;
+    // WPF keeps selected records in a hash table while the disclosure changes.
+    public override int GetHashCode() => HashCode.Combine(Id, Root);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Expanded { get; set; }
+    public System.Windows.Thickness Indent => new(IsMember ? 22 : 0, 4, 0, 4);
+    public string Label => HasChildren ? $"{(Expanded ? "▾" : "▸")}  {Id}  ({ChildCount})" : Id;
     public string Summary => $"{Type}  ·  {StateLabel}" + (Version.Length == 0 ? "" : $"  ·  {Version}");
     public string StateLabel => State is "deleted" or "deleting" or "error" or "activation_missing" ? State.Replace('_', ' ')
         : !SkillsEnabled ? (Paused ? "Disabled" : "Skills hidden") : Paused ? "Paused" : Setup == "incomplete" ? "Setup incomplete"
-        : Setup.Length == 0 ? "Registered" : "Active";
+        : Setup == "workspace" ? "Via workspace" : Setup.Length == 0 ? "Registered" : "Active";
 
     public static Installation From(System.Text.Json.Nodes.JsonNode node) =>
         new(node.Str("id"), node.Str("root"), node.Str("type"), node.Str("status"), node.Str("platformVersion"),
-            node.Str("setup"), node.Str("profileId"), node.Flag("paused"), node.Flag("skillsEnabled"), string.Join(", ", node.Strings("rules")));
+            node.Str("setup"), node.Str("profileId"), node.Flag("paused"), node.Flag("skillsEnabled"), string.Join(", ", node.Strings("rules")),
+            node.Str("ownerId"), node["childCount"]?.GetValue<int>() ?? 0,
+            string.Join(" · ", node.Strings("reasons").Append(node.Str("message")).Where(s => s.Length > 0)));
 }
 
 internal sealed record LocalSettings(string Root = "", string PowerShell = "", Installation[]? Installations = null, DateTimeOffset? Checked = null)

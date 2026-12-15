@@ -239,13 +239,13 @@ def exercise(package, folder, fixture, native_fixture):
         (definition / filename).write_text(json.dumps(document), encoding="utf-8")
     options |= {"profileId": profile_id, "profilesPath": str(definition_root)}
     preview = request("preview", **options)
-    assert not (project / ".governance" / ".local").exists()
-    packages = project / ".governance/.local/packages"
+    assert not (project / ".governance" / "state").exists()
+    packages = project / ".governance/state/packages"
     destinations = {agent: str(packages / "current" / agent) for agent in options["agents"]}
     activation = request("activate-project", **options, destinations=destinations, expectedProfile=preview["profileId"],
                          expectedRevision=preview["profileRevision"])
     assert activation["status"] == "completed", activation
-    receipt = project / ".governance/.local/project-setup.json"
+    receipt = project / ".governance/state/project-setup.json"
     receipt_before = receipt.read_bytes()
     manifest = Path(destinations["claude"]) / "void-package.json"
     stale_directory = packages / "claude"
@@ -295,7 +295,7 @@ def exercise(package, folder, fixture, native_fixture):
     assert Path(explicit["profilesPath"]) == definition_root
     ident = activation["activation"]["id"]
     target = {"id": ident, "path": str(project)}
-    activation_path = project / ".governance/.local/activation.json"
+    activation_path = project / ".governance/state/activation.json"
     activation_before = activation_path.read_bytes()
     installed = next(row for row in request("list")["activations"] if row["id"] == ident)
     assert installed["platformVersion"] == global_catalog["version"]
@@ -330,11 +330,11 @@ def exercise(package, folder, fixture, native_fixture):
     group_apply = request("workspace-members-apply", **group, token=group_plan["token"])
     assert group_apply["status"] == "completed", group_apply
     workspace_config = request("review-configuration", id=group["activationId"], path=str(workspace))
-    assert {Path(member["root"]) for member in workspace_config["members"]} == {project, second}
+    assert {Path(member["root"]) for member in workspace_config["members"]} == {second}
     assert all(member["capabilities"] and member["skills"] for member in workspace_config["members"])
     print("PASS: project and workspace activation", flush=True)
 
-    def round_trip(scope, root, retain, refuse_member=False):
+    def round_trip(scope, root, retain, project, other, target, refuse_member=False):
         invite = administer("invite", scope, root, project, str(retain))
         with contextlib.ExitStack() as stack:
             codex = Peer(binary, "codex", runtime)
@@ -347,7 +347,7 @@ def exercise(package, folder, fixture, native_fixture):
                 codex.tool("bridge_connect", expect_error=True, chat=codex_chat, code=invite["Code"], worktree=str(project))
                 assert administer("member", scope, root, project, "true")
             codex.tool("bridge_connect", chat=codex_chat, code=invite["Code"], worktree=str(project))
-            claude.tool("bridge_connect", expect_error=True, chat=claude_chat, code=invite["Code"], worktree=str(second))
+            claude.tool("bridge_connect", expect_error=True, chat=claude_chat, code=invite["Code"], worktree=str(other))
             claude.tool("bridge_connect", chat=claude_chat, code=invite["Code"], worktree=str(project))
             text = "tracked ping" if retain else "temporary ping"
             assert codex.tool("bridge_ask", chat=codex_chat, requestId=request_id, message=text, waitSeconds=0)["state"] == "pending"
@@ -406,8 +406,9 @@ def exercise(package, folder, fixture, native_fixture):
             assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
         return invite["Id"]
 
-    private = round_trip(ident, project, False)
-    recorded = round_trip(group["activationId"], workspace, True, refuse_member=True)
+    private = round_trip(ident, project, False, project, second, target)
+    recorded = round_trip(group["activationId"], workspace, True, second, project,
+                          {"id": group_apply["members"][0]["activationId"], "path": str(second)}, refuse_member=True)
     desktop = administer("invite", ident, project, project, "false")
     claude_chat = str(uuid.uuid4())
     session = "https://claude.ai/epitaxy/local_" + str(uuid.uuid4())
@@ -431,7 +432,7 @@ def exercise(package, folder, fixture, native_fixture):
         assert administer("desktop-collect", ident, desktop["Id"])[0]["ProbeResult"] == "unexpected"
     print("PASS: setup-origin probes, target chat guard and ACK collection without a Codex chat", flush=True)
     snapshot = Path(administer("snapshot"))
-    assert snapshot.parent == runtime / "data" / "bridge"
+    assert snapshot.parent == runtime / "mcp" / "exports"
     with contextlib.closing(sqlite3.connect(snapshot)) as db:
         assert db.execute("SELECT question,answer FROM message WHERE pair=?", (private,)).fetchone() == (None, None)
         assert db.execute("SELECT question,answer FROM message WHERE pair=?", (recorded,)).fetchone() == ("tracked ping", "pong")
@@ -446,14 +447,14 @@ def exercise(package, folder, fixture, native_fixture):
     remove = request("removal", **target, purge=False, apply=False)
     assert remove["status"] == "preview" and (project / ".governance").exists()
     assert request("removal", **target, purge=False, apply=True, token="0" * 64)["status"] == "error"
-    assert request("removal", **target, purge=False, apply=True, token=remove["previewToken"])["status"] == "deleted"
-    assert (project / ".governance").exists() and (project / ".git").exists()
-    purge = request("removal", **target, purge=True, apply=False)
-    assert request("removal", **target, purge=True, apply=True, token=purge["previewToken"],
-                   phrase="wrong", confirmedPath=purge["governancePath"])["status"] == "cancelled"
-    assert request("removal", **target, purge=True, apply=True, token=purge["previewToken"],
-                   phrase="PURGE " + ident, confirmedPath=purge["governancePath"])["status"] == "purged"
-    assert not (project / ".governance").exists() and (project / ".git").exists()
+    assert remove["inspectionOnly"]
+    for destructive in (False, True):
+        plan = request("removal", **target, purge=destructive, apply=False)
+        refused = request("removal", **target, purge=destructive, apply=True, token=plan["previewToken"],
+                          phrase="PURGE " + ident, confirmedPath=plan["governancePath"])
+        assert refused["status"] == "error" and "stabilization hold" in refused["message"]
+        assert (project / ".governance").exists() and (project / ".git").exists()
+        assert receipt.read_bytes() == receipt_before
     registry = runtime / "capabilities" / "registry.json"
     current = json.loads(registry.read_text(encoding="utf-8"))
     current["capabilities"].append({"id": "fixture-catalog-addition", "version": "1", "contractIds": []})

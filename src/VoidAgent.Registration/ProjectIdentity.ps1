@@ -21,6 +21,14 @@ function Get-VoidAgentProjectIdentity {
     if (!(Test-Path -LiteralPath $definition -PathType Leaf) -or (Read-ActivationMap $definition)['id'] -cne $identity.profileId) {
         throw "The VAW profile '$definition' is missing or has a different ID."
     }
+    $profile = Read-ActivationMap $definition
+    foreach ($field in 'composition','adapterRegistry') {
+        $file = Resolve-VoidAgentContainedPath -Root (Split-Path -Parent $definition) -RelativePath $profile[$field]
+        $part = Read-ActivationMap $file
+        if ($part['profileId'] -cne $identity.profileId -or $part['profileRevision'] -cne $profile.revision) {
+            throw "The VAW profile and $field differ in identity or revision."
+        }
+    }
     return $identity
 }
 

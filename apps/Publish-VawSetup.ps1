@@ -9,14 +9,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (!$OutputRoot) {
-    $OutputRoot = Join-Path $root ('.local/vaw-setup/windows-x64/' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+    $OutputRoot = Join-Path $root ('tools/vaw/windows-x64/VAW-Setup-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
 $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw "The output already exists: '$output'." }
 $archiveName = 'PowerShell-7.6.9-win-x64.zip'
 $checksum = 'CE7484804C0F0AD4DDA10C958E71ACDAF7EEBFB22505C1B480F89E0E9F1DA94D'
 if (!$PowerShellArchive) {
-    $downloadRoot = Join-Path $root '.local/vaw-setup/downloads'
+    $downloadRoot = Join-Path $root '.local/downloads/vaw'
     [IO.Directory]::CreateDirectory($downloadRoot) | Out-Null
     $PowerShellArchive = Join-Path $downloadRoot $archiveName
     if (!(Test-Path -LiteralPath $PowerShellArchive -PathType Leaf)) {

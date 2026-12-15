@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private (string Root, string Codex, string Claude)? updateDestinations;
     private bool busy;
     private bool fresh;
+    private bool inspectionOnly;
     private bool rendering;
     private readonly Dictionary<string, Window> bridgeWindows = [];
 
@@ -97,7 +98,10 @@ public partial class MainWindow : Window
             return;
         }
         client = new VawClient(root, powershell);
-        McpClients.Content = BridgeWindow.CreateStandalone(this, Client);
+        inspectionOnly = !File.Exists(Path.Combine(Client.Runtime, "src", "VoidAgent.Activation", "Resolution.ps1"));
+        SetupTab.IsEnabled = McpTab.IsEnabled = !inspectionOnly;
+        if (inspectionOnly) MainTabs.SelectedItem = InstalledTab;
+        else McpClients.Content = BridgeWindow.CreateStandalone(this, Client);
         try { globalCatalog = await Client.RequestAsync("catalog"); }
         catch (Exception e) { Status.Text = "Catalog unavailable. Check runtime version. " + e.Message; }
         RenderChoices();
@@ -116,6 +120,8 @@ public partial class MainWindow : Window
         try { settings.Write(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status.Text = "Installations loaded. " + e.Message; }
         fresh = true;
+        foreach (var parent in entries.Where(row => row.HasChildren))
+            parent.Expanded = expandedScopes.Contains(parent.Id) || entries.Any(child => child.Id == id && child.OwnerId == parent.Id);
         Installations.ItemsSource = entries;
         FilterInstallations();
         if (McpTab.IsSelected) await RefreshBridgeScopesAsync();
@@ -885,14 +891,20 @@ public partial class MainWindow : Window
         string cached = !fresh && settings.Checked is { } checkedAt ? $"\nCached on {checkedAt.ToLocalTime():g}. Verify the runtime to resume management." : "";
         InstalledSummary.Text = item is null ? (fresh ? "No installations registered in this runtime." : "Connect the runtime to load installations.")
             : $"{item.Summary}\n{item.Root}" + (item.Profile.Length == 0 ? "" : $"\nProfile: {item.Profile}") +
-              (string.IsNullOrEmpty(item.Policy) ? "" : $"\nEffective restrictions: {item.Policy}") + cached;
+              (string.IsNullOrEmpty(item.Policy) ? "" : $"\nEffective restrictions: {item.Policy}") +
+              (item.IsMember ? $"\nManaged by {item.OwnerId}. Use project policies to restrict capabilities and skills." : "") +
+              (string.IsNullOrWhiteSpace(item.Explanation) ? "" : $"\n{item.Explanation}") + cached;
         bool resolved = fresh && item?.State == "resolved";
-        SkillExposure.IsEnabled = resolved && !item!.Paused;
+        bool independent = resolved && !inspectionOnly && item!.Setup != "workspace";
+        LifecyclePause.IsEnabled = LifecycleDisable.IsEnabled = LifecycleResume.IsEnabled = independent;
+        PolicyButton.Content = item?.IsMember == true ? "Project policies & skills" : "Policies";
+        SkillExposure.IsEnabled = independent && !item!.Paused;
         SkillExposure.Content = item?.SkillsEnabled == true ? "Hide skills" : "Show skills";
         SkillExposure.Tag = item?.SkillsEnabled == true ? "hide-skills" : "show-skills";
         InstalledActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
+        OpenScopeBridge.IsEnabled = !inspectionOnly;
         OptionalActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
-        RemovalActions.Visibility = fresh && item?.State is "resolved" or "deleted" or "deleting" ? Visibility.Visible : Visibility.Collapsed;
+        RemovalActions.Visibility = fresh && !inspectionOnly && item is { IsMember: false, State: "resolved" or "deleted" or "deleting" } ? Visibility.Visible : Visibility.Collapsed;
         UninstallButton.IsEnabled = item?.State != "deleted";
     }
 
@@ -1005,6 +1017,12 @@ public partial class MainWindow : Window
         await RunAsync(async () =>
         {
             var plan = await Client.RequestAsync("removal", new { id = item.Id, path = item.Root, purge, apply = false });
+            if (plan.Flag("inspectionOnly"))
+            {
+                MessageBox.Show(this, "Removal is suspended during stabilization. Preview only.\n\n" + plan.Format(),
+                    "Removal plan", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             string phrase = "";
             string confirmedPath = "";
             if (purge)
@@ -1062,6 +1080,12 @@ public partial class MainWindow : Window
 
     private void OpenBridge(Installation item)
     {
+        if (item.IsMember)
+        {
+            var owner = settings.Installations?.SingleOrDefault(candidate => candidate.Id == item.OwnerId && candidate.State == "resolved");
+            if (owner is null) { Status.Text = "Refresh the workspace registration before opening Bridge."; return; }
+            item = owner;
+        }
         if (bridgeWindows.TryGetValue(item.Id, out var existing)) { existing.Activate(); return; }
         var window = new BridgeWindow(this, Client, item);
         bridgeWindows[item.Id] = window;

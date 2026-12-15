@@ -21,7 +21,16 @@ try {
     $options = @{InfrastructureRoot=$infrastructure}
     if ($Name) { $options.Id=$Name }
     $response = Get-VoidAgentLocalActivation @options
+    if ($Action -eq 'list') {
+        # Keep the registration-only collection for lifecycle callers.
+        $response.scopes = @(Get-VoidAgentScopeCatalog -InfrastructureRoot $infrastructure)
+    } elseif ($response.status -in 'resolved','not_registered') {
+        $match = @(Get-VoidAgentScopeCatalog -InfrastructureRoot $infrastructure | Where-Object id -EQ $Name)
+        if ($match.Count -gt 1) { throw 'Ambiguous scope identifier.' }
+        if ($match.Count) { $response=$match[0] }
+    }
     $response | ConvertTo-Json -Depth 10
+    if ($response.status -eq 'error') { exit 1 }
     if ($response.status -in 'not_registered','activation_missing') { exit 4 }
     exit 0
 } catch {

@@ -80,7 +80,7 @@ try {
     $lifecycle = @{
         pause = @('Id', 'All', 'RepositoryPath', 'WorkspacePath')
         resume = @('Id', 'RepositoryPath', 'WorkspacePath')
-        check = @('Id', 'RepositoryPath', 'WorkspacePath', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath', 'ActivationPath')
+        check = @('Id', 'InfrastructureRoot', 'RepositoryPath', 'WorkspacePath', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath', 'ActivationPath')
         update = @('Id', 'Check', 'CheckId', 'Unchecked', 'Apply', 'DestinationRoot', 'ProfilesPath', 'WorkplacesPath', 'BindingsPath', 'RepositoryPath', 'WorkspacePath')
         rollback = @('Id', 'RepositoryPath', 'WorkspacePath')
         uninstall = @('Id', 'IncludeGovernance', 'Apply', 'RepositoryPath', 'WorkspacePath')

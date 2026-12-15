@@ -1,8 +1,12 @@
+. (Join-Path $PSScriptRoot '../VoidAgent.Filesystem/Storage.ps1')
 # Shared registration primitives. Their callers supply the runtime and repository roots.
 function Get-LifecycleTargetRoot([string]$ActivationPath) {
     $path = Get-ActivationPath $ActivationPath
     $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $path))
-    if (!$root -or !(Join-Path $root '.governance/.local/activation.json').Equals($path, $pathComparison)) {
+    # Deleted entries may no longer have an anchor. Accept either exact canonical spelling here.
+    # Active records also go through Get-VawProjectState before use.
+    if (!$root -or (!(Join-Path $root '.governance/state/activation.json').Equals($path,$pathComparison) -and
+        !(Join-Path $root '.governance/.local/activation.json').Equals($path,$pathComparison))) {
         throw 'The activation is outside its canonical governance location.'
     }
     return $root
@@ -151,6 +155,7 @@ function Register-VoidAgentLocalActivation {
         [string]$ProfileRevision,
         [switch]$ReplaceProfile,
         [string]$DefinitionId,
+        [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$WorkspaceOwnerId,
         [string]$DefinitionRoot
     )
     $type = $Type.ToLowerInvariant()
@@ -159,8 +164,8 @@ function Register-VoidAgentLocalActivation {
     }
     $root = Get-ActivationPath $Root
     $vaw = Get-ActivationPath $InfrastructureRoot
-    $indexDirectory = Get-ActivationPath (Join-Path $vaw '.local')
-    $localDirectory = Get-ActivationPath (Join-Path $root '.governance/.local')
+    $indexDirectory = Get-ActivationPath (Get-VawStateDirectory $vaw Registry)
+    $localDirectory = Get-ActivationPath (Get-VawProjectState $root)
     $indexPath = Get-ActivationPath (Join-Path $indexDirectory 'activations.json')
     $indexLock = Get-ActivationPath (Join-Path $indexDirectory 'activations.lock')
     $activationPath = Get-ActivationPath (Join-Path $localDirectory 'activation.json')
@@ -188,6 +193,15 @@ function Register-VoidAgentLocalActivation {
         if ($Id -cnotmatch $idPattern) { throw 'The folder does not yield a valid activation ID. Supply -ActivationId explicitly.' }
         $old = $index.activations[$Id]
         if ($old -and $old['deletionId']) { throw 'Finish the pending activation deletion before registering again.' }
+        if ($WorkspaceOwnerId) {
+            $parent = Get-VoidAgentLocalActivation -InfrastructureRoot $vaw -Id $WorkspaceOwnerId
+            if ($type -cne 'project' -or $parent.status -cne 'resolved' -or $parent.type -cne 'workspace' -or
+                $parent.installedSelection -or ![IO.Path]::GetDirectoryName($root).Equals($parent.root,$pathComparison) -or
+                !(Test-Path -LiteralPath (Join-Path $root '.git')) -or [IO.Path]::GetFileName($root) -eq '.governance' -or
+                ($old -and $old['workspaceId'] -and $old.workspaceId -cne $WorkspaceOwnerId)) {
+                throw 'This project cannot be added to the selected workspace.'
+            }
+        }
         $moving = $old -and !$old.activationPath.Equals($activationPath,$pathComparison)
         if ($old -and ($old.type -cne $type -or ($moving -and (!$Relocate -or (Test-Path -LiteralPath $old.activationPath))))) {
             throw "Activation ID '$Id' is already registered for a different target. Choose another -ActivationId or explicitly relocate it if the old path is gone."
@@ -195,6 +209,16 @@ function Register-VoidAgentLocalActivation {
         foreach ($otherId in $index.activations.Keys) {
             if ($otherId -cne $Id -and $index.activations[$otherId].activationPath.Equals($activationPath,$pathComparison)) {
                 throw "This activation is already registered as '$otherId'."
+            }
+        }
+        foreach ($parent in $index.activations.Values) {
+            if (!$parent['memberPolicies']) { continue }
+            foreach ($key in $parent.memberPolicies.Keys) {
+                $recorded = $parent.memberPolicies[$key]
+                if ($recorded.root.Equals($root,$pathComparison)) {
+                    if ($key -cne $Id -or $parent['deleted']) { throw 'Member policy belongs to a different identity.' }
+                    if (!$old) { throw 'Reconcile the workspace member policy before creating a standalone registration.' }
+                }
             }
         }
         $privateFiles = @($activationPath,$activationLock)
@@ -210,7 +234,7 @@ function Register-VoidAgentLocalActivation {
                 $entry = Read-ActivationEntry $activationPath $Id $type $vaw
                 $record = $entry.document
                 if (!$entry.root.Equals($root,$pathComparison)) {
-                    $expectedOld = Join-Path $entry.root '.governance/.local/activation.json'
+                    $expectedOld = Join-Path (Get-VawProjectState $entry.root) 'activation.json'
                     if (!$moving -or $entry.document['kind'] -cne 'locator' -or $entry.document['id'] -cne $Id -or
                         !$old.activationPath.Equals($expectedOld,$pathComparison)) {
                         throw 'The activation records another root. Use the qualified installation procedure for a deployed workspace.'
@@ -239,9 +263,10 @@ function Register-VoidAgentLocalActivation {
             if ($needsWrite) {
                 Write-VoidAgentJsonFile -Path $activationPath -Value $record | Out-Null
             }
-            if (!$old -or $moving -or $old['deleted']) {
+            if (!$old -or $moving -or $old['deleted'] -or ($WorkspaceOwnerId -and !$old['workspaceId'])) {
                 $next = if ($old -and !$old['deleted']) { $old } else { @{type=$type} }
                 $next.activationPath = $activationPath
+                if ($WorkspaceOwnerId) { $next.workspaceId = $WorkspaceOwnerId }
                 $index.activations[$Id] = $next
                 Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
             }
@@ -257,7 +282,7 @@ function Get-VoidAgentLocalActivation {
         [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$Id
     )
     $vaw = Get-ActivationPath $InfrastructureRoot
-    $indexPath = Get-ActivationPath (Join-Path $vaw '.local/activations.json')
+    $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $vaw Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
     if (!$Id) {
         $entries = @(foreach ($key in ($index.activations.Keys | Sort-Object)) {
@@ -281,13 +306,14 @@ function Get-VoidAgentLocalActivation {
         return @{status='activation_missing'; id=$Id; type=$indexed.type; activationPath=$indexed.activationPath}
     }
     $entry = Read-ActivationEntry $indexed.activationPath $Id $indexed.type $vaw
-    $expected = Join-Path $entry.root '.governance/.local/activation.json'
+    $expected = Join-Path (Get-VawProjectState $entry.root) 'activation.json'
     if (!(Test-Path -LiteralPath $entry.root -PathType Container) -or !$expected.Equals($indexed.activationPath,$pathComparison)) {
         throw 'The activation index and the target root no longer agree.'
     }
     return @{
         status='resolved'; id=$Id; type=$indexed.type; root=$entry.root; infrastructureRoot=$vaw
         governancePath=(Join-Path $entry.root '.governance'); activationPath=$indexed.activationPath
+        workspaceId=$indexed['workspaceId']
         installedSelection=[bool]$entry.document['packages']
         profileBinding=$entry.document['profileBinding']
         paused=[bool]$indexed['paused']; skillsEnabled=!$indexed['skillsDisabled']
@@ -297,7 +323,7 @@ function Get-VoidAgentLocalActivation {
 function Get-VoidAgentProjectActivation {
     param([Parameter(Mandatory)][string]$RepositoryRoot)
     $root = Get-ActivationPath $RepositoryRoot
-    $path = Join-Path $root '.governance/.local/activation.json'
+    $path = Join-Path (Get-VawProjectState $root) 'activation.json'
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     $record = Read-ActivationMap $path
     if ($record['type'] -cne 'project') { return $null }

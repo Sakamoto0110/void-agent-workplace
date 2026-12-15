@@ -32,6 +32,7 @@ param(
     [string]$RepositoryPath,
     [string]$WorkspacePath,
     [string]$ActivationPath,
+    [string]$InfrastructureRoot,
     [string]$To,
     [switch]$Undo
 )
@@ -71,12 +72,9 @@ try {
             foreach ($name in 'RepositoryPath', 'WorkspacePath', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath', 'ActivationPath') {
                 if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
             }
-            if ($Id -and !$arguments.ContainsKey('ActivationPath')) {
-                $target = Resolve-VoidAgentInstallationTarget @scope
-                $arguments.ActivationPath = $target.activationPath
-                if ($target.type -ceq 'workspace' -and !$arguments.ContainsKey('WorkspacePath')) { $arguments.WorkspacePath = $target.root }
-                elseif (!$arguments.ContainsKey('RepositoryPath')) { $arguments.RepositoryPath = $target.root }
-            }
+            if ($InfrastructureRoot -and $installed) { throw 'Installed checks use their pinned infrastructure.' }
+            $arguments.InfrastructureRoot = if ($InfrastructureRoot) { $InfrastructureRoot } else { $infrastructure }
+            if ($Id) { $arguments.Id = $Id }
             & (Join-Path $PSScriptRoot 'inspect.ps1') @arguments
             exit $LASTEXITCODE
         }
@@ -111,6 +109,7 @@ try {
             }
             if ($report.status -ceq 'blocked') { Send $report 11 }
             if ($report.status -ceq 'up_to_date') { Send $report 0 }
+            Assert-VawTransitionAllowed 'prepare-update'
             if ($installed) { throw "Prepare an update from the VAW source checkout ($infrastructure)." }
             $verified = $CheckId -and $CheckId -ceq $report.checkId
             if (!$verified) {
@@ -126,7 +125,7 @@ try {
             }
             if (!$DestinationRoot) {
                 $short = $report.to.sourceCommit.Substring(0, [Math]::Min(7, $report.to.sourceCommit.Length))
-                $base = Join-Path $infrastructure ".local/deployments/$($report.id)-$($report.to.platformVersion)-$short"
+                $base = Join-Path (Get-VawStateDirectory $infrastructure Selection) "deployments/$($report.id)-$($report.to.platformVersion)-$short"
                 $DestinationRoot = $base
                 for ($n = 2; Test-Path -LiteralPath $DestinationRoot; $n++) { $DestinationRoot = "$base-$n" }
             }

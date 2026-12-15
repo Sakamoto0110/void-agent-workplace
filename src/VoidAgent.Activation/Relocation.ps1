@@ -104,12 +104,12 @@ function Get-VoidAgentRelocationPlan {
         $blockers.Add('The destination cannot be the folder itself, inside it, or one of its parents.')
     }
 
-    $index = Read-ActivationIndex (Get-ActivationPath (Join-Path $infrastructure '.local/activations.json'))
+    $index = Read-ActivationIndex (Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json'))
     $own = $index.activations[$target.id]
     if ($own['deletionId'] -or $own['deleted']) { $blockers.Add('The installation is deleted or being deleted.') }
     $ready = [bool]$own['paused'] -and [bool]$own['skillsDisabled']
-    $window = Join-Path $infrastructure '.local/maintenance-window.json'
-    $selector = Join-Path $infrastructure '.local/installation.json'
+    $window = Join-Path (Get-VawStateDirectory $infrastructure Selection) 'maintenance-window.json'
+    $selector = Join-Path (Get-VawStateDirectory $infrastructure Selection) 'installation.json'
     $selected = $false
     if (Test-Path -LiteralPath $selector -PathType Leaf) {
         $selected = [string](Read-ActivationMap $selector)['activationPath'] -and
@@ -161,7 +161,7 @@ function Get-VoidAgentRelocationPlan {
         $warnings.Add("$($baseline.Count) baseline workspace registration(s) name the old folder. They are immutable and stay as they are; register those workspaces again (new IDs) after the move, then sync them.")
     }
     $exposure = @(foreach ($entry in $entries) {
-        $file = Join-Path $infrastructure ".local/paused-skills/$($entry.id)/exposure.json"
+        $file = Join-Path (Get-VawStateDirectory $infrastructure Selection) "paused-skills/$($entry.id)/exposure.json"
         if (Test-Path -LiteralPath $file -PathType Leaf) { Get-RelocatedJson $file $from $destination }
     })
     $links = @(Get-VoidAgentExposureLinks $target | Where-Object { $_.target -and (Convert-RelocatedPath $_.target $from $destination) })
@@ -221,8 +221,8 @@ function Invoke-RelocationRewrite($Plan, [string]$From, [string]$To, [hashtable]
         if ($Reverse) { [IO.File]::WriteAllBytes($path, $Backups[$row.path]) }
         else { Write-VoidAgentJsonFile -Path $path -Value $row.document | Out-Null }
     }
-    $indexPath = Get-ActivationPath (Join-Path $Plan.infrastructureRoot '.local/activations.json')
-    $lockPath = Get-ActivationPath (Join-Path $Plan.infrastructureRoot '.local/activations.lock')
+    $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Plan.infrastructureRoot Registry) 'activations.json')
+    $lockPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Plan.infrastructureRoot Registry) 'activations.lock')
     $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         if ($Reverse) { [IO.File]::WriteAllBytes($indexPath, $Backups[$indexPath]) }
@@ -309,20 +309,21 @@ function Invoke-VoidAgentRelocation {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path, [Parameter(Mandatory)][string]$To, [switch]$Apply)
     $plan = Get-VoidAgentRelocationPlan -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path -To $To
     if (!$Apply -or $plan.blockers.Count) { return (Format-VoidAgentRelocationPlan $plan) }
+    Assert-VawTransitionAllowed 'relocate'
     if (!$plan.ready) { throw "Pause the installation fully first: vaw.ps1 pause -All -Id $($plan.id)" }
 
     $infrastructure = $plan.infrastructureRoot
     # Child processes must never start inside the folder while it moves.
     [Environment]::CurrentDirectory = $infrastructure
     Push-Location -LiteralPath $infrastructure
-    $lease = [IO.File]::Open((Get-ActivationPath (Join-Path $infrastructure '.local/update.lock')), 'OpenOrCreate', 'ReadWrite', 'None')
+    $lease = [IO.File]::Open((Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Selection) 'update.lock')), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         $stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ')
-        $journalRoot = Get-ActivationPath (Join-Path $infrastructure ".local/relocations/$($plan.id)-$stamp")
+        $journalRoot = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Selection) "relocations/$($plan.id)-$stamp")
         [IO.Directory]::CreateDirectory($journalRoot) | Out-Null
         $backups = @{}
         $files = @(@($plan.records) + @($plan.locations) + @($plan.exposure) | ForEach-Object path) +
-            @((Get-ActivationPath (Join-Path $infrastructure '.local/activations.json'))) + @($(if ($plan.selector) { $plan.selector.path }))
+            @((Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json'))) + @($(if ($plan.selector) { $plan.selector.path }))
         $copies = @(for ($i = 0; $i -lt $files.Count; $i++) {
             $bytes = [IO.File]::ReadAllBytes($files[$i]); $backups[$files[$i]] = $bytes
             $copy = Join-Path $journalRoot ('{0:D3}-{1}' -f $i, [IO.Path]::GetFileName($files[$i]))
@@ -351,7 +352,7 @@ function Invoke-VoidAgentRelocation {
         }
         $journal.state = 'applied'; $journal.appliedAt = [DateTimeOffset]::UtcNow.ToString('o')
         Write-VoidAgentJsonFile -Path $journalPath -Value $journal | Out-Null
-        Write-VoidAgentJsonFile -Path (Join-Path $infrastructure ".local/relocations/$($plan.id).json") -Value ([ordered]@{ journal = $journalPath }) | Out-Null
+        Write-VoidAgentJsonFile -Path (Join-Path (Get-VawStateDirectory $infrastructure Selection) "relocations/$($plan.id).json") -Value ([ordered]@{ journal = $journalPath }) | Out-Null
     } finally { $lease.Dispose(); Pop-Location }
     return [ordered]@{ status = 'relocated'; id = $plan.id; from = $plan.from; to = $plan.to
         index = @($plan.index | ForEach-Object id); records = @($plan.records).Count; locations = @($plan.locations).Count
@@ -361,8 +362,9 @@ function Invoke-VoidAgentRelocation {
 
 function Undo-VoidAgentRelocation {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path)
+    Assert-VawTransitionAllowed 'Undo-VoidAgentRelocation'
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
-    $pointer = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/relocations/$($target.id).json")
+    $pointer = Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) "relocations/$($target.id).json")
     if (!(Test-Path -LiteralPath $pointer -PathType Leaf)) { throw "No relocation of '$($target.id)' to undo." }
     $journal = (Read-VoidAgentJsonFile -Path (Read-ActivationMap $pointer).journal).Text | ConvertFrom-Json -AsHashtable -DateKind String
     if ($journal['undoOf']) { throw "The last relocation of '$($target.id)' already undid an earlier one; run a new relocation instead." }

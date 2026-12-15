@@ -11,7 +11,8 @@ $idPattern = '^[a-z0-9][a-z0-9._-]{0,79}$'
 . (Join-Path $PSScriptRoot 'Teardown.ps1')
 . (Join-Path $PSScriptRoot 'Commands.ps1')
 . (Join-Path $PSScriptRoot 'Relocation.ps1')
-Export-ModuleMember -Function Copy-VoidAgentProjectDefinition, Get-VoidAgentProjectIdentity, Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
+. (Join-Path $PSScriptRoot 'Resolution.ps1')
+Export-ModuleMember -Function Assert-VawTransitionAllowed, Get-VoidAgentScopeCatalog, Resolve-VoidAgentScope, Copy-VoidAgentProjectDefinition, Get-VoidAgentProjectIdentity, Register-VoidAgentLocalActivation, Get-VoidAgentLocalActivation, Get-VoidAgentProjectActivation, Resolve-VoidAgentProjectPackageDestination, `
     Get-VoidAgentOwnerPolicy, Set-VoidAgentOwnerPolicy, Assert-VoidAgentPackagePolicy, `
     Get-VoidAgentActivationRestrictions, Assert-VoidAgentActivationAllowsWork, Invoke-VoidAgentActivationLifecycle, `
     Resolve-VoidAgentInstallationTarget, Get-VoidAgentExposureLinks, Invoke-VoidAgentPause, Invoke-VoidAgentResume, `

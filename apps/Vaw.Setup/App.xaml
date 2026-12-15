@@ -32,7 +32,7 @@
       </Setter>
     </Style>
     <Style TargetType="Window">
-      <Setter Property="Icon" Value="pack://application:,,,/assets/neko-purple-light.ico"/>
+      <Setter Property="Icon" Value="pack://application:,,,/Vaw.Setup;component/assets/neko-purple-light.ico"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Background" Value="{StaticResource Background}"/>

@@ -783,6 +783,7 @@ function Invoke-VoidAgentCleanupSweep {
     if (-not $IsWindows) { throw 'Workspace cleanup is implemented for Windows only.' }
     $paths = Get-CleanupPaths $PolicyPath $StoreRoot $DataRoot
     $policy = Read-CleanupPolicy2 $paths.Policy $paths.Data $paths.Store
+    if ($policy.Mode -ceq 'delete') { throw 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.' }
     $started = [DateTime]::UtcNow
     $sweepId = $started.ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
     $cleanupDirectory = Join-Path $paths.Data 'cleanup'

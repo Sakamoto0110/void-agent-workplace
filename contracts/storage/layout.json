@@ -1,0 +1,17 @@
+{
+  "contract": "vaw.storage/1",
+  "platform": "0.17.0.0",
+  "families": [
+    {"id":"distribution","authority":"tools/vaw","legacy":["vaw-setup/windows-x64"],"recovery":"rebuild from qualified source, verify the original release and client references"},
+    {"id":"bridge","authority":"mcp","legacy":["setup-bridge/bridge.sqlite"],"recovery":"SQLite backup of an isolated copy including committed WAL frames"},
+    {"id":"profiles","authority":"profiles","legacy":[],"recovery":"restore private definitions and compare all three profile documents"},
+    {"id":"registry","authority":"registry","legacy":["activations.json","bindings"],"recovery":"restore index and bindings together, verify canonical project paths"},
+    {"id":"installations","authority":"installations","legacy":["installation.json","deployments","updates","paused-skills","relocations","maintenance-window.json"],"recovery":"preserve pinned generations and original paths pending independent requalification"},
+    {"id":"protections","authority":"policies","legacy":["frozen-capabilities"],"recovery":"preserve both original markers, retirement ledger and native access controls"},
+    {"id":"history","authority":"recovery","legacy":["backups","handoffs","qualifications","retained-historical-payloads"],"recovery":"reference an independent archive and tested restore, keep inaccessible originals"},
+    {"id":"checkout","authority":"worktrees","legacy":[],"recovery":"inventory only, no automatic move, release or branch retirement"}
+  ],
+  "consumer": {"identity":".governance/profile.json","state":".governance/state","legacy":".governance/.local"},
+  "unclassifiedLegacy": "preserve",
+  "productionCutover": false
+}

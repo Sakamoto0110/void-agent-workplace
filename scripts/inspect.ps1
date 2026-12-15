@@ -6,7 +6,9 @@ param(
     [string]$BindingsPath,
     [string]$ProfilesPath,
     [string]$WorkplacesPath,
-    [string]$ActivationPath
+    [string]$ActivationPath,
+    [string]$InfrastructureRoot,
+    [string]$Id
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +40,13 @@ function Assert-PlainPath([string]$Path) {
     }
 }
 
+function Assert-CurrentPackage([string]$Path) {
+    $manifest = Read-Map (Join-Path $Path 'void-package.json')
+    if (@($manifest.capabilities | Where-Object id -CEQ 'worktree-closure').Count) {
+        throw 'This package declares a permanently retired capability.'
+    }
+}
+
 function Test-SelectedPackages($Selection) {
     try {
         $roots = @($Selection['packages'] | Where-Object { $_ })
@@ -58,6 +67,7 @@ function Test-SelectedPackages($Selection) {
         foreach ($root in $roots) {
             $path = [IO.Path]::GetFullPath([string]$root)
             Assert-PlainPath $path
+            Assert-CurrentPackage $path
             $items = @(Get-ChildItem -LiteralPath $path -Recurse -Force)
             if (@($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) {
                 throw "Linked entry found in package '$path'."
@@ -103,6 +113,7 @@ try {
     $root = if ($installed) { $runtime } else { Split-Path -Parent $PSScriptRoot }
     Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1') -Force
 
+    . (Join-Path $root 'src/VoidAgent.Filesystem/Storage.ps1')
     $location = (Get-Location).ProviderPath
     if ($BindingsPath) { $BindingsPath = [IO.Path]::GetFullPath($BindingsPath, $location) }
     if ($ProfilesPath) { $ProfilesPath = [IO.Path]::GetFullPath($ProfilesPath, $location) }
@@ -115,6 +126,30 @@ try {
         try { $repo = (Get-VoidAgentRepositoryContext -RepositoryPath $target).Root } catch {}
     }
     $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $resolved = $null
+    if ($Id -and ($BindingsPath -or $ProfilesPath -or $WorkplacesPath)) { throw 'An ID requires the registered definitions.' }
+    if ($InfrastructureRoot -and !$BindingsPath -and !$ProfilesPath -and !$WorkplacesPath) {
+        Import-Module (Join-Path $root 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+        $query = @{ InfrastructureRoot=$InfrastructureRoot; Optional=!$Id }
+        if ($Id) { $query.Id=$Id }
+        if (!$Id -or $WorkspacePath -or $PSBoundParameters.ContainsKey('RepositoryPath')) {
+            $query.Path = if ($repo) { $repo } else { $target }
+        }
+        $resolved = Resolve-VoidAgentScope @query
+        if ($resolved) {
+            if ($ActivationPath -and !$ActivationPath.Equals($resolved.selectionPath,$comparison)) {
+                throw 'Explicit activation and verified package owner disagree.'
+            }
+            if (($WorkspacePath -and $resolved.type -ne 'workspace') -or
+                ($PSBoundParameters.ContainsKey('RepositoryPath') -and $resolved.type -ne 'project')) {
+                throw 'Path type and registered target disagree.'
+            }
+            $scope = $resolved.type
+            $target = $resolved.root
+            $repo = if ($scope -eq 'project') { $target }
+            $ActivationPath = $resolved.selectionPath
+        }
+    }
     $context = [ordered]@{ mode = $(if ($installed) { 'installed_package' } else { 'source' }); registry = $null; activation = $null }
     $checks = [ordered]@{
         installation = @{ state = 'inactive'; status = 'no_selection_for_target' }
@@ -132,8 +167,8 @@ try {
     $standalone = $null
     $packageAgents = @{}
     if ($repo -and !$BindingsPath -and !$ProfilesPath) {
-        $projectLocator = Join-Path $repo '.governance/.local/activation.json'
-        $setupPath = Join-Path $repo '.governance/.local/project-setup.json'
+        $projectLocator = Join-Path (Get-VawProjectState $repo) 'activation.json'
+        $setupPath = Join-Path (Get-VawProjectState $repo) 'project-setup.json'
         $candidate = if ($ActivationPath) { $ActivationPath }
             elseif (Test-Path -LiteralPath $setupPath -PathType Leaf) { $projectLocator }
         if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
@@ -166,10 +201,11 @@ try {
                         ![IO.Path]::IsPathFullyQualified([string]$adapter['destinationRoot'])) { throw "Invalid setup record for '$agent'." }
                     $package = [IO.Path]::GetFullPath($adapter.destinationRoot)
                     Assert-PlainPath $package
+                    Assert-CurrentPackage $package
                     if ($packageAgents.ContainsKey($package)) { throw 'The project setup repeats a package destination.' }
                     $packageAgents[$package] = $agent
                 }
-                $selection = @{packages=@($packageAgents.Keys | Sort-Object);platformVersion=(Read-Map (Join-Path $root 'version.json')).version}
+                $selection = @{packages=@($packageAgents.Keys | Sort-Object);platformVersion=(Read-Map (Join-Path $standalone.infrastructureRoot 'version.json')).version}
                 $setupCapabilityIds = @($setup.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" })
                 $checks.installation = @{state='working';status='project_setup_completed'}
                 $checks.packages = @{state='present';status='project_setup_receipt';count=$packageAgents.Count}
@@ -370,6 +406,13 @@ try {
         if ($unmatched.Count) { $checks.composition = @{ state = 'broken'; status = 'unsupported_capability'; items = $unmatched } }
     }
 
+    if ($resolved) {
+        $context.identity = @{ id=$resolved.id; registered=$resolved.registered; ownerId=$resolved['ownerId']
+            packageOwner=$resolved.packageOwner; identityState=$resolved['identityState']; reasons=$resolved.reasons
+            rules=$resolved.rules; skillsEnabled=$resolved.skillsEnabled; paused=$resolved.paused }
+        if ($resolved.paused) { $checks.lifecycle = @{ state='paused'; status='paused' } }
+        if (!$resolved.skillsEnabled) { $checks.exposure = @{ state='attention'; status='skills_disabled' } }
+    }
     $states = @($checks.Values | ForEach-Object state)
     $status = if ('broken' -in $states) { 'broken' }
         elseif ('paused' -in $states) { 'paused' }

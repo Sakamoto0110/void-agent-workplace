@@ -55,7 +55,7 @@ try {
     $selected = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-Adapter','codex','-CodexDestination','.agents/skills','-BindingsPath',$bindings)
     Assert ($selected.status -eq 'completed' -and $selected.activation.id -eq 'local' -and
         $selected.resolution.profileBinding.profileId -eq 'local-project' -and $selected.setup.adapters.codex.status -eq 'validated') 'Local activation did not complete.'
-    Assert ($selected.setup.adapters.Count -eq 1 -and !(Test-Path -LiteralPath (Join-Path $local '.governance/.local/packages/claude'))) 'Activation installed an unselected adapter.'
+    Assert ($selected.setup.adapters.Count -eq 1 -and !(Test-Path -LiteralPath (Join-Path $local '.governance/state/packages/claude'))) 'Activation installed an unselected adapter.'
     Assert (!(Test-Path -LiteralPath $bindings)) 'Local activation wrote a remote binding.'
     $entry = $selected.setup.adapters.codex.commandPath
     $catalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
@@ -75,7 +75,7 @@ try {
     $pausedCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($paused.status -ceq 'paused' -and $pausedCatalog.lifecycle.paused -and $pausedCatalog.skills.Count -eq $catalog.skills.Count) 'Pause removed the installed skill catalog.'
     $held = Invoke-JsonCli $activate $additionalAdapter 1
-    Assert ($held.message -match 'paused' -and !(Test-Path -LiteralPath (Join-Path $local '.governance/.local/packages/claude'))) 'A paused activation admitted adapter installation.'
+    Assert ($held.message -match 'paused' -and !(Test-Path -LiteralPath (Join-Path $local '.governance/state/packages/claude'))) 'A paused activation admitted adapter installation.'
     $full = Invoke-JsonCli $command @('pause','-All','-Id','local')
     $empty = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($full.status -ceq 'paused_all' -and !$empty.lifecycle.skillsEnabled -and $empty.lifecycle.paused -and !$empty.skills.Count -and
@@ -96,9 +96,9 @@ try {
     $packageShown = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($packageResume.status -ceq 'resumed' -and $packageShown.skills.Count -eq $catalog.skills.Count) 'The installed package could not resume its own installation.'
     $codexBefore = (Get-FileHash $manifest).Hash
-    $receipt = Join-Path $local '.governance/.local/project-setup.json'
+    $receipt = Join-Path $local '.governance/state/project-setup.json'
     $goodReceipt = (Get-FileHash -LiteralPath $receipt).Hash
-    $staleDirectory = Join-Path $local '.governance/.local/packages/claude'
+    $staleDirectory = Join-Path $local '.governance/state/packages/claude'
     $staleManifest = Join-Path $staleDirectory 'void-package.json'
     New-Item -ItemType Directory -Path $staleDirectory -Force | Out-Null
     Copy-Item -LiteralPath $manifest -Destination $staleManifest
@@ -118,15 +118,15 @@ try {
     Assert ($resumed.setup.bindingKind -eq 'local' -and $resumed.setup.adapters.Count -eq 2 -and
         $resumed.setup.adapters.codex.destinationRoot -ceq $selected.setup.adapters.codex.destinationRoot -and
         $resumed.setup.adapters.claude.status -eq 'validated' -and $codexBefore -ceq (Get-FileHash $manifest).Hash) 'Retry changed binding authority or rewrote a validated package.'
-    foreach ($privatePath in '.governance/.local/project-setup.json','.agents/skills/project-binding/runtime.json') {
+    foreach ($privatePath in '.governance/state/project-setup.json','.agents/skills/project-binding/runtime.json') {
         Invoke-FixtureGit $local @('check-ignore','-q','--',$privatePath)
     }
     Assert (!(& git -C $local ls-files --others --exclude-standard)) 'An activation file containing machine paths is visible to Git.'
     $receiptHash = (Get-FileHash $receipt).Hash
-    Invoke-FixtureGit $local @('add','-f','--','.governance/.local/project-setup.json')
+    Invoke-FixtureGit $local @('add','-f','--','.governance/state/project-setup.json')
     $tracked = Invoke-JsonCli $activate @('-Type','Project','-Root',$local,'-Adapter','codex','-BindingsPath',$bindings) 1
     Assert ($tracked.message -match 'activation path is tracked' -and (Get-FileHash $receipt).Hash -ceq $receiptHash) 'Activation wrote to a tracked setup receipt.'
-    Invoke-FixtureGit $local @('rm','--cached','--','.governance/.local/project-setup.json')
+    Invoke-FixtureGit $local @('rm','--cached','--','.governance/state/project-setup.json')
 
     Invoke-FixtureGit $remote @('init','--quiet','-b','main')
     Invoke-FixtureGit $fixture @('init','--quiet','--bare','origin.git')
@@ -156,7 +156,7 @@ try {
         'worktree-closure' -cnotin $remotePreview.capabilityIds) 'The default capability selection did not honor the profile and hosting requirements.'
     $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','workspace-deployment') 1
     Assert ($unavailable.message -match 'hosted_remote_required') 'An explicitly unavailable capability was accepted.'
-    $collisionRoot = Join-Path $remote '.governance/.local/packages/claude/project-binding'
+    $collisionRoot = Join-Path $remote '.governance/state/packages/claude/project-binding'
     New-Item -ItemType Directory -Path $collisionRoot -Force | Out-Null
     $collision = Join-Path $collisionRoot 'unrelated.txt'
     Set-Content -LiteralPath $collision 'Unrelated data'
@@ -188,11 +188,13 @@ try {
     $unmanaged = Join-Path $local '.agents/skills/user-managed'
     New-Item -ItemType Directory -Path $unmanaged | Out-Null
     Set-Content -LiteralPath (Join-Path $unmanaged 'SKILL.md') 'User-managed content'
-    $localDeleted = Invoke-JsonCli $command @('uninstall','-Id','local','-Apply')
-    Assert ($localDeleted.status -eq 'deleted' -and !(Test-Path -LiteralPath $manifest) -and !(Test-Path -LiteralPath $entry) -and
-        (Test-Path -LiteralPath (Join-Path $unmanaged 'SKILL.md')) -and (Test-Path -LiteralPath (Join-Path $local '.governance'))) 'Delete tore down the wrong native skill installation.'
-    $remoteDeleted = Invoke-JsonCli $command @('uninstall','-Id','remote','-Apply')
-    $registered = Get-Content -LiteralPath $bindings -Raw | ConvertFrom-Json -AsHashtable
-    Assert ($remoteDeleted.status -eq 'deleted' -and !$registered.bindings.Count -and !(Test-Path -LiteralPath $remoteManifest)) 'Delete left an owned remote registration or package.'
+    foreach ($id in 'local','remote') {
+        $preview = Invoke-JsonCli $command @('uninstall','-Id',$id)
+        Assert ($preview.status -eq 'preview') 'The stabilization hold must keep removal previews available.'
+        $blocked = Invoke-JsonCli $command @('uninstall','-Id',$id,'-Apply') 1
+        Assert ($blocked.message -match 'stabilization hold') 'Removal bypassed the stabilization hold.'
+    }
+    Assert ((Test-Path $manifest) -and (Test-Path $entry) -and (Test-Path (Join-Path $unmanaged 'SKILL.md'))) 'Removal changed local content.'
+    Assert ((Test-Path $remoteManifest) -and @((Get-Content $bindings -Raw | ConvertFrom-Json).bindings).Count) 'The remote package or binding changed.'
     Write-Output "PASS: $count project activation flow assertions. Evidence: $fixture"
 } finally { $env:GIT_ALLOW_PROTOCOL = $oldProtocols }

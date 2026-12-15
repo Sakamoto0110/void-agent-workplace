@@ -5,12 +5,12 @@ work. It binds a Git repository to a pinned project profile, composes shared
 capabilities, and installs native Codex or Claude skills without placing agent
 infrastructure in the target project.
 
-Consumer profiles belong to their workspace, outside this repository. Generic
-behavior is validated with synthetic profiles and does not depend on consumer
-names, paths, or policy. See [external profiles](docs/external-profiles.md).
+The project locator lives in the consumer's `.governance/profile.json`. Private
+definitions belong under `profiles/<profile-id>/` in the selected runtime.
+Keep existing workspace pins intact. See the [storage and identity contract](docs/stabilization-017.md).
 
-The current canonical VAW version is `0.16.0.0`; its usual public projection is
-`0.16.0`. Internal provenance always retains all four components.
+This branch develops version `0.17.0.0` with public projection `0.17.0`.
+Internal provenance always retains all four components.
 
 ## Ownership model
 
@@ -37,11 +37,8 @@ may differ, but no agent-specific output translation is permitted. See the
 
 ## Current platform capabilities
 
-- [installation lifecycle](contracts/binding/installation-lifecycle.md):
-  `pause`, `pause -All` and `resume`; `update -Check`, `update`, `update -Apply`
-  and `rollback`; `relocate`, which moves the installation's folder and keeps the
-  VAW and installation paths mirrored; and `uninstall`, which previews unless
-  `-Apply` is given;
+- [installation lifecycle](contracts/binding/installation-lifecycle.md) with pause,
+  resume and read-only update, relocation and removal plans during stabilization
 - project binding and skill discovery;
 - [installation check](contracts/binding/installation-check.md) (`vaw.ps1 check`)
   for project bindings, workspace membership, selected packages, installed skill
@@ -152,9 +149,8 @@ the commands in that file from any working directory and name the repository
 explicitly when working outside it. Installed binding and skill commands use the
 same registry automatically. Activate again after relocating an installation.
 
-For an existing workplace, run `vaw.ps1 update -Check`, then `vaw.ps1 update` and
-`vaw.ps1 update -Apply`, to move it to this version without uninstalling it.
-See [workplace updates](docs/agent-transition.md#update-an-installation).
+Use `vaw.ps1 update -Check` to review an existing installation. Keep deployed
+generations pinned while the [stabilization hold](docs/stabilization-017.md) is active.
 
 ## Workplace binding
 

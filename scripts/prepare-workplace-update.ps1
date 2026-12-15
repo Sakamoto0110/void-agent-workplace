@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    . (Join-Path $root 'src/VoidAgent.Filesystem/Storage.ps1')
 
 try {
     Import-Module (Join-Path $root 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1') -Force
@@ -17,7 +18,7 @@ try {
     Import-Module (Join-Path $root 'src/VoidAgent.Binding/VoidAgent.Binding.psm1')
     Import-Module (Join-Path $root 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Force
     if (-not $ActivationPath) {
-        $selection = (Read-VoidAgentJsonFile -Path (Join-Path $root '.local/installation.json')).Value
+        $selection = (Read-VoidAgentJsonFile -Path (Join-Path (Get-VawStateDirectory $root Selection) 'installation.json')).Value
         if ($selection.schemaVersion -ne 1) { throw 'Unsupported installation context.' }
         $ActivationPath = [IO.Path]::GetFullPath([string]$selection.activationPath, $root)
     }

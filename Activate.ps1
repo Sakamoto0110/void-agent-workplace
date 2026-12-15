@@ -5,6 +5,7 @@ param(
     [switch]$ResolveOnly,
     [switch]$RegisterOnly,
     [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$ActivationId,
+    [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$WorkspaceOwnerId,
     [switch]$Relocate,
     [string[]]$Adapter,
     [string[]]$Capability,
@@ -72,6 +73,7 @@ try {
             InfrastructureRoot=$PSScriptRoot; Relocate=$Relocate
         }
         if ($ActivationId) { $registration.Id = $ActivationId }
+        if ($WorkspaceOwnerId) { $registration.WorkspaceOwnerId = $WorkspaceOwnerId }
         if ($Type -eq 'Project' -and $ProfileId) {
             $registration.DefinitionId = $ProfileId
             if ($ProfilesPath) { $registration.DefinitionRoot = $ProfilesPath }

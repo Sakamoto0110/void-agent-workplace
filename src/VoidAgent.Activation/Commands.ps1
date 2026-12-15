@@ -5,7 +5,7 @@ function Resolve-VoidAgentInstallationTarget {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path)
 
     $infrastructure = Get-ActivationPath $InfrastructureRoot
-    $indexPath = Get-ActivationPath (Join-Path $infrastructure '.local/activations.json')
+    $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
     if ($Id) {
         $key = $Id.ToLowerInvariant()
@@ -38,7 +38,7 @@ function Resolve-VoidAgentInstallationTarget {
 
 function Get-VoidAgentExposureLinks {
     param([Parameter(Mandatory)]$Target)
-    $managedRoot = Join-Path $Target.infrastructureRoot '.local'
+    $managedRoot = Get-VawStateDirectory $Target.infrastructureRoot Selection
     $folders = @($Target.root)
     if ($Target.type -ceq 'workspace') {
         $folders += @(Get-ChildItem -LiteralPath $Target.root -Directory -Force |
@@ -71,7 +71,7 @@ function Set-VoidAgentLink([string]$Path, [string]$Target) {
 
 function Get-VoidAgentPausedPackage {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][string]$CommandPath)
-    $root = Get-ActivationPath (Join-Path $Target.infrastructureRoot ".local/paused-skills/$($Target.id)")
+    $root = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Target.infrastructureRoot Selection) "paused-skills/$($Target.id)")
     $package = Join-Path $root 'package'
     $skill = Join-Path $package 'vaw-resume'
     [IO.Directory]::CreateDirectory($skill) | Out-Null
@@ -116,7 +116,7 @@ function Set-VoidAgentPausedExposure {
 
 function Restore-VoidAgentExposure {
     param([Parameter(Mandatory)]$Target)
-    $record = Get-ActivationPath (Join-Path $Target.infrastructureRoot ".local/paused-skills/$($Target.id)/exposure.json")
+    $record = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Target.infrastructureRoot Selection) "paused-skills/$($Target.id)/exposure.json")
     if (!(Test-Path -LiteralPath $record -PathType Leaf)) { return [ordered]@{ restored = @() } }
     $package = Join-Path (Split-Path -Parent $record) 'package'
     $restored = foreach ($row in @((Read-ActivationMap $record).links)) {
@@ -238,7 +238,7 @@ function Get-VoidAgentRegistryPaths($Active) {
 
 function Find-VoidAgentPreparedUpdate($Target, [string]$DestinationRoot) {
     if ($DestinationRoot) { return [IO.Path]::GetFullPath($DestinationRoot) }
-    $deployments = Join-Path $Target.infrastructureRoot '.local/deployments'
+    $deployments = Join-Path (Get-VawStateDirectory $Target.infrastructureRoot Selection) 'deployments'
     $candidates = @(Get-ChildItem -LiteralPath $deployments -Directory -ErrorAction SilentlyContinue | Where-Object {
         (Test-Path -LiteralPath (Join-Path $_.FullName 'update.json')) -and
         ((Read-ActivationMap (Join-Path $_.FullName 'update.json')).id -ceq $Target.id) } | Sort-Object LastWriteTimeUtc -Descending)
@@ -260,6 +260,7 @@ function Assert-VoidAgentSelectablePackages($Selection) {
 
 function Invoke-VoidAgentUpdateApply {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path, [string]$DestinationRoot)
+    Assert-VawTransitionAllowed 'Invoke-VoidAgentUpdateApply'
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
     Assert-VoidAgentActivationAllowsWork -Path $target.root -RuntimeRoot $target.infrastructureRoot
     $generation = Find-VoidAgentPreparedUpdate $target $DestinationRoot
@@ -278,8 +279,8 @@ function Invoke-VoidAgentUpdateApply {
     Assert-VoidAgentSelectablePackages $selection
     $active = Read-ActivationMap $activationPath
     $registries = @(Get-VoidAgentRegistryPaths $active | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-    $window = Join-Path $target.infrastructureRoot '.local/maintenance-window.json'
-    $lockPath = Get-ActivationPath (Join-Path $target.infrastructureRoot '.local/update.lock')
+    $window = Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) 'maintenance-window.json'
+    $lockPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) 'update.lock')
     $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     $recovery = Join-Path $generation ('recovery-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))
     [IO.Directory]::CreateDirectory($recovery) | Out-Null
@@ -355,7 +356,7 @@ function Invoke-VoidAgentUpdateApply {
     try {
         $after = [ordered]@{}
         foreach ($path in @($saved.Keys)) { $after[$path] = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-VoidAgentFileHash -Path $path } }
-        $historyPath = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/updates/$($target.id).json")
+        $historyPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) "updates/$($target.id).json")
         # Always a list: a history written by 0.15.0.0 before this fix may hold its single entry as an object.
         $history = [Collections.Generic.List[object]]::new()
         if (Test-Path -LiteralPath $historyPath) { foreach ($entry in @((Read-ActivationMap $historyPath).entries)) { $history.Add($entry) } }
@@ -371,12 +372,13 @@ function Invoke-VoidAgentUpdateApply {
 
 function Invoke-VoidAgentRollback {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path)
+    Assert-VawTransitionAllowed 'Invoke-VoidAgentRollback'
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
     Assert-VoidAgentActivationAllowsWork -Path $target.root -RuntimeRoot $target.infrastructureRoot
-    $historyPath = Get-ActivationPath (Join-Path $target.infrastructureRoot ".local/updates/$($target.id).json")
+    $historyPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) "updates/$($target.id).json")
     $activationPath = Get-ActivationPath $target.activationPath
-    $maintenanceWindow = Get-ActivationPath (Join-Path $target.infrastructureRoot '.local/maintenance-window.json')
-    $lease = [IO.File]::Open((Get-ActivationPath (Join-Path $target.infrastructureRoot '.local/update.lock')), 'OpenOrCreate', 'ReadWrite', 'None')
+    $maintenanceWindow = Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) 'maintenance-window.json')
+    $lease = [IO.File]::Open((Get-ActivationPath (Join-Path (Get-VawStateDirectory $target.infrastructureRoot Selection) 'update.lock')), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         if ((Test-Path -LiteralPath $maintenanceWindow -PathType Leaf) -and
             (Read-ActivationMap $maintenanceWindow)['status'] -in 'paused','failed') {

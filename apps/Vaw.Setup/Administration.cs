@@ -47,14 +47,13 @@ public partial class MainWindow
         ActionButton("Activity");
         list.SelectionChanged += (_, _) =>
         {
-            profile.IsEnabled = list.SelectedItem is ListBoxItem { Tag: Installation { Type: "project" } };
+            profile.IsEnabled = !inspectionOnly && list.SelectedItem is ListBoxItem { Tag: Installation { Type: "project", Setup: not "workspace" } };
         };
         profile.IsEnabled = false;
         if (items.Length > 0) list.SelectedIndex = Math.Max(0, Array.IndexOf(items, Selected));
         window.Content = pane;
         if (window.ShowDialog() != true || list.SelectedItem is not ListBoxItem { Tag: Installation project }) return;
-        ScopeSearch.Clear();
-        Installations.SelectedItem = project;
+        SelectScope(project);
         MainTabs.SelectedItem = InstalledTab;
         switch (choice)
         {

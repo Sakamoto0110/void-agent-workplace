@@ -72,13 +72,50 @@ public partial class MainWindow
         if (IsLoaded) FilterInstallations();
     }
 
+    private readonly HashSet<string> expandedScopes = new();
+
+    private void ScopeClicked(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject hit &&
+            ItemsControl.ContainerFromElement(Installations, hit) is ListBoxItem { Content: Installation { HasChildren: true } parent })
+            ExpandScope(parent, !parent.Expanded);
+    }
+
+    private void ScopeKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (Selected is not { HasChildren: true } parent) return;
+        if (e.Key is not (System.Windows.Input.Key.Left or System.Windows.Input.Key.Right or System.Windows.Input.Key.Enter)) return;
+        ExpandScope(parent, e.Key == System.Windows.Input.Key.Enter ? !parent.Expanded : e.Key == System.Windows.Input.Key.Right);
+        e.Handled = true;
+    }
+
+    private void ExpandScope(Installation parent, bool expand)
+    {
+        if (expand) expandedScopes.Add(parent.Id); else expandedScopes.Remove(parent.Id);
+        parent.Expanded = expand;
+        Installations.SelectedItem = parent;
+        FilterInstallations();
+        Installations.Items.Refresh();
+    }
+
+    private void SelectScope(Installation row)
+    {
+        ScopeSearch.Clear();
+        if (row.IsMember && Installations.ItemsSource is Installation[] entries &&
+            entries.FirstOrDefault(item => item.Id == row.OwnerId) is { } parent) ExpandScope(parent, true);
+        Installations.SelectedItem = row;
+        Installations.ScrollIntoView(row);
+    }
+
     private void FilterInstallations()
     {
         if (Installations.ItemsSource is not Installation[] entries) return;
         string filter = ScopeSearch.Text.Trim();
-        Installations.Items.Filter = row => row is Installation item &&
-            $"{item.Id} {item.Root} {item.Summary} {item.Profile}".Contains(filter, StringComparison.OrdinalIgnoreCase);
-        ScopeCount.Text = $"{Installations.Items.Count} of {entries.Length} registrations  ·  Filter below";
+        bool Matches(Installation row) => $"{row.Id} {row.Root} {row.Summary} {row.Profile}".Contains(filter, StringComparison.OrdinalIgnoreCase);
+        Installations.Items.Filter = row => row is Installation item && (filter.Length == 0
+            ? !item.IsMember || entries.Any(parent => parent.Id == item.OwnerId && parent.Expanded)
+            : Matches(item) || entries.Any(child => child.OwnerId == item.Id && Matches(child)));
+        ScopeCount.Text = $"{entries.Count(item => !item.IsMember)} installations  ·  {entries.Count(item => item.IsMember)} members";
         if (Installations.SelectedIndex < 0 && Installations.Items.Count > 0) Installations.SelectedIndex = 0;
     }
 
@@ -89,7 +126,7 @@ public partial class MainWindow
         try
         {
             var runtime = client.Runtime;
-            var scopes = settings.Installations?.Where(row => row.State == "resolved").ToArray() ?? [];
+            var scopes = settings.Installations?.Where(row => row.State == "resolved" && !row.IsMember).ToArray() ?? [];
             var store = new BridgeStore(runtime);
             var snapshot = await Task.Run(() => scopes.Select(item =>
                 (item, enabled: store.IsEnabled(item.Id, item.Root))).ToArray());
@@ -155,7 +192,7 @@ public partial class MainWindow
             if (registration is not null && registration.Id != Selected?.Id)
             {
                 var inspect = new Button { Content = "Inspect project", VerticalAlignment = VerticalAlignment.Top };
-                inspect.Click += (_, _) => { ScopeSearch.Clear(); Installations.SelectedItem = registration; };
+                inspect.Click += (_, _) => SelectScope(registration);
                 DockPanel.SetDock(inspect, Dock.Right);
                 card.Children.Add(inspect);
             }
@@ -197,11 +234,25 @@ public partial class MainWindow
             Rule("protectPackages", "Prevent replacement of installed packages");
             Rule("blockCodex", "Block Codex package installation");
             Rule("blockClaude", "Block Claude package installation");
-            Heading("Exclude capabilities from future installations");
-            Note("Existing packages stay in place. Use Edit project configuration to review and apply a smaller selection.");
+            Heading("Capability restrictions");
+            Note("Restrictions apply to VAW 0.17 discovery and installation. Existing packages and native client sessions stay unchanged.");
             foreach (var option in policy.Strings("options")) Rule("deny/" + option, option);
+            var skills = policy.Strings("skillOptions").Concat(own).Concat(inherited)
+                .Where(rule => rule.StartsWith("hide/", StringComparison.Ordinal)).Distinct().Order().ToArray();
+            if (skills.Length > 0)
+            {
+                Heading("Hide skills by adapter");
+                Note("Checked skills are hidden from VAW discovery. Parent restrictions still apply.");
+                foreach (var rule in skills) Rule(rule, rule[5..].Replace("/", "  ·  "));
+            }
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
             var save = new Button { Content = "Save policies", Style = (Style)FindResource("Primary") };
+            if (policy.Flag("inspectionOnly"))
+            {
+                save.IsEnabled = false;
+                foreach (var field in fields.Values) field.IsEnabled = false;
+                Note("This runtime predates 0.17. Policies are read-only.");
+            }
             save.Click += (_, _) => dialog.DialogResult = true;
             actions.Children.Add(new Button { Content = "Cancel", IsCancel = true });
             actions.Children.Add(save);

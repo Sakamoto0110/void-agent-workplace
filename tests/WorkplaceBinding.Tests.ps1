@@ -41,65 +41,7 @@ $profiles = Join-Path $fixture 'profiles'
 $workplaces = Join-Path $fixture 'workplaces'
 New-Item -ItemType Directory -Path $profiles, $workplaces | Out-Null
 
-function Write-Json($Value, [string]$Path) {
-    [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
-}
-function Read-Json([string]$Path) { Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json }
-
-function New-MemberProfile([string]$Id, [string]$Revision = '1') {
-    $profileRoot = Join-Path $profiles $Id
-    Copy-Item -LiteralPath $sampleProfile -Destination $profileRoot -Recurse
-    $profile = Read-Json (Join-Path $profileRoot 'profile.json')
-    $profile.id = $Id
-    $profile.displayName = "Synthetic $Id"
-    $profile.acceptedRemoteIdentities = @("remote:example.test/acme/$Id")
-    Write-Json $profile (Join-Path $profileRoot 'profile.json')
-    foreach ($name in @('composition.json', 'adapter-registry.json')) {
-        $document = Read-Json (Join-Path $profileRoot $name)
-        $document.profileId = $Id
-        Write-Json $document (Join-Path $profileRoot $name)
-    }
-    Set-ProfileRevision $Id $Revision
-}
-function Set-ProfileRevision([string]$Id, [string]$Revision) {
-    $profileRoot = Join-Path $profiles $Id
-    $profile = Read-Json (Join-Path $profileRoot 'profile.json')
-    $profile.revision = $Revision
-    Write-Json $profile (Join-Path $profileRoot 'profile.json')
-    foreach ($name in @('composition.json', 'adapter-registry.json')) {
-        $document = Read-Json (Join-Path $profileRoot $name)
-        $document.profileRevision = $Revision
-        Write-Json $document (Join-Path $profileRoot $name)
-    }
-}
-function New-Workplace([string]$Id, [string[]]$ProfileIds, [string]$Revision = '1', [string]$Version = $platformVersion, [string]$ProfileRevision = '1') {
-    $workplaceRoot = Join-Path $workplaces $Id
-    if (-not (Test-Path -LiteralPath $workplaceRoot)) { New-Item -ItemType Directory -Path $workplaceRoot | Out-Null }
-    Write-Json ([pscustomobject]@{
-        schemaVersion = 1
-        id = $Id
-        revision = $Revision
-        displayName = "Synthetic $Id"
-        platformVersion = $Version
-        profileRevision = $ProfileRevision
-        members = @($ProfileIds | ForEach-Object { [pscustomobject]@{ profileId = $_; remoteName = 'origin' } })
-    }) (Join-Path $workplaceRoot 'workplace.json')
-}
-function New-MemberRepository([string]$Folder, [string]$Name, [string]$ProfileId = $Name) {
-    $path = Join-Path $Folder $Name
-    New-Item -ItemType Directory -Path $path -Force | Out-Null
-    & git -C $path init --initial-branch=main | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Fixture init failed.' }
-    & git -C $path remote add origin "git@example.test:acme/$ProfileId.git"
-    if ($LASTEXITCODE -ne 0) { throw 'Fixture remote failed.' }
-    [IO.File]::WriteAllText((Join-Path $path 'PROJECT.md'), "Fixture authority for $ProfileId")
-    return $path
-}
-function Use-Registry([string]$Name) {
-    $directory = Join-Path $fixture "registry-$Name"
-    New-Item -ItemType Directory -Path $directory -Force | Out-Null
-    return Join-Path $directory 'bindings.json'
-}
+. (Join-Path $PSScriptRoot 'fixtures/Workplace.ps1')
 
 try {
     foreach ($id in @('alpha', 'beta', 'gamma', 'solo', 'outsider')) { New-MemberProfile $id }

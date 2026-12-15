@@ -185,11 +185,12 @@
             <TextBlock DockPanel.Dock="Top" x:Name="ScopeCount" Margin="0,6,0,6" Style="{StaticResource MutedText}"/>
             <TextBox DockPanel.Dock="Top" x:Name="ScopeSearch" AutomationProperties.Name="Filter installations"
                      ToolTip="Filter by name, path, status or profile" TextChanged="ScopeSearch_Changed" Margin="0,0,0,9"/>
-            <ListBox x:Name="Installations" SelectionChanged="Installation_Changed">
+            <ListBox x:Name="Installations" SelectionChanged="Installation_Changed"
+                     PreviewMouseLeftButtonUp="ScopeClicked" PreviewKeyDown="ScopeKey">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <StackPanel Margin="0,3,0,3">
-                    <TextBlock Text="{Binding Id}" FontWeight="SemiBold"/>
+                  <StackPanel Margin="{Binding Indent}" ToolTip="{Binding Root}">
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}"/>
                   </StackPanel>
                 </DataTemplate>
@@ -203,12 +204,12 @@
                   <TextBlock x:Name="InstalledTitle" Text="Select an installation" FontSize="23" FontWeight="SemiBold"/>
                   <TextBlock x:Name="InstalledSummary" Style="{StaticResource MutedText}" Margin="0,8,0,7"/>
                   <WrapPanel x:Name="InstalledActions" Visibility="Collapsed">
-                    <Button Content="Policies" Click="Policy_Click"/>
+                    <Button x:Name="PolicyButton" Content="Policies" Click="Policy_Click"/>
                     <Button Content="Activity" Click="ProjectActivity_Click"/>
                     <Button Content="Check" Tag="check" Click="Lifecycle_Click"/>
-                    <Button Content="Pause" ToolTip="Stop managed work and keep skills visible" Tag="pause" Click="Lifecycle_Click"/>
-                    <Button Content="Disable" ToolTip="Pause work and hide managed skills" Tag="disable" Click="Lifecycle_Click"/>
-                    <Button Content="Resume" Tag="resume" Click="Lifecycle_Click"/>
+                    <Button x:Name="LifecyclePause" Content="Pause" ToolTip="Stop managed work and keep skills visible" Tag="pause" Click="Lifecycle_Click"/>
+                    <Button x:Name="LifecycleDisable" Content="Disable" ToolTip="Pause work and hide managed skills" Tag="disable" Click="Lifecycle_Click"/>
+                    <Button x:Name="LifecycleResume" Content="Resume" Tag="resume" Click="Lifecycle_Click"/>
                     <Button x:Name="SkillExposure" ToolTip="Control VAW skill discovery without pausing work" Click="Lifecycle_Click"/>
                     <Button Content="Review configuration" Click="ReviewConfiguration_Click"/>
                   </WrapPanel>
@@ -233,7 +234,7 @@
                 <StackPanel>
                   <TextBlock Text="Integrations and inventory" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,9"/>
                   <WrapPanel>
-                    <Button Content="Claude ↔ Codex" Click="OpenBridge_Click"/>
+                    <Button x:Name="OpenScopeBridge" Content="Claude ↔ Codex" Click="OpenBridge_Click"/>
                     <Button Content="Worktrees and branches" Click="Inventory_Click"/>
                     <Button Content="Artifact report" Click="Artifacts_Click"/>
                   </WrapPanel>

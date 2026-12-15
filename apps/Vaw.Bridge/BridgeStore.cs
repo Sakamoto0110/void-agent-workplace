@@ -21,8 +21,6 @@ internal sealed partial class BridgeStore(string vawRoot)
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     public string Runtime { get; } = Path.GetFullPath(vawRoot);
-    public string Database => Path.Combine(Runtime, ".local", "setup-bridge", "bridge.sqlite");
-
     public bool IsEnabled(string scope, string root, string? project = null)
     {
         if (!File.Exists(Database)) return false;
@@ -32,6 +30,7 @@ internal sealed partial class BridgeStore(string vawRoot)
 
     public void SetEnabled(string scope, string root, bool enabled, string? project = null)
     {
+        if (enabled && project is not null) EnsureAllowed(scope, root, project);
         using var db = Open(create: true);
         using var command = project is null
             ? Sql(db, null, """
@@ -304,7 +303,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     {
         if (!File.Exists(Database))
             throw new InvalidOperationException("Create a pairing before saving bridge history.");
-        string directory = Path.Combine(Runtime, "data", "bridge");
+        string directory = Path.Combine(Runtime, "mcp", "exports");
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "history.sqlite");
         string temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
@@ -422,33 +421,6 @@ internal sealed partial class BridgeStore(string vawRoot)
             AND NOT EXISTS(SELECT 1 FROM bridge_scope WHERE root=$project COLLATE NOCASE AND enabled=0 AND scope<>$scope)
             """, ("$scope",scope), ("$root",root), ("$project",(object?)project ?? DBNull.Value));
         return command.ExecuteScalar() is not null;
-    }
-
-    private void EnsureAllowed(string scope, string root, string project)
-    {
-        string indexPath = Path.Combine(Runtime, ".local", "activations.json");
-        using var index = JsonDocument.Parse(File.ReadAllText(indexPath));
-        JsonElement activations = index.RootElement.GetProperty("activations");
-        string expected = Path.Combine(root, ".governance", ".local", "activation.json");
-        if (!activations.TryGetProperty(scope, out var entry) ||
-            !string.Equals(entry.GetProperty("activationPath").GetString(), expected, PathComparison) || !File.Exists(expected))
-            throw new InvalidOperationException("The VAW installation no longer owns this scope.");
-        bool workspace = entry.GetProperty("type").GetString() == "workspace";
-        if (workspace ? !string.Equals(Path.GetDirectoryName(project), root, PathComparison) :
-            !project.Equals(root, PathComparison))
-            throw new InvalidOperationException("This repository is outside the selected VAW installation.");
-        foreach (var candidate in activations.EnumerateObject())
-        {
-            JsonElement item = candidate.Value;
-            string? ancestor = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(item.GetProperty("activationPath").GetString())));
-            if (ancestor is null || (!project.Equals(ancestor, PathComparison) &&
-                !project.StartsWith(Path.TrimEndingDirectorySeparator(ancestor) + Path.DirectorySeparatorChar, PathComparison))) continue;
-            if (item.TryGetProperty("paused", out var paused) && paused.ValueKind == JsonValueKind.True ||
-                item.TryGetProperty("skillsDisabled", out var disabled) && disabled.ValueKind == JsonValueKind.True ||
-                item.TryGetProperty("deleted", out var deleted) && deleted.ValueKind == JsonValueKind.True ||
-                item.TryGetProperty("deletionId", out var removal) && removal.ValueKind == JsonValueKind.String)
-                throw new InvalidOperationException("The VAW installation is paused or retired.");
-        }
     }
 
     internal static async Task<string> ReadGitAsync(string folder, string field, CancellationToken token)

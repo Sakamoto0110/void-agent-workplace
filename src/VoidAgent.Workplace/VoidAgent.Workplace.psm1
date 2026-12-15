@@ -442,6 +442,7 @@ function Resolve-VoidAgentWorkplaceBinding {
         [string]$ProfilesPath = (Join-Path $script:infrastructureRoot 'profiles'),
         [string]$WorkplacesPath = (Join-Path $script:infrastructureRoot 'workplaces'),
         [string[]]$PackageRoot = @(),
+        [string]$InspectionRoot,
         [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
     )
 
@@ -488,7 +489,10 @@ function Resolve-VoidAgentWorkplaceBinding {
     }
 
     $alignment = Get-VoidAgentWorkplaceProfileAlignment -Definition $definition -ProfilesPath $ProfilesPath `
-        -PlatformVersion (Get-VoidAgentRuntimePlatformVersion)
+        -PlatformVersion $(if ($InspectionRoot) {
+            if ($CompatibilityScope -ne 'Common' -or $PackageRoot.Count) { throw 'An external root is only valid for membership inspection.' }
+            (Read-VoidAgentVersion -Path (Join-Path $InspectionRoot 'version.json') -SchemaPath (Get-VoidAgentWorkplaceSchemaPath 'version')).version
+        } else { Get-VoidAgentRuntimePlatformVersion })
     $members = $alignment.Members
     $findings = [Collections.Generic.List[object]]::new()
     foreach ($finding in @($alignment.Findings)) { $findings.Add($finding) }

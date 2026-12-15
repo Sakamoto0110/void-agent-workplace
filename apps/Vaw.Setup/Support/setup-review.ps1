@@ -1,5 +1,5 @@
 function Read-SetupProjectReceipt([string]$Root) {
-    $path = Join-Path $Root '.governance/.local/project-setup.json'
+    $path = Join-Path (Get-VawProjectState $Root) 'project-setup.json'
     if (Test-Path -LiteralPath $path -PathType Leaf) { Read-SetupCatalogJson $path }
 }
 
@@ -7,6 +7,7 @@ function Read-SetupReviewPackage([string]$Root, [string]$Agent, [string]$Profile
     try {
         if (![IO.Path]::IsPathFullyQualified($Root)) { throw 'The package directory is missing or relative.' }
         $manifest = Read-SetupCatalogJson (Join-Path $Root 'void-package.json')
+        if ('worktree-closure' -cin $manifest.capabilities.id) { throw 'Retired package. Inspection is blocked.' }
         if ($manifest.agentId -cnotin 'codex','claude' -or ($Agent -and $manifest.agentId -cne $Agent) -or
             ($Profile -and $manifest.profileId -cne $Profile) -or ($Revision -and $manifest.profileRevision -cne $Revision) -or
             $manifest.profileId -cnotmatch '^[a-z0-9][a-z0-9-]*$' -or !$manifest.Contains('capabilities') -or !$manifest.Contains('skills')) {
@@ -44,9 +45,9 @@ function Get-SetupStandaloneReviewMember([string]$Root, $Receipt) {
 function Get-SetupWorkspaceReviewMembers($Target, $Selection, $Warnings) {
     $packages = @(foreach ($root in $Selection.packages) { Read-SetupReviewPackage $root })
     if (!$packages.Count) {
-        $layout = Invoke-Vaw 'Activate.ps1' @{Type='Workspace'; Root=$Target.root; ResolveOnly=$true}
-        if ($layout.status -cne 'resolved') { $Warnings.Add($layout.message); return }
-        foreach ($member in $layout.members) {
+        $verified = @(Get-VoidAgentScopeCatalog -InfrastructureRoot $runtime -Path $Target.root |
+            Where-Object { $_.ownerId -eq $Target.id -and $_.status -eq 'resolved' })
+        foreach ($member in $verified) {
             Get-SetupStandaloneReviewMember $member.root (Read-SetupProjectReceipt $member.root)
         }
         return
@@ -57,7 +58,7 @@ function Get-SetupWorkspaceReviewMembers($Target, $Selection, $Warnings) {
     $bound = $null
     if ($valid.Count -and $Selection.bindingsPath) {
         $embedded = Join-Path $valid[0].root 'project-binding/scripts/runtime'
-        $options = @{WorkplacePath=$Target.root; BindingsPath=$Selection.bindingsPath; CompatibilityScope='Common'}
+        $options = @{WorkplacePath=$Target.root; BindingsPath=$Selection.bindingsPath; CompatibilityScope='Common';InspectionRoot=$runtime}
         foreach ($name in 'Profiles','Workplaces') {
             $folder = Join-Path $Target.governancePath $name.ToLowerInvariant()
             if (!(Test-Path -LiteralPath $folder -PathType Container)) { $folder = Join-Path $embedded $name.ToLowerInvariant() }
@@ -158,12 +159,30 @@ function Get-SetupReviewRows($Member) {
                 selection='Enabled';state='unavailable';reason='This installed skill is outside the current catalog.'}
         }
     }
+    if ($Member.root) {
+        $effective = (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $Member.root).effective
+        $life = Get-VoidAgentActivationRestrictions -RuntimeRoot $runtime -Path $Member.root
+        foreach ($row in $catalog.skills) {
+            $reasons = @(
+                if ($life.paused) { 'Managed work paused' }
+                if (!$life.skillsEnabled) { 'Skills hidden' }
+                foreach ($rule in $effective) {
+                    if ($rule -ieq "block$($row.agent)" -or $rule -ceq "hide/$($row.agent)/$($row.name)" -or
+                        ($rule.StartsWith('deny/') -and $rule.Substring(5) -cin $row.capabilityIds)) { "Owner policy: $rule" }
+                }
+            )
+            if ($reasons.Count) { $row.reason = (@($reasons) + @($row.reason | Where-Object { $_ })) -join ' · ' }
+        }
+        foreach ($row in $catalog.capabilities) {
+            if ("deny/$($row.id)" -cin $effective) { $row.reason = "Owner policy excludes this capability. $($row.reason)" }
+        }
+    }
     $Member.version = Get-SetupPackageVersion $Member.packages
     $Member.capabilities = $catalog.capabilities
     $Member.skills = $catalog.skills
     $Member.warnings = @($warnings)
     $Member.adapters = @($valid | ForEach-Object { $_.manifest.agentId } | Sort-Object -Unique)
-    if ($Member.receipt.status -ceq 'completed' -and !$unknown -and $valid.Count) {
+    if (!$legacy -and $Member.receipt.status -ceq 'completed' -and !$unknown -and $valid.Count) {
         $destinations = @{}
         foreach ($package in $valid) { $destinations[$package.manifest.agentId] = $package.root }
         $Member.edit = @{bindingsPath=$Member.receipt.bindingsPath; remoteName=$Member.receipt.remoteName;
@@ -176,7 +195,7 @@ function Get-SetupReviewRows($Member) {
 function Get-SetupConfigurationReview($Target) {
     if ($Target.status -cne 'resolved') { throw 'Select an active registration.' }
     foreach ($module in 'Binding','Adapters','Filesystem','Workplace') {
-        Import-Module (Join-Path $runtime "src/VoidAgent.$module/VoidAgent.$module.psm1")
+        Import-Module (Join-Path $reader "src/VoidAgent.$module/VoidAgent.$module.psm1")
     }
     $warnings = [Collections.Generic.List[string]]::new()
     if ($Target.type -ceq 'workspace') {
@@ -185,16 +204,14 @@ function Get-SetupConfigurationReview($Target) {
     } else {
         $receipt = Read-SetupProjectReceipt $Target.root
         $members = @()
-        if (!$receipt) {
-            $parent = Split-Path -Parent $Target.root
-            $workplace = try { Resolve-VoidAgentInstallationTarget -InfrastructureRoot $runtime -Path $parent } catch { $null }
-            if ($workplace.type -ceq 'workspace') {
-                $selection = Read-SetupCatalogJson $workplace.activationPath
-                if ($selection.packages) {
-                    $workplace.governancePath = Join-Path $workplace.root '.governance'
-                    $members = @(Get-SetupWorkspaceReviewMembers $workplace $selection $warnings | Where-Object root -EQ $Target.root)
-                }
-            }
+        if (!$receipt -and $Target.setup -eq 'workspace') {
+            $workplace = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $Target.ownerId
+            $selection = Read-SetupCatalogJson $workplace.activationPath
+            $members = @(Get-SetupWorkspaceReviewMembers $workplace $selection $warnings | Where-Object {
+                $_.root -eq $Target.root -and $_.profileId -ceq $Target.profileId
+            })
+            if ($members.Count -ne 1) { throw 'The selected workspace no longer verifies this member. Refresh the list.' }
+            $warnings.Add("Packages are managed by $($Target.ownerId). Use Policies for individual restrictions. Deployment is on hold.")
         }
         if (!$members.Count) { $members = @(Get-SetupStandaloneReviewMember $Target.root $receipt) }
     }

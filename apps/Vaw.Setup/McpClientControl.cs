@@ -134,7 +134,8 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
         var build = folder?.Parent;
         if (!file.Exists || file.Name != "Vaw.Bridge.exe" || folder?.Name != "bridge" ||
             build?.Parent is not { } parent || !build.Name.StartsWith("VAW-Setup-", StringComparison.OrdinalIgnoreCase) ||
-            !SamePath(parent.FullName, Path.Combine(runtime, ".local", "vaw-setup", "windows-x64"))) return false;
+            !(SamePath(parent.FullName, Path.Combine(runtime, ".local", "vaw-setup", "windows-x64")) ||
+              SamePath(parent.FullName, Path.Combine(runtime, "tools", "vaw", "windows-x64")))) return false;
         var app = new FileInfo(Path.Combine(build.FullName, "Vaw.Setup.exe"));
         var server = new FileInfo(Path.Combine(folder.FullName, "Vaw.Bridge.dll"));
         FileSystemInfo[] members = [parent, build, folder, file, app, server];

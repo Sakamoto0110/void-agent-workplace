@@ -3,7 +3,7 @@ function Get-SetupAdditions($Plan) {
     if (!$Plan -or $request.operation -like 'workspace-members-*' -or
         !$Plan.profilesPath -or $Plan.profilesPath -ne (Join-Path $runtime 'profiles') -or
         !(Get-Command Copy-VoidAgentProjectDefinition -ErrorAction SilentlyContinue)) { return }
-    $workspace = Join-Path (Split-Path -Parent $Plan.repositoryRoot) '.governance/.local/activation.json'
+    $workspace = Join-Path (Get-VawProjectState (Split-Path -Parent $Plan.repositoryRoot)) 'activation.json'
     if ((Test-Path -LiteralPath $workspace -PathType Leaf) -and (Read-SetupCatalogJson $workspace).packages) { return }
     $managed = Join-Path $runtime 'profiles/managed-project/composition.json'
     if (!(Test-Path -LiteralPath $managed -PathType Leaf)) { return }

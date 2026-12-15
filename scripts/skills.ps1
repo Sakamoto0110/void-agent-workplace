@@ -50,7 +50,18 @@ try {
         exit 1
     }
     $result = Get-VoidAgentSkills -ProfilePath $binding.profilePath -Agent $Agent -Name $Name -InfrastructureRoot $root `
-        -SuppressSkills:(!$lifecycle.skillsEnabled)
+        -SuppressSkills:(!$lifecycle.skillsEnabled) -IncludeSelection
+    $policy = Get-VoidAgentOwnerPolicy -Path $binding.repositoryRoot -RuntimeRoot $root
+    $hidden = @(foreach ($skill in $result.skills) {
+        $reasons = @($policy.effective | Where-Object {
+            $_ -ieq "block$Agent" -or $_ -ceq "hide/$Agent/$($skill.name)" -or
+                ($_.StartsWith('deny/') -and $_.Substring(5) -cin $skill.capabilityIds)
+        })
+        if ($reasons.Count) { @{name=$skill.name; rules=$reasons} }
+    })
+    if ($Name -and $hidden.Count) { throw "Skill '$Name' is blocked by owner policy: $($hidden[0].rules -join ', ')." }
+    $result.skills = @($result.skills | Where-Object { $_.name -cnotin @($hidden | ForEach-Object { $_.name }) })
+    $result | Add-Member -NotePropertyName suppressedByPolicy -NotePropertyValue $hidden
     $result | Add-Member -NotePropertyName lifecycle -NotePropertyValue $lifecycle
     $result | Add-Member -NotePropertyName bindingCompatibility -NotePropertyValue $binding.compatibility
     $availability = @(Get-VoidAgentCapabilityAvailability -CompositionPath $binding.compositionPath -RemoteIdentity $binding.remoteIdentity -HasGit -InfrastructureRoot $root |
@@ -61,6 +72,7 @@ try {
         "Profile: $($result.profileId)/$($result.profileRevision) | Agent: $Agent"
         'Binding compatibility: common requirements only; task routes must be checked before their operations.'
         if (!$lifecycle.skillsEnabled) { 'Skill discovery is disabled for this activation.' }
+        foreach ($entry in $hidden) { "Hidden: $($entry.name) ($($entry.rules -join ', '))" }
         if ($lifecycle.paused) { 'Managed operations are paused for this activation.' }
         if (-not $result.complete) { 'Result: incomplete; inspect the diagnostics below before using an affected skill.' }
         if ($Action -eq 'list') {

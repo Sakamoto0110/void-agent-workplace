@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 try {
     $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('/','\')
+    . (Join-Path $root 'src/VoidAgent.Filesystem/Storage.ps1')
     function PlainPath([string]$value) {
         $path = [IO.Path]::GetFullPath($value)
         for ($cursor = $path; $cursor; $cursor = [IO.Path]::GetDirectoryName($cursor)) {
@@ -14,7 +15,7 @@ try {
         return $path
     }
     $version = Get-Content -LiteralPath (PlainPath (Join-Path $root 'version.json')) -Raw | ConvertFrom-Json -AsHashtable
-    $contextPath = Join-Path $root '.local/installation.json'
+    $contextPath = Join-Path (Get-VawStateDirectory $root Selection) 'installation.json'
     if (-not (Test-Path -LiteralPath $contextPath -PathType Leaf)) {
         @{ status='installation_context_unconfigured'; repositoryRoot=$root; platformVersion=$version.version; message='No local installation selection is configured. This is not evidence of corruption. Use an explicitly authorized installation or project binding; do not create one automatically.' } | ConvertTo-Json -Depth 8
         exit 4
@@ -32,7 +33,7 @@ try {
         exit 12
     }
     if ($version.version -cne $active.platformVersion) { throw 'The selected platform version does not match this installation.' }
-    $windowPath = Join-Path $root '.local/maintenance-window.json'
+    $windowPath = Join-Path (Get-VawStateDirectory $root Selection) 'maintenance-window.json'
     if (Test-Path -LiteralPath $windowPath -PathType Leaf) {
         $window = Get-Content -LiteralPath (PlainPath $windowPath) -Raw | ConvertFrom-Json -AsHashtable
         $result.maintenanceState=$window.status

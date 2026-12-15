@@ -3,7 +3,7 @@ Read-only installation status. Prints one compact JSON object; it never creates,
 
   vaw.ps1 installation status [-InfrastructureRoot <root>] [-ActivationPath <file>] [-Detail <section>] [-IfNotChanged <etag>]
 
-Without a path it follows the local selection (.local/installation.json) from this checkout, or from the
+Without a path it follows the local selection (installations/installation.json or the legacy selector) from this checkout, or from the
 installed package that contains this script. -Detail returns one section in full (references, packages,
 registry, tree). -IfNotChanged returns {"unchanged":true} when the brief has the same etag.
 
@@ -63,6 +63,19 @@ try {
     # --- locate the selection
     $here = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\', '/')
     $isSource = Test-Path -LiteralPath (Join-Path $here 'version.json') -PathType Leaf
+    $storageRoot = if ($isSource) { $here } else { Join-Path $PSScriptRoot 'runtime' }
+    $storageReader = Join-Path $storageRoot 'src/VoidAgent.Filesystem/Storage.ps1'
+    if (Test-Path -LiteralPath $storageReader -PathType Leaf) { . $storageReader }
+    else {
+        # A copied legacy status script can still report retained and bare contexts.
+        function Get-VawStateDirectory([string]$Root, [string]$Kind) {
+            if ($Kind -ne 'Selection' -or (Test-Path -LiteralPath (Join-Path $Root 'installations/installation.json')) -or
+                (Test-Path -LiteralPath (Join-Path $Root 'installations/maintenance-window.json'))) {
+                throw 'A full storage reader is required to inspect this installation.'
+            }
+            Join-Path $Root '.local'
+        }
+    }
     $activation = $null; $contextRoot = $null
     if ($ActivationPath) { $activation = PlainPath $ActivationPath }
     else {
@@ -74,7 +87,7 @@ try {
             for ($i = 0; $i -lt 12 -and $cursor; $i++) { $cursor = [IO.Path]::GetDirectoryName($cursor); if ($cursor) { $starts.Add($cursor) } }
         }
         foreach ($start in $starts) {
-            $candidate = Join-Path $start '.local/installation.json'
+            $candidate = Join-Path (Get-VawStateDirectory $start Selection) 'installation.json'
             if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                 $contextRoot = [IO.Path]::GetFullPath($start).TrimEnd('\', '/')
                 $context = ReadJson $candidate
@@ -123,7 +136,7 @@ try {
 
     # --- maintenance window and the tree the selection names
     $window = 'none'
-    $windowPath = Join-Path $activeRoot '.local/maintenance-window.json'
+    $windowPath = Join-Path (Get-VawStateDirectory $activeRoot Selection) 'maintenance-window.json'
     if (Test-Path -LiteralPath $windowPath -PathType Leaf) { $w = ReadJson $windowPath; $window = if ($w.ContainsKey('status')) { [string]$w.status } else { 'unknown' } }
     $treeVersion = $null
     $versionPath = Join-Path $activeRoot 'version.json'

@@ -198,8 +198,9 @@ internal sealed class BridgeWindow : Window
     {
         if (target.Type == "workspace")
         {
-            var listing = await client.RequestAsync("probe", new { path = target.Root, type = "Workspace" });
-            projects.ItemsSource = listing.Items("members").Select(row => row.Str("root")).ToArray();
+            var listing = await client.RequestAsync("list");
+            projects.ItemsSource = listing.Items("activations").Select(Installation.From)
+                .Where(row => row.OwnerId == target.Id && row.State == "resolved").Select(row => row.Root).ToArray();
         }
         else projects.ItemsSource = new[] { target.Root };
         projects.SelectedIndex = projects.Items.Count == 0 ? -1 : 0;

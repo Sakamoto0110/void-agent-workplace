@@ -56,7 +56,7 @@ function Get-ProjectOptions {
             if (!$registered -or $registered.id -cne $identity.id) { throw 'The project identity does not match its registration.' }
             $receipt = Read-SetupProjectReceipt $options.RepositoryPath
             if (!$registered.profileBinding -and !$receipt) {
-                $parent = Join-Path (Split-Path -Parent $options.RepositoryPath) '.governance/.local/activation.json'
+                $parent = Join-Path (Get-VawProjectState (Split-Path -Parent $options.RepositoryPath)) 'activation.json'
                 if (!(Test-Path -LiteralPath $parent) -or !(Read-SetupCatalogJson $parent).packages) {
                     $options.ProfileId = $identity.profileId
                 }
@@ -137,7 +137,7 @@ function Add-SetupAdapterCatalogs([hashtable]$Plan) {
         } else {
             $receipt = Read-SetupProjectReceipt $plan.repositoryRoot
             $saved = if ($receipt.profileId -ceq $plan.profileId -and $receipt.adapters) { $receipt.adapters[$adapter.id].destinationRoot }
-            $destination = $override ? $override : ($saved ? $saved : (Join-Path $plan.repositoryRoot ".governance/.local/packages/$($adapter.id)"))
+            $destination = $override ? $override : ($saved ? $saved : (Join-Path (Get-VawProjectState $plan.repositoryRoot) "packages/$($adapter.id)"))
             $action = if (Test-Path -LiteralPath (Join-Path $destination 'void-package.json') -PathType Leaf) {
                 if ($request.replace) { 'replace' } else { 'reuse' }
             } else { 'install' }
@@ -208,6 +208,10 @@ function Get-SetupProjectDiscovery([hashtable]$Options) {
 
 function Resolve-Installation {
     if ([string]$request.id -cnotmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { throw 'Select a valid installation ID.' }
+    if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
+        ($request.operation -in 'review-configuration','policy','inventory' -or $request.verb -eq 'check')) {
+        return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
+    }
     $target = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $request.id
     if ($target.status -notin 'resolved','deleted','deleting') { throw "Installation '$($request.id)' is $($target.status)." }
     if ($request.path -and !([IO.Path]::GetFullPath([string]$request.path)).Equals($target.root, [StringComparison]::OrdinalIgnoreCase)) {
@@ -237,7 +241,7 @@ function Get-WorkspaceMemberPlan {
         if ($plan.status -ne 'planned') { throw "Member '$member' cannot be configured in its current state." }
         $chosen = @($plan.adapterCatalogs | Where-Object { $_.id -cin $agents })
         $existing = @(foreach ($entry in (Get-VoidAgentLocalActivation -InfrastructureRoot $runtime).activations) {
-            if ($entry.type -eq 'project' -and $entry.activationPath -eq (Join-Path $member '.governance/.local/activation.json')) { $entry.id }
+            if ($entry.type -eq 'project' -and $entry.activationPath -eq (Join-Path (Get-VawProjectState $member) 'activation.json')) { $entry.id }
         })
         [ordered]@{ root=$member; profile=$plan.profileId; revision=$plan.profileRevision; existingId=($existing -join '');
             capabilities=@($plan.capabilityIds); local=($plan.bindingKind -ceq 'local'); excludedSkills=@($plan.excludedSkills | Where-Object { $_ }); destinations=@($chosen | ForEach-Object destination);
@@ -270,23 +274,36 @@ function Get-setupInventory([string]$Root) {
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable -Depth 32
     $runtime = Get-Folder $RuntimeRoot
-    Import-Module (Join-Path $runtime 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+    $reader = $runtime
+    $legacy = !(Test-Path -LiteralPath (Join-Path $runtime 'src/VoidAgent.Activation/Resolution.ps1'))
+    if ($legacy) {
+        # A portable 0.17 UI may inspect a selected 0.16 runtime. Do not write
+        # new-format policy into an older registry or activate its packages.
+        $reader = @((Join-Path $PSScriptRoot '../runtime'), (Join-Path $PSScriptRoot '../../..')) |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_ 'src/VoidAgent.Activation/Resolution.ps1') } |
+            Select-Object -First 1
+        if (!$reader) { throw 'Open a complete 0.17 installation to inspect this legacy runtime.' }
+        $reader = [IO.Path]::GetFullPath($reader)
+        if ($request.apply -or $request.operation -in 'activate-project','activate-workspace','workspace-members-apply','initialize-git' -or
+            ($request.operation -eq 'lifecycle' -and $request.verb -ne 'check')) {
+            throw 'This older runtime supports inspection only. Select a qualified 0.17 installation to make changes.'
+        }
+    }
+    . (Join-Path $reader 'src/VoidAgent.Filesystem/Storage.ps1')
+    Import-Module (Join-Path $reader 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
     $result = switch -CaseSensitive ($request.operation) {
         'list' {
             $version = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
-            $index = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime
-            $entries = @(foreach ($entry in $index.activations) {
+            $filter = @{InfrastructureRoot=$runtime}
+            if ($request.path) { $filter.Path = Get-Folder $request.path }
+            $items = @(Get-VoidAgentScopeCatalog @filter)
+            $entries = @(foreach ($entry in $items) {
                 try {
-                    $record = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $entry.id
+                    $record = $entry
                     $record.platformVersion = $version
                     if ($record.status -eq 'resolved') {
-                        $effective = Get-VoidAgentActivationRestrictions -Path $record.root -RuntimeRoot $runtime
-                        $record.paused = $effective.paused
-                        $record.skillsEnabled = $effective.skillsEnabled
-                        if (Get-Command Get-VoidAgentOwnerPolicy -ErrorAction SilentlyContinue) {
-                            $record.rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $record.root).effective
-                        }
-                        $selection = Get-Content -LiteralPath $record.activationPath -Raw | ConvertFrom-Json -AsHashtable
+                        if ($legacy) { $record.reasons += 'Inspection only. The selected runtime predates 0.17.' }
+                        $selection = if ($record.selectionPath) { Read-SetupCatalogJson $record.selectionPath }
                         $record.platformVersion = if ($selection.platformVersion) { $selection.platformVersion } else { $version }
                         if ($record.installedSelection) { $record.setup = 'selected_packages' }
                         $receipt = if ($record.type -ceq 'project') { Read-SetupProjectReceipt $record.root }
@@ -305,7 +322,13 @@ try {
                     $entry
                 }
             })
-            @{status='listed'; version=$version; activations=$entries}
+            $sorted = @(foreach ($top in $entries | Where-Object { !$_.ownerId } | Sort-Object id) {
+                $children = @($entries | Where-Object ownerId -CEQ $top.id | Sort-Object id)
+                $top.childCount = $children.Count
+                $top
+                $children
+            })
+            @{status='listed'; version=$version; activations=$sorted; inspectionOnly=$legacy}
         }
         'policy' {
             $target = Resolve-Installation
@@ -318,6 +341,19 @@ try {
                 Set-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $target.root -Id $target.id -ExpectedToken $request.token -Rules $request.rules
             } else { Get-VoidAgentOwnerPolicy -RuntimeRoot $runtime -Path $target.root }
             $registry = Read-SetupCatalogJson (Join-Path $runtime 'capabilities/registry.json')
+            if ($target.type -eq 'project' -and $target.selectionPath) {
+                $selection = Read-SetupCatalogJson $target.selectionPath
+                $packages = if ($target.setup -eq 'workspace') {
+                    foreach ($path in $selection.packages) { Read-SetupReviewPackage $path }
+                } else { Get-SetupReceiptPackages (Read-SetupProjectReceipt $target.root) }
+                $policy.skillOptions = @(foreach ($package in $packages) {
+                    if (!$package.manifest -or $package.manifest.profileId -cne $target.profileId) { continue }
+                    foreach ($name in $package.manifest.skills) {
+                        if ($name -cne 'project-binding') { "hide/$($package.manifest.agentId)/$name" }
+                    }
+                })
+            }
+            $policy.inspectionOnly = $legacy
             $policy.options = @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
                 ForEach-Object id | Sort-Object -Unique)
             $policy
@@ -456,6 +492,7 @@ try {
             $receipts = @(foreach ($member in $plan.members) {
                 try {
                     $options = @{Type='Project'; Root=$member.root; Adapter=$plan.agents; ProfileId=$member.profile;
+                        WorkspaceOwnerId=$registered.activation.id;
                         ProfileRevision=$member.revision; Capability=$member.capabilities}
                     if ($member.local) { $options.Local = $true }
                     if ($member.excludedSkills) { $options.ExcludedSkill = $member.excludedSkills }
@@ -479,8 +516,15 @@ try {
             }
             if ($verb -notin 'pause','disable','resume','check') { throw 'Unsupported lifecycle action.' }
             $options = @{ Id=$target.id }
+            if ($verb -eq 'check') {
+                if ($target.type -eq 'project') { $options.RepositoryPath=$target.root } else { $options.WorkspacePath=$target.root }
+            }
             if ($verb -eq 'disable') { $verb = 'pause'; $options.All = $true }
-            Invoke-Vaw 'vaw.ps1' $options @($verb)
+            if ($legacy) {
+                $options.InfrastructureRoot = $runtime
+                $output = & (Join-Path $reader 'vaw.ps1') check @options
+                ($output -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable -Depth 50
+            } else { Invoke-Vaw 'vaw.ps1' $options @($verb) }
         }
         'removal' {
             $target = Resolve-Installation
@@ -496,7 +540,9 @@ try {
                     $options.PurgePath = [string]$request.confirmedPath
                 }
             }
-            Invoke-VoidAgentActivationLifecycle @options
+            $preview=Invoke-VoidAgentActivationLifecycle @options
+            $preview.inspectionOnly=$true
+            $preview
         }
         'inventory' {
             $target = Resolve-Installation

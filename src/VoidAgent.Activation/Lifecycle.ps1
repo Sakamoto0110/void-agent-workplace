@@ -1,3 +1,8 @@
+# This release is inspection-first. Removing a legacy marker cannot enable cutover.
+function Assert-VawTransitionAllowed([string]$Action) {
+    throw "VAW stabilization hold: '$Action' is suspended. Use read-only checks and plans."
+}
+
 function Get-LifecycleInfrastructureRoot([string]$RuntimeRoot) {
     $root = Get-ActivationPath ([IO.Path]::GetFullPath($RuntimeRoot))
     if ([IO.Path]::GetFileName($root) -ceq 'runtime' -and
@@ -19,7 +24,7 @@ function Get-VoidAgentActivationRestrictions {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RuntimeRoot)
 
     $infrastructure = Get-LifecycleInfrastructureRoot $RuntimeRoot
-    $indexPath = Get-ActivationPath (Join-Path $infrastructure '.local/activations.json')
+    $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
     $result = @{paused=$false; skillsEnabled=$true; removed=$false; deleting=$false}
     $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path, (Get-Location).ProviderPath))
@@ -70,7 +75,7 @@ function Invoke-VoidAgentActivationLifecycle {
 
     $infrastructure = Get-ActivationPath $InfrastructureRoot
     $id = $Id.ToLowerInvariant()
-    $indexPath = Get-ActivationPath (Join-Path $infrastructure '.local/activations.json')
+    $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
     $selected = $index.activations[$id]
     if (!$selected) { throw "No activation is registered as '$id'." }
@@ -108,6 +113,7 @@ function Invoke-VoidAgentActivationLifecycle {
             packagePaths=@($plan.packages | ForEach-Object { $_.path })
             purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
     }
+    if ($removing) { Assert-VawTransitionAllowed $Action }
     if ($Action -eq 'purge') {
         if ($root.Equals($infrastructure, $pathComparison) -or (Test-LifecycleDescendant $infrastructure $governance)) {
             throw 'Purge cannot remove governance from the VAW runtime itself.'
@@ -170,7 +176,7 @@ function Assert-LifecyclePurgeTarget($Index, [string]$Id, [string]$Governance) {
 }
 
 function Remove-LifecycleGovernance($Target, [string]$Root, [string]$Governance) {
-    $stagingRoot = Get-ActivationPath (Join-Path $Root '.local/vaw-deletions')
+    $stagingRoot = Get-ActivationPath (Join-Path $Root 'recovery/vaw-deletions')
     $staged = Get-ActivationPath (Join-Path $stagingRoot $Target.deletionId)
     if (Test-Path -LiteralPath $Governance) {
         if (Test-Path -LiteralPath $staged) { throw 'The deletion staging path is already occupied.' }

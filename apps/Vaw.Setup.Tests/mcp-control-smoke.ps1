@@ -94,7 +94,8 @@ try {
         }
         "PASS: $role registration detection, same-name protection, removal, re-registration and MCP handshake."
     }
-    if (Test-Path -LiteralPath (Join-Path $runtime '.local/setup-bridge/bridge.sqlite')) { throw 'The handshake wrote bridge traffic.' }
+    if ((Test-Path -LiteralPath (Join-Path $runtime 'mcp/bridge.sqlite')) -or
+        (Test-Path -LiteralPath (Join-Path $runtime '.local/setup-bridge/bridge.sqlite'))) { throw 'The handshake wrote bridge traffic.' }
 } finally {
     [Environment]::SetEnvironmentVariable('CODEX_HOME', $previousCodexProfile, 'Process')
     [Environment]::SetEnvironmentVariable('CLAUDE_CONFIG_DIR', $previousClaudeProfile, 'Process')
