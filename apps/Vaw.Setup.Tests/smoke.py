@@ -1,5 +1,6 @@
 """Exercise packaged VAW Setup against isolated Git repositories and MCP peers."""
 
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import json
 import os
@@ -284,7 +285,10 @@ def exercise(package, folder, fixture, native_fixture):
         drifted_profile["revision"] = "999"
         profile_file.write_text(json.dumps(drifted_profile), encoding="utf-8")
         rejected = request("discover", path=str(project))
-        assert rejected["status"] == "error" and "different identity or revision" in rejected["message"]
+        assert rejected["status"] == "error" and "identity or revision" in rejected["message"], rejected.get("message")
+        assert receipt.read_bytes() == receipt_before
+        assert json.loads((project / ".governance/profile.json").read_bytes()) == marker
+        assert json.loads(profile_file.read_bytes()) == drifted_profile
     finally:
         profile_file.write_bytes(original_profile)
     preferred_root = runtime / "profiles"
@@ -334,6 +338,48 @@ def exercise(package, folder, fixture, native_fixture):
     assert all(member["capabilities"] and member["skills"] for member in workspace_config["members"])
     print("PASS: project and workspace activation", flush=True)
 
+    def revoke_during_poll(peer, chat, scope, root, pair):
+        # Stop the copied verifier after its real scope check. The owner must be
+        # able to disable the scope while it waits, before the poll touches seen.
+        guard = runtime / "scripts/bridge-scope.ps1"
+        original = guard.read_bytes()
+        ready = guard.parent / "check-ready"
+        release = guard.parent / "check-release"
+        before = b"    'allowed'"
+        assert original.count(before) == 1
+        gate = b"""
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'check-ready'), 'ready')
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'check-release'))) {
+        if ($timer.Elapsed.TotalSeconds -gt 10) { throw 'Fixture timeout.' }
+        Start-Sleep -Milliseconds 25
+    }
+"""
+        def last_seen():
+            with contextlib.closing(sqlite3.connect(runtime / "mcp/bridge.sqlite")) as db:
+                return db.execute("SELECT seen FROM member WHERE pair=? AND chat=?", (pair, chat)).fetchone()[0]
+
+        seen = last_seen()
+        try:
+            guard.write_bytes(original.replace(before, gate + before))
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                poll = pool.submit(peer.tool, "bridge_wait", expect_error=True, chat=chat, waitSeconds=0)
+                try:
+                    until = time.monotonic() + 18
+                    while not ready.exists() and not poll.done() and time.monotonic() < until:
+                        time.sleep(.05)
+                    assert ready.exists(), "Authorization did not reach the barrier."
+                    assert not administer("enable", scope, root, "false")
+                finally:
+                    release.touch()
+                result = poll.result()
+                assert "Enable the Claude and Codex bridge" in json.dumps(result), result
+            assert last_seen() == seen
+        finally:
+            guard.write_bytes(original)
+            assert administer("enable", scope, root, "true")
+        print("PASS: concurrent revocation before poll commit", flush=True)
+
     def round_trip(scope, root, retain, project, other, target, refuse_member=False):
         invite = administer("invite", scope, root, project, str(retain))
         with contextlib.ExitStack() as stack:
@@ -349,6 +395,8 @@ def exercise(package, folder, fixture, native_fixture):
             codex.tool("bridge_connect", chat=codex_chat, code=invite["Code"], worktree=str(project))
             claude.tool("bridge_connect", expect_error=True, chat=claude_chat, code=invite["Code"], worktree=str(other))
             claude.tool("bridge_connect", chat=claude_chat, code=invite["Code"], worktree=str(project))
+            if refuse_member:
+                revoke_during_poll(codex, codex_chat, scope, root, invite["Id"])
             text = "tracked ping" if retain else "temporary ping"
             assert codex.tool("bridge_ask", chat=codex_chat, requestId=request_id, message=text, waitSeconds=0)["state"] == "pending"
             queued = administer("history", scope, invite["Id"])[0]

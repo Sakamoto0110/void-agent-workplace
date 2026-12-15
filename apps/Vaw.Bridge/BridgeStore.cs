@@ -76,31 +76,31 @@ internal sealed partial class BridgeStore(string vawRoot)
         string project = await ReadGitAsync(checkout, "--show-toplevel", token);
         string common = await ReadGitAsync(checkout, "--git-common-dir", token);
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        string pair;
-        bool reconnecting;
-        using (var query = Sql(db, tx, """
-            SELECT p.id,p.scope,p.scope_root,p.project,p.repository,p.invite_until,m.chat,peer.chat
-            FROM pairing p
-            LEFT JOIN member m ON m.pair=p.id AND m.role=$role
-            LEFT JOIN member peer ON peer.pair=p.id AND peer.role<>$role
-            WHERE p.enabled=1 AND (p.invite_hash=$hash OR ($empty=1 AND m.chat=$chat))
-            ORDER BY p.rowid DESC LIMIT 1
-            """, ("$role",role), ("$hash",Hash(code.Trim().ToUpperInvariant())),
-            ("$empty",string.IsNullOrWhiteSpace(code)), ("$chat",chat.ToString())))
-        using (var record = query.ExecuteReader())
+        PairTarget InvitationTarget(SqliteTransaction? tx)
         {
-            if (!record.Read() || !record.GetString(4).Equals(common, PathComparison))
-                throw new InvalidOperationException("The invitation or Git repository does not match.");
-            pair = record.GetString(0);
-            EnsureAllowed(record.GetString(1), record.GetString(2), record.GetString(3));
-            RequireEnabled(db, tx, record.GetString(1), record.GetString(2), record.GetString(3));
-            reconnecting = GetText(record, 6) == chat.ToString();
-            if (!reconnecting && (GetText(record, 6) is not null || GetText(record, 7) == chat.ToString()))
-                throw new InvalidOperationException("This invitation already has a participant for this role.");
-            if (!reconnecting && string.CompareOrdinal(record.GetString(5), Now()) < 0)
-                throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
+            using (var query = Sql(db, tx, """
+                SELECT p.id,p.scope,p.scope_root,p.project,p.repository,p.invite_until,m.chat,peer.chat
+                FROM pairing p
+                LEFT JOIN member m ON m.pair=p.id AND m.role=$role
+                LEFT JOIN member peer ON peer.pair=p.id AND peer.role<>$role
+                WHERE p.enabled=1 AND (p.invite_hash=$hash OR ($empty=1 AND m.chat=$chat))
+                ORDER BY p.rowid DESC LIMIT 1
+                """, ("$role",role), ("$hash",Hash(code.Trim().ToUpperInvariant())),
+                ("$empty",string.IsNullOrWhiteSpace(code)), ("$chat",chat.ToString())))
+            using (var record = query.ExecuteReader())
+            {
+                if (!record.Read() || !record.GetString(4).Equals(common, PathComparison))
+                    throw new InvalidOperationException("The invitation or Git repository does not match.");
+                bool reconnecting = GetText(record, 6) == chat.ToString();
+                if (!reconnecting && (GetText(record, 6) is not null || GetText(record, 7) == chat.ToString()))
+                    throw new InvalidOperationException("This invitation already has a participant for this role.");
+                if (!reconnecting && string.CompareOrdinal(record.GetString(5), Now()) < 0)
+                    throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
+                return new(record.GetString(0), record.GetString(1), record.GetString(2), record.GetString(3));
+            }
         }
+        using var tx = BeginAuthorized(db, InvitationTarget, out var target);
+        string pair = target.Pair;
         if (role == "claude" && ReadDesktopLink(db, tx, pair) is { } desktop && desktop.Chat != chat)
             throw new InvalidOperationException("Use the Claude chat identity supplied by VAW Setup.");
         using var update = Sql(db, tx, """
@@ -116,8 +116,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     {
         CheckText(request, text);
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        CheckMember(db, tx, pair, role, chat);
+        using var tx = BeginMember(db, pair, role, chat);
         using var hasPeer = Sql(db, tx, "SELECT 1 FROM member WHERE pair=$pair AND role<>$role", ("$pair",pair), ("$role",role));
         if (hasPeer.ExecuteScalar() is null)
             throw new InvalidOperationException("The other chat has not joined this pairing.");
@@ -136,8 +135,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     public BridgeResponse Poll(string pair, string role, Guid chat, Guid? request)
     {
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        CheckMember(db, tx, pair, role, chat);
+        using var tx = BeginMember(db, pair, role, chat);
         if (request is Guid id)
         {
             string? answer;
@@ -186,8 +184,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     {
         CheckText(request, text);
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        CheckMember(db, tx, pair, role, chat);
+        using var tx = BeginMember(db, pair, role, chat);
         using var update = Sql(db, tx, """
             UPDATE message SET replied=COALESCE(replied,$now), answer=CASE WHEN replied IS NULL THEN $text ELSE answer END,
             answer_hash=$digest, question=CASE WHEN (SELECT keep_text FROM pairing WHERE id=$pair)=1 THEN question ELSE NULL END
@@ -216,8 +213,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     public void Leave(string pair, string role, Guid chat)
     {
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        CheckMember(db, tx, pair, role, chat);
+        using var tx = BeginMember(db, pair, role, chat);
         using var command = Sql(db, tx, """
             UPDATE pairing SET enabled=0,invite_hash=NULL WHERE id=$pair;
             UPDATE message SET
@@ -239,16 +235,28 @@ internal sealed partial class BridgeStore(string vawRoot)
             FROM pairing p LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
             LEFT JOIN member a ON a.pair=p.id AND a.role='claude' WHERE scope=$scope ORDER BY p.rowid DESC
             """, ("$scope",scope));
-        using var records = command.ExecuteReader();
         var pairs = new List<Pairing>();
-        while (records.Read())
+        using (var records = command.ExecuteReader())
         {
-            if (!records.GetString(12).Equals(root, PathComparison)) continue;
-            bool allowed = records.GetBoolean(9) && IsAllowed(scope, root, records.GetString(2)) &&
-                BridgeEnabled(db, null, scope, root, records.GetString(2));
-            pairs.Add(new(records.GetString(0), records.GetString(1), records.GetString(2), records.GetString(3),
-                GetText(records,4), GetText(records,5), GetText(records,6), GetText(records,7), records.GetString(8),
-                allowed, records.GetBoolean(10), records.GetInt32(11)));
+            while (records.Read())
+            {
+                if (!records.GetString(12).Equals(root, PathComparison)) continue;
+                pairs.Add(new(records.GetString(0), records.GetString(1), records.GetString(2), records.GetString(3),
+                    GetText(records,4), GetText(records,5), GetText(records,6), GetText(records,7), records.GetString(8),
+                    records.GetBoolean(9), records.GetBoolean(10), records.GetInt32(11)));
+            }
+        }
+
+        // Status is a snapshot. Verify each project once per list, outside the reader.
+        var allowed = new Dictionary<string, bool>(StringComparer.Ordinal);
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            var pair = pairs[i];
+            if (!pair.Enabled) continue;
+            if (!allowed.TryGetValue(pair.Project, out bool granted))
+                allowed[pair.Project] = granted = IsAllowed(scope, root, pair.Project);
+            if (!granted || !BridgeEnabled(db, null, scope, root, pair.Project))
+                pairs[i] = pair with { Enabled = false };
         }
         return pairs;
     }
@@ -382,21 +390,57 @@ internal sealed partial class BridgeStore(string vawRoot)
         }
     }
 
-    private void CheckMember(SqliteConnection db, SqliteTransaction tx, string pair, string role, Guid chat)
+    private readonly record struct PairTarget(string Pair, string Scope, string Root, string Project);
+
+    // No reader or SQLite transaction may survive across the external policy check.
+    // Repeat the original selection under the write lock so a concurrent revocation,
+    // expired invitation or participant change takes effect before any mutation.
+    private SqliteTransaction BeginAuthorized(SqliteConnection db, Func<SqliteTransaction?, PairTarget> select,
+        out PairTarget target)
     {
-        using (var query = Sql(db, tx, """
-            SELECT scope,scope_root,project FROM pairing p JOIN member m ON m.pair=p.id
-            WHERE p.id=$pair AND enabled=1 AND role=$role AND chat=$chat
-            """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString())))
-        using (var record = query.ExecuteReader())
+        target = select(null);
+        RequireEnabled(db, null, target.Scope, target.Root, target.Project);
+        EnsureAllowed(target.Scope, target.Root, target.Project);
+        var tx = db.BeginTransaction();
+        try
         {
-            if (!record.Read()) throw new InvalidOperationException("Join an enabled pairing in VAW Setup.");
-            EnsureAllowed(record.GetString(0), record.GetString(1), record.GetString(2));
-            RequireEnabled(db, tx, record.GetString(0), record.GetString(1), record.GetString(2));
+            if (select(tx) != target)
+                throw new InvalidOperationException("The pairing changed during authorization. Try again.");
+            RequireEnabled(db, tx, target.Scope, target.Root, target.Project);
+            return tx;
         }
-        using var update = Sql(db, tx, "UPDATE member SET seen=$now WHERE pair=$pair AND role=$role",
-            ("$now",Now()), ("$pair",pair), ("$role",role));
-        update.ExecuteNonQuery();
+        catch
+        {
+            tx.Dispose();
+            throw;
+        }
+    }
+
+    private SqliteTransaction BeginMember(SqliteConnection db, string pair, string role, Guid chat)
+    {
+        PairTarget MemberTarget(SqliteTransaction? tx)
+        {
+            using var query = Sql(db, tx, """
+                SELECT scope,scope_root,project FROM pairing p JOIN member m ON m.pair=p.id
+                WHERE p.id=$pair AND enabled=1 AND role=$role AND chat=$chat
+                """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString()));
+            using var record = query.ExecuteReader();
+            if (!record.Read()) throw new InvalidOperationException("Join an enabled pairing in VAW Setup.");
+            return new(pair, record.GetString(0), record.GetString(1), record.GetString(2));
+        }
+        var tx = BeginAuthorized(db, MemberTarget, out _);
+        try
+        {
+            using var update = Sql(db, tx, "UPDATE member SET seen=$now WHERE pair=$pair AND role=$role",
+                ("$now",Now()), ("$pair",pair), ("$role",role));
+            update.ExecuteNonQuery();
+            return tx;
+        }
+        catch
+        {
+            tx.Dispose();
+            throw;
+        }
     }
 
     private bool IsAllowed(string scope, string root, string project)

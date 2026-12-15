@@ -12,25 +12,27 @@ internal sealed partial class BridgeStore
     public Guid QueueDesktopProbe(string scope, string root, string pair, DesktopLink? newLink = null)
     {
         using var db = Open();
-        using var tx = db.BeginTransaction();
-        string? claude;
-        using (var query = Sql(db, tx, """
-            SELECT p.project,p.invite_until,m.chat FROM pairing p
-            LEFT JOIN member m ON m.pair=p.id AND m.role='claude'
-            WHERE p.scope=$scope AND p.scope_root=$root COLLATE NOCASE AND p.id=$pair AND p.enabled=1
-            """, ("$scope",scope), ("$root",root), ("$pair",pair)))
-        using (var record = query.ExecuteReader())
+        string? claude = null;
+        PairTarget ProbeTarget(SqliteTransaction? tx)
         {
-            if (!record.Read()) throw new InvalidOperationException("Choose an active pairing for this installation.");
-            string project = record.GetString(0);
-            EnsureAllowed(scope, root, project);
-            RequireEnabled(db, tx, scope, root, project);
-            claude = GetText(record, 2);
-            if (newLink is not null && (claude is not null || string.CompareOrdinal(record.GetString(1), Now()) < 0))
-                throw new InvalidOperationException("The desktop link requires a fresh invitation.");
-            if (newLink is null && claude is null)
-                throw new InvalidOperationException("Wait for the Claude chat to join before sending another ping.");
+            using (var query = Sql(db, tx, """
+                SELECT p.project,p.invite_until,m.chat FROM pairing p
+                LEFT JOIN member m ON m.pair=p.id AND m.role='claude'
+                WHERE p.scope=$scope AND p.scope_root=$root COLLATE NOCASE AND p.id=$pair AND p.enabled=1
+                """, ("$scope",scope), ("$root",root), ("$pair",pair)))
+            using (var record = query.ExecuteReader())
+            {
+                if (!record.Read()) throw new InvalidOperationException("Choose an active pairing for this installation.");
+                string project = record.GetString(0);
+                claude = GetText(record, 2);
+                if (newLink is not null && (claude is not null || string.CompareOrdinal(record.GetString(1), Now()) < 0))
+                    throw new InvalidOperationException("The desktop link requires a fresh invitation.");
+                if (newLink is null && claude is null)
+                    throw new InvalidOperationException("Wait for the Claude chat to join before sending another ping.");
+                return new(pair, scope, root, project);
+            }
         }
+        using var tx = BeginAuthorized(db, ProbeTarget, out _);
 
         using (var schema = Sql(db, tx, """
             CREATE TABLE IF NOT EXISTS desktop_link(pair TEXT PRIMARY KEY, conversation TEXT NOT NULL, chat TEXT NOT NULL);
