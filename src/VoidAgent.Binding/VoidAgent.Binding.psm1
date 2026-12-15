@@ -5,7 +5,7 @@ if (-not (Test-Path -LiteralPath $filesystemModule -PathType Leaf)) {
     $filesystemModule = Join-Path $PSScriptRoot 'runtime\src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1'
 }
 Import-Module $filesystemModule -Force
-$activationModule = Join-Path (Split-Path -Parent (Split-Path -Parent $filesystemModule)) 'VoidAgent.Activation/VoidAgent.Activation.psm1'
+$registrationModule = Join-Path (Split-Path -Parent (Split-Path -Parent $filesystemModule)) 'VoidAgent.Registration/VoidAgent.Registration.psm1'
 
 function Read-VoidAgentBindingJson {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -407,7 +407,7 @@ function Resolve-VoidAgentBinding {
 
     $local = $null
     if (!$RemoteOnly -and (Test-Path -LiteralPath (Join-Path $context.Root '.governance/.local/activation.json') -PathType Leaf)) {
-        Import-Module $activationModule
+        Import-Module $registrationModule
         $activation = Get-VoidAgentProjectActivation -RepositoryRoot $context.Root
         if ($activation -and $activation.profileBinding) { $local = $activation.profileBinding }
     }
@@ -552,7 +552,7 @@ function Register-VoidAgentBinding {
     $context = Get-VoidAgentRepositoryContext -RepositoryPath $RepositoryPath
     if ($Local) {
         if ($RemoteName) { throw 'Choose a local binding or a Git remote.' }
-        Import-Module $activationModule
+        Import-Module $registrationModule
         $activation = Get-VoidAgentProjectActivation -RepositoryRoot $context.Root
         if (!$activation) { throw 'Register the standalone project activation before binding a local profile.' }
         $chosen = Read-VoidAgentProfile -ProfilesPath $ProfilesPath -ProfileId $ProfileId

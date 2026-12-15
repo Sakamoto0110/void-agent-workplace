@@ -717,15 +717,9 @@ try {
         Assert-True ($source.IndexOf($name, [StringComparison]::OrdinalIgnoreCase) -lt 0) "The workplace module names '$name'."
     }
 
-    # Concrete consumer definitions belong to external workspace configuration.
-    foreach ($directory in @('profiles', 'workplaces')) {
-        $sourceDirectory = Join-Path $root $directory
-        # An empty result from 'if' assigns $null, so the array is built around it.
-        $consumerFiles = @(if (Test-Path -LiteralPath $sourceDirectory) {
-            Get-ChildItem -LiteralPath $sourceDirectory -Filter '*.json' -Recurse -File
-        })
-        Assert-True ($consumerFiles.Count -eq 0) "Consumer definitions remain in the platform: $directory"
-    }
+    # Check the actual distribution boundary, including forced additions to the index.
+    . (Join-Path $PSScriptRoot 'Recovery/ProfileBoundary.ps1')
+    Assert-True (Assert-VawProfileBoundary $root) 'A private definition entered the publication set.'
 
     Write-Output "PASS: $script:assertions workplace binding assertions"
 }

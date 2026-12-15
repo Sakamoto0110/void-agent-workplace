@@ -1,12 +1,3 @@
-function Get-LifecycleTargetRoot([string]$ActivationPath) {
-    $path = Get-ActivationPath $ActivationPath
-    $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $path))
-    if (!$root -or !(Join-Path $root '.governance/.local/activation.json').Equals($path, $pathComparison)) {
-        throw 'The activation is outside its canonical governance location.'
-    }
-    return $root
-}
-
 function Get-LifecycleInfrastructureRoot([string]$RuntimeRoot) {
     $root = Get-ActivationPath ([IO.Path]::GetFullPath($RuntimeRoot))
     if ([IO.Path]::GetFileName($root) -ceq 'runtime' -and
