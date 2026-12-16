@@ -17,7 +17,16 @@ if (args is not [("codex" or "claude"), var runtime] || !Path.IsPathFullyQualifi
     return 2;
 }
 
-var tools = new ConversationTools(args[0], new BridgeStore(runtime));
+var store = new BridgeStore(runtime);
+FileStream lease;
+try { lease = store.AcquireBridgeLease(); }
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+{
+    Console.Error.WriteLine("VAW Bridge unavailable. Check maintenance state and access to the selected runtime.");
+    return 75;
+}
+using var serverLease = lease;
+var tools = new ConversationTools(args[0], store);
 var options = new McpServerOptions
 {
     ServerInfo = new Implementation { Name = "vaw-bridge", Version = "1.0.0" },

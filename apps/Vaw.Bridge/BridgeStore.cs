@@ -352,6 +352,23 @@ internal sealed partial class BridgeStore(string vawRoot)
 
     private SqliteConnection Open(bool create = false)
     {
+        var lease = AcquireBridgeLease();
+        try
+        {
+            var connection = OpenDatabase(create);
+            // Share the maintenance barrier with Setup until the connection itself is disposed.
+            connection.Disposed += (_, _) => lease.Dispose();
+            return connection;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private SqliteConnection OpenDatabase(bool create)
+    {
         if (create) Directory.CreateDirectory(Path.GetDirectoryName(Database)!);
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {

@@ -98,3 +98,82 @@ skill sources and route authorities before assembling the first adapter.
 Check both installed catalogs, individual and workspace health, and the
 consumer entrypoint with its own durable authority selection. Validate native
 writes and checkpoint recovery in an isolated view while maintaining all holds.
+
+## Offline maintenance after native writes
+
+These controls cover separate failure modes. A successful check never switches
+the active installation or releases the deployment hold.
+
+### Bridge writers
+
+The updated server holds a shared lease for its lifetime. Each Setup or Bridge
+SQLite connection also holds a shared lease until disposal. The lease lives at
+`mcp/bridge.lock`. The existence of this file says nothing about its lock state.
+The server checks the pause both before and after acquiring the lease. It exits
+with code 75 before MCP initialization when entry is refused. An existing
+maintenance record must be unique, readable and completed. A dedicated Bridge
+pause also blocks entry independently of that record.
+
+Dot-source `scripts/bridge-maintenance.ps1` from the controller of a separately
+authorized transition. Keep one unique operation ID with its recovery evidence.
+`Enter-VawBridgeMaintenance` writes `installations/bridge.pause` before requesting
+an exclusive lease. If a reader still holds the lock, keep the pause, drain the
+reader and retry with the same ID. A marker alone is insufficient. Hold the
+returned stream throughout capture, verification and the transition. On failure
+dispose the stream, retain the pause and record the recovery point. Only an
+explicit release using the matching live lease and ID through
+`Exit-VawBridgeMaintenance` retires the marker. An incomplete marker requires
+manual reconciliation.
+
+Existing executables without this protocol require a separate startup barrier.
+Inventory every configured executable and alternate entrypoint, close running
+processes and prevent those launch paths from starting again across controller
+restarts. In a disposable copy, an exact launcher can be parked at a unique
+same-directory path after recording its digest. Verify that both role launches
+fail, then restore only to an unoccupied original path and recheck the digest.
+This covers the tested executable path only. It cannot stop an alternate copy,
+a direct DLL invocation, an open Setup or a noncooperating SQLite writer.
+Independently obtain write exclusion on the database and sidecars before copying.
+Keep the historical packages and both freeze protections in place.
+
+### NTFS preservation
+
+The Windows probe in `tests/Recovery/acl_replay.py` accepts a trusted, hashed
+manifest of captured `classes`. Each record contains a `kind` of `dir` or
+`file`, a `count` and a Base64 `descriptor` containing the original binary
+owner, group and DACL. Use a fresh, private directory on the destination volume.
+The probe refuses an owner or group mismatch, sets the DACL on new probes only
+and verifies the security descriptor including inheritance flags and ACE order.
+Recheck the descriptors independently after closing the process. Preserve
+unreadable originals. A per-class probe cannot certify an eventual per-path
+restore, SACLs or a different user's effective rights.
+
+### Paired return
+
+1. Use a prequalified inactive 0.16 tree with its own reader, selectors,
+   locations, profiles, bindings, freeze records and original package pins.
+   Reconcile new project registrations there before projecting changes. Verify
+   each absolute path against its own root, plus peer IDs, owners, profile
+   bytes and normalized configuration. Keep the complete 0.17 tree.
+2. Compare the two trees to their respective trusted checkpoints. The
+   `check_delta` helper in `scripts/native_return.py` rejects changes outside
+   an explicit file set. Pass decoded, schema-validated registries to
+   `project_registry`. It preserves the old locators and transfers only
+   compatible controls. Treat any membership, policy or identity mismatch as a
+   stop. Never silently clear a rule to force compatibility.
+3. Recover the latest committed database from a closed private copy including
+   WAL. Compare the complete schema and rows, check integrity and foreign keys,
+   and pin the resulting closed database digest independently of the target.
+4. Stage both files in the inactive tree. Check destination hashes immediately
+   before each atomic replacement. After an interruption accept only the
+   confirmed old or expected new hash for each file. A mixed pair stays
+   inactive. Repeat the checks and compare effective rules, lifecycle state and
+   configuration reviews through both readers before any selector change.
+5. Exercise the selector and restart in isolation. A real switch needs a new
+   production inventory and independent owner authorization. The native return
+   helper covers a narrower set of changes than a general downgrade.
+
+Run `tests/Recovery/BridgeMaintenance.Tests.ps1` with a new `-Fixture`, the
+updated `-Bridge` executable and `-SetupAssembly`. Run
+`python -I -B tests/Recovery/test_native_return.py` for projection and drift
+checks. The earlier mixed-generation preflight remains inspection-only.

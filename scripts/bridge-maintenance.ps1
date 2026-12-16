@@ -1,0 +1,56 @@
+# Dot-source in an offline transition controller. Hold the returned stream for
+# the entire storage operation. Closing the stream alone leaves the pause durable.
+function Enter-VawBridgeMaintenance {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][guid]$Operation)
+    $ErrorActionPreference='Stop'
+    if (![IO.Path]::IsPathFullyQualified($RuntimeRoot) -or $Operation -eq [guid]::Empty) { throw 'Expected an absolute runtime and an operation ID.' }
+    $root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
+    if (!(Test-Path -LiteralPath "$root/vaw.ps1" -PathType Leaf) -or
+        (Get-Content -LiteralPath "$root/version.json" -Raw | ConvertFrom-Json).version -cne '0.17.0.0') {
+        throw 'This protocol requires a verified 0.17 runtime and compatible Bridge binaries.'
+    }
+    for ($parent=[IO.DirectoryInfo]::new($root); $parent; $parent=$parent.Parent) {
+        if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked runtime path.' }
+    }
+    $pause=Join-Path $root 'installations/bridge.pause'
+    $lock=Join-Path $root 'mcp/bridge.lock'
+    $receipt=Join-Path $root "installations/bridge-$Operation.released"
+    foreach ($path in "$root/installations","$root/mcp",$pause,$lock,$receipt) {
+        if ([IO.FileInfo]::new($path).LinkTarget -or [IO.DirectoryInfo]::new($path).LinkTarget) { throw 'Linked maintenance path.' }
+    }
+    if (Test-Path -LiteralPath $receipt) { throw 'Use a new operation ID.' }
+    [void][IO.Directory]::CreateDirectory("$root/installations")
+    if (![IO.File]::Exists($pause)) {
+        $file=[IO.File]::Open($pause,'CreateNew','Write','None')
+        try {
+            $file.Write([Text.Encoding]::ASCII.GetBytes($Operation.ToString()))
+            $file.Flush($true)
+        } finally { $file.Dispose() }
+    }
+    if ([IO.File]::ReadAllText($pause) -cne $Operation.ToString()) { throw 'Another maintenance owner holds the pause.' }
+    [void][IO.Directory]::CreateDirectory("$root/mcp")
+    $lease=[IO.File]::Open($lock,'OpenOrCreate','ReadWrite','None')
+    try {
+        if ([IO.File]::ReadAllText($pause) -cne $Operation.ToString() -or [IO.File]::Exists($receipt)) {
+            throw 'The maintenance owner changed while waiting.'
+        }
+        return [pscustomobject]@{Stream=$lease; Pause=$pause; Receipt=$receipt; Operation=$Operation}
+    } catch { $lease.Dispose(); throw }
+}
+
+function Exit-VawBridgeMaintenance {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Lease, [Parameter(Mandatory)][guid]$Operation)
+    $ErrorActionPreference='Stop'
+    if (!$Lease.Stream.CanWrite -or $Lease.Operation -ne $Operation) { throw 'A matching live exclusive lease is required.' }
+    $root=[IO.Directory]::GetParent($Lease.Stream.Name).Parent.FullName
+    $pause=Join-Path $root 'installations/bridge.pause'
+    $receipt=Join-Path $root "installations/bridge-$Operation.released"
+    if ($Lease.Stream.Name -ne (Join-Path $root 'mcp/bridge.lock') -or $pause -ne $Lease.Pause -or
+        $receipt -ne $Lease.Receipt -or [IO.File]::ReadAllText($pause) -cne $Operation.ToString()) {
+        throw 'Refusing to release a different maintenance pause.'
+    }
+    [IO.File]::Move($pause,$receipt)
+    $Lease.Stream.Dispose()
+}
