@@ -48,6 +48,7 @@ function Set-VoidAgentOwnerPolicy {
         [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ExpectedToken,
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Rules)
     $root = Get-LifecycleInfrastructureRoot $RuntimeRoot
+    Assert-VawWritableGeneration $root
     $allowed = @('readOnly','protectRemoval','protectPackages','blockCodex','blockClaude')
     $registry = Read-ActivationMap (Join-Path $root 'capabilities/registry.json')
     $allowed += @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
@@ -89,6 +90,7 @@ function Set-VoidAgentOwnerPolicy {
 function Assert-VoidAgentPackagePolicy {
     param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][string]$Path,
         [string[]]$Agents, [string[]]$Capabilities, [switch]$Replace)
+    Assert-VawWritableGeneration $RuntimeRoot
     $rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $RuntimeRoot -Path $Path).effective
     if ('readOnly' -cin $rules) { throw 'Owner policy blocks changes to this installation.' }
     if ($Replace -and 'protectPackages' -cin $rules) { throw 'Owner policy protects installed packages from replacement.' }

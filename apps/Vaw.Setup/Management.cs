@@ -125,7 +125,7 @@ public partial class MainWindow
 
     private async Task RefreshBridgeScopesAsync()
     {
-        if (readingScopes || !fresh || client is null) return;
+        if (readingScopes || inspectionOnly || !fresh || client is null) return;
         readingScopes = true;
         try
         {
@@ -134,7 +134,7 @@ public partial class MainWindow
             var store = new BridgeStore(runtime);
             var snapshot = await Task.Run(() => scopes.Select(item =>
                 (item, enabled: store.IsEnabled(item.Id, item.Root))).ToArray());
-            if (runtime != client?.Runtime || !fresh) return;
+            if (runtime != client?.Runtime || inspectionOnly || !fresh) return;
             string key = runtime + string.Join('|', snapshot.Select(row => $"{row.item} {row.enabled}"));
             if (lastScopes == key && BridgeScopes.Children.Count > 0) return;
             lastScopes = key;

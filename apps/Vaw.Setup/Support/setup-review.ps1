@@ -58,7 +58,7 @@ function Get-SetupWorkspaceReviewMembers($Target, $Selection, $Warnings) {
     $bound = $null
     if ($valid.Count -and $Selection.bindingsPath) {
         $embedded = Join-Path $valid[0].root 'project-binding/scripts/runtime'
-        $options = @{WorkplacePath=$Target.root; BindingsPath=$Selection.bindingsPath; CompatibilityScope='Common';InspectionRoot=$runtime}
+        $options = @{WorkplacePath=$Target.root; BindingsPath=$Selection.bindingsPath; CompatibilityScope='Common';InspectionRoot=$runtime;InspectionSelection=$Selection}
         foreach ($name in 'Profiles','Workplaces') {
             $folder = Join-Path $Target.governancePath $name.ToLowerInvariant()
             if (!(Test-Path -LiteralPath $folder -PathType Container)) { $folder = Join-Path $embedded $name.ToLowerInvariant() }

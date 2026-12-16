@@ -150,6 +150,22 @@ try {
             $ActivationPath = $resolved.selectionPath
         }
     }
+    if ($InfrastructureRoot -and (Get-VawGenerationContext $InfrastructureRoot).inspectionOnly) {
+        if (!$resolved -or !$resolved.inspectionOnly) { throw 'Inspection requires a verified registration or member.' }
+        $proof = if ($resolved['setup'] -ceq 'completed') {
+            Test-VawStandaloneGeneration $resolved.root
+        } else {
+            Test-VawGenerationInventory $InfrastructureRoot (Read-Map $resolved.selectionPath) -Full
+        }
+        $detail = if ($proof.full) { 'inventory_verified' } else { 'adapter_receipt_verified' }
+        [ordered]@{contractId='void.installation-check/1'; status='attention'; scope=$scope; target=$target
+            context=@{mode='inspection_only'; identity=@{id=$resolved.id; packageOwner=$resolved.packageOwner}}
+            checks=@{installation=@{state='attention';status='inspection_only'}
+                packages=@{state='working';status=$detail;detail=$proof}
+                skills=@{state='not_checked';status='older_adapters_not_executed'}}
+            capabilities=@()} | ConvertTo-Json -Depth 12
+        exit 10
+    }
     $context = [ordered]@{ mode = $(if ($installed) { 'installed_package' } else { 'source' }); registry = $null; activation = $null }
     $checks = [ordered]@{
         installation = @{ state = 'inactive'; status = 'no_selection_for_target' }

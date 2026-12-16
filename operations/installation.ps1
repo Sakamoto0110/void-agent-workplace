@@ -32,7 +32,14 @@ try {
         $result | ConvertTo-Json -Depth 12
         exit 12
     }
-    if ($version.version -cne $active.platformVersion) { throw 'The selected platform version does not match this installation.' }
+    $mode = Get-VawGenerationContext $root
+    $result.hostVersion = $version.version
+    $result.inspectionOnly = $mode.inspectionOnly
+    if ($mode.inspectionOnly) {
+        if (!$activationPath.Equals($mode.activationPath, [StringComparison]::OrdinalIgnoreCase)) { throw 'The selector changed during inspection.' }
+        $verified = Test-VawGenerationInventory $root $active
+        $result.verifiedManifests = $verified.files
+    }
     $windowPath = Join-Path (Get-VawStateDirectory $root Selection) 'maintenance-window.json'
     if (Test-Path -LiteralPath $windowPath -PathType Leaf) {
         $window = Get-Content -LiteralPath (PlainPath $windowPath) -Raw | ConvertFrom-Json -AsHashtable
@@ -43,6 +50,12 @@ try {
             $result | ConvertTo-Json -Depth 12
             exit 13
         }
+    }
+    if ($mode.inspectionOnly) {
+        $result.status='inspection_only'
+        $result.message='The selected older generation can be inspected. Keep its packages, registry and original reader together for recovery. Do not start writers.'
+        $result | ConvertTo-Json -Depth 12
+        exit 0
     }
     $result.status='active_installation'
     $result.message='Resolve the applicable project or dedicated maintenance profile. Existing records keep their original meaning; no historical workflow or campaign is resumed by this selection.'

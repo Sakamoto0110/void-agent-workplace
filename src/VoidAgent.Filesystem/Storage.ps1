@@ -31,3 +31,147 @@ function Get-VawStateDirectory {
 function Get-VawProjectState([string]$Root) {
     Get-VawStateDirectory -Root (Join-Path $Root '.governance') -Kind Project
 }
+
+function Assert-PlainGenerationPath([string]$Path) {
+    for ($part=$Path; $part; $part=[IO.Path]::GetDirectoryName($part)) {
+        if ([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Linked generation files are unsupported.'
+        }
+    }
+}
+
+# The host and the selected workplace are independent. Only one older platform
+# has a qualified reader. Never infer write compatibility from a version range.
+function Get-VawGenerationContext([string]$Root) {
+    $context = @{inspectionOnly=$false; hostVersion=$null; selectedVersion=$null}
+    $selector = Join-Path (Get-VawStateDirectory $Root Selection) 'installation.json'
+    if (!(Test-Path -LiteralPath $selector -PathType Leaf)) { return $context }
+    Assert-PlainGenerationPath $selector
+    $version = (Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw | ConvertFrom-Json -AsHashtable).version
+    $pointer = Get-Content -LiteralPath $selector -Raw | ConvertFrom-Json -AsHashtable
+    if ($pointer.schemaVersion -ne 1 -or !$pointer.activationPath) { throw 'Unsupported installation context.' }
+    $file = [IO.Path]::GetFullPath($pointer.activationPath, $Root)
+    Assert-PlainGenerationPath $file
+    $active = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 64
+    $context.hostVersion = $version
+    $context.selectedVersion = $active['platformVersion']
+    if (!$version -or !$context.selectedVersion) { throw 'Missing host or selected platform version.' }
+    if ($version -ceq $context.selectedVersion) { return $context }
+    if ($version -cne '0.17.0.0' -or $context.selectedVersion -cne '0.16.0.0') {
+        throw 'Unsupported host and selected platform versions.'
+    }
+    if (![string]::Equals($active['infrastructureRoot'],[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root)),[StringComparison]::OrdinalIgnoreCase) -or
+        ![string]::Equals($file,(Join-Path (Get-VawProjectState $active.workplacePath) 'activation.json'),[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Mismatched generation owner or selection path.'
+    }
+    $context.inspectionOnly = $true
+    $context.activationPath = $file
+    return $context
+}
+
+function Assert-VawWritableGeneration([string]$Root) {
+    if ((Get-VawGenerationContext $Root).inspectionOnly) {
+        throw 'The selected generation is available for inspection only.'
+    }
+}
+
+# An inventory contains the original absolute names. Validate its original
+# digest first, then compare names relative to a single pinned edition.
+# No original path from the inventory is opened or used as an authority.
+function Test-VawGenerationInventory {
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][hashtable]$Selection,
+          [switch]$Full)
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $edition = $Selection.artifactEdition
+    if ($edition -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$' -or $Selection.platformVersion -cne '0.16.0.0' -or
+        ![string]::Equals([IO.Path]::GetFullPath($Selection.infrastructureRoot),[IO.Path]::GetFullPath($Root),$comparison)) {
+        throw 'The selected generation has a different owner, edition or platform.'
+    }
+    $generation = Join-Path (Get-VawStateDirectory $Root Selection) "deployments/$edition"
+    $file = Join-Path $generation 'package-inventory.json'
+    if (![string]::Equals($file,$Selection.packageInventoryPath,$comparison)) { throw 'Unexpected package inventory location.' }
+    Assert-PlainGenerationPath $file
+    $bytes = [IO.File]::ReadAllBytes($file)
+    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ine $Selection.packageInventorySha256) {
+        throw 'The package inventory differs from the selected hash.'
+    }
+    $inventory = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json -AsHashtable -Depth 64
+    $roots = @($Selection.packages)
+    if (!$roots.Count -or $roots.Count -ne $inventory.roots.Count -or !$inventory.files.Count) { throw 'Incomplete package inventory.' }
+    $original = @{}
+    $source = $null
+    foreach ($path in $inventory.roots) {
+        if (![IO.Path]::IsPathFullyQualified($path) -or [IO.Path]::GetFullPath($path) -cne $path) { throw 'Invalid original package root.' }
+        $dir = [IO.Directory]::GetParent($path).Parent
+        if ($dir.Name -cne 'packages' -or $dir.Parent.Name -cne $edition -or $dir.Parent.Parent.Name -cne 'deployments' -or
+            $dir.Parent.Parent.Parent.Name -cnotin '.local','installations') { throw 'Invalid package edition in inventory.' }
+        if (!$source) { $source = $dir.Parent.FullName }
+        if (!$source.Equals($dir.Parent.FullName,$comparison)) { throw 'Mixed source generations.' }
+        $relative = [IO.Path]::GetRelativePath($source,$path)
+        $original.Add((Join-Path $generation $relative),$path)
+    }
+    $checked = 0
+    $workplace = $null
+    foreach ($path in $roots) {
+        if (!$original.ContainsKey($path)) { throw 'Unexpected or repeated selected package root.' }
+        $sourceRoot = $original[$path]
+        $original.Remove($path)
+        $manifest = Join-Path $path 'void-package.json'
+        Assert-PlainGenerationPath $manifest
+        $manifestBytes = [IO.File]::ReadAllBytes($manifest)
+        $manifestKey = Join-Path $sourceRoot 'void-package.json'
+        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes)) -ine $inventory.files[$manifestKey]) {
+            throw 'Manifest differs from the pinned inventory.'
+        }
+        $package = [Text.Encoding]::UTF8.GetString($manifestBytes).TrimStart([char]0xfeff) | ConvertFrom-Json -AsHashtable -Depth 48
+        if (!$workplace) { $workplace=$package.workplace.id }
+        if (!$workplace -or $package.workplace.id -cne $workplace -or
+            ($Selection['workplaceId'] -and $workplace -cne $Selection.workplaceId) -or
+            $package.workplace.revision -cne $Selection.workplaceRevision -or
+            $package.platformVersion -cne $Selection.platformVersion -or $package.profileRevision -cne $Selection.profileRevision -or
+            $package.profileId -cne [IO.Directory]::GetParent($path).Name -or $package.agentId -cne [IO.Path]::GetFileName($path) -or
+            $package.agentId -cnotin 'codex','claude' -or 'worktree-closure' -in $package.capabilities.id) {
+            throw 'Invalid or retired package in the selected generation.'
+        }
+        if (!$Full) { $checked++; continue }
+        $items = Get-ChildItem -LiteralPath $path -Recurse -Force
+        foreach ($item in $items) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked package item.' }
+            if ($item.PSIsContainer) { continue }
+            $key = Join-Path $sourceRoot ([IO.Path]::GetRelativePath($path,$item.FullName))
+            if ((Get-FileHash -LiteralPath $item.FullName).Hash -ine $inventory.files[$key]) { throw 'Package file differs from the pinned inventory.' }
+            $checked++
+        }
+    }
+    if ($Full -and $checked -ne $inventory.files.Count) { throw 'The package file set differs from the pinned inventory.' }
+    return @{workplaceId=$workplace; count=$roots.Count; files=$checked; full=[bool]$Full}
+}
+
+function Test-VawStandaloneGeneration([string]$Project) {
+    $state = Get-VawProjectState $Project
+    $receiptPath = Join-Path $state 'project-setup.json'
+    Assert-PlainGenerationPath $receiptPath
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable -Depth 64
+    if ($receipt.status -cne 'completed' -or !$receipt.adapters.Count) { throw 'Incomplete adapter receipt.' }
+    foreach ($role in $receipt.adapters.Keys) {
+        $adapter = $receipt.adapters[$role]
+        if (![IO.Path]::IsPathFullyQualified($adapter.destinationRoot)) { throw 'Expected an absolute adapter destination.' }
+        $root = [IO.Path]::GetFullPath($adapter.destinationRoot)
+        $relative = [IO.Path]::GetRelativePath((Join-Path $state 'packages'),$root)
+        if ($role -cnotin 'claude','codex' -or $adapter.status -cne 'validated' -or
+            [IO.Path]::IsPathRooted($relative) -or $relative.StartsWith('..') -or [IO.Path]::GetFileName($root) -cne $role) {
+            throw 'Unexpected standalone adapter destination or status.'
+        }
+        $file = Join-Path $root 'void-package.json'
+        Assert-PlainGenerationPath $file
+        $manifest = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 64
+        if ($manifest.agentId -cne $role -or $manifest.profileId -cne $receipt.profileId -or
+            $manifest.profileRevision -cne $receipt.profileRevision -or $manifest.platformVersion -cne '0.16.0.0' -or
+            'worktree-closure' -in $manifest.capabilities.id -or
+            (Compare-Object @($manifest.capabilities.id) @($adapter.capabilityIds) -CaseSensitive) -or
+            (Compare-Object @($manifest.skills) @($adapter.skills) -CaseSensitive)) {
+            throw 'Standalone package differs from its selected adapter receipt.'
+        }
+    }
+    return @{count=$receipt.adapters.Count; full=$false}
+}

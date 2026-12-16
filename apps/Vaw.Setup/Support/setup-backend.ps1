@@ -291,6 +291,13 @@ try {
     }
     . (Join-Path $reader 'src/VoidAgent.Filesystem/Storage.ps1')
     Import-Module (Join-Path $reader 'src/VoidAgent.Activation/VoidAgent.Activation.psm1')
+    $mode = Get-VawGenerationContext $runtime
+    $inspectionOnly = $legacy -or $mode.inspectionOnly
+    if ($mode.inspectionOnly -and ($request.apply -or
+        $request.operation -cnotin 'list','catalog','catalog-detail','review-configuration','inventory','artifacts','policy','lifecycle' -or
+        ($request.operation -ceq 'lifecycle' -and $request.verb -cne 'check'))) {
+        throw 'The selected generation is available for inspection only.'
+    }
     $result = switch -CaseSensitive ($request.operation) {
         'list' {
             $version = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
@@ -328,7 +335,7 @@ try {
                 $top
                 $children
             })
-            @{status='listed'; version=$version; activations=$sorted; inspectionOnly=$legacy}
+            @{status='listed'; version=$version; activations=$sorted; inspectionOnly=$inspectionOnly; selectedVersion=$mode.selectedVersion}
         }
         'policy' {
             $target = Resolve-Installation
@@ -353,7 +360,7 @@ try {
                     }
                 })
             }
-            $policy.inspectionOnly = $legacy
+            $policy.inspectionOnly = $inspectionOnly
             $policy.options = @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
                 ForEach-Object id | Sort-Object -Unique)
             $policy

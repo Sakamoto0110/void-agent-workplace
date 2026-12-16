@@ -138,11 +138,19 @@ try {
     $window = 'none'
     $windowPath = Join-Path (Get-VawStateDirectory $activeRoot Selection) 'maintenance-window.json'
     if (Test-Path -LiteralPath $windowPath -PathType Leaf) { $w = ReadJson $windowPath; $window = if ($w.ContainsKey('status')) { [string]$w.status } else { 'unknown' } }
+    $inspectionOnly = $false
     $treeVersion = $null
     $versionPath = Join-Path $activeRoot 'version.json'
     if (Test-Path -LiteralPath $versionPath -PathType Leaf) { $treeVersion = [string](ReadJson $versionPath).version }
     if ($null -eq $treeVersion) { Issue 'tree_version_unreadable' 'warning' 'The active root has no readable version.json.' }
-    elseif ($treeVersion -cne [string]$act.platformVersion) { Issue 'tree_version_differs' 'error' "The tree version.json ($treeVersion) differs from the selected platform; the maintenance entry refuses until the selection is updated." }
+    elseif ($treeVersion -cne [string]$act.platformVersion) {
+        if ((Get-Command Get-VawGenerationContext -ErrorAction SilentlyContinue) -and
+            (Get-VawGenerationContext $activeRoot).inspectionOnly) {
+            $null = Test-VawGenerationInventory $activeRoot $act
+            $inspectionOnly = $true
+            Issue 'generation_inspection_only' 'warning' 'The host can inspect the pinned generation. Keep its original runtime and state together for return.'
+        } else { Issue 'tree_version_differs' 'error' 'The host cannot use this platform selection.' }
+    }
     $headFull = [string](ReadGit $activeRoot @('rev-parse', 'HEAD'))
     $branch = [string](ReadGit $activeRoot @('branch', '--show-current'))
     $dirty = ReadGit $activeRoot @('status', '--porcelain=v1', '-uno')
@@ -168,6 +176,7 @@ try {
 
     $brief = [ordered]@{
         status     = $state
+        inspectionOnly = $inspectionOnly
         platform   = [string]$act.platformVersion
         generation = $(if ($act.ContainsKey('artifactEdition')) { [string]$act.artifactEdition } else { $null })
         source     = Short $source

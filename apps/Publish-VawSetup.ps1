@@ -54,6 +54,8 @@ foreach ($name in 'src','adapters','capabilities','contracts','docs','examples',
     $source = Join-Path $root $name
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $runtime -Recurse }
 }
+$operations = [IO.Directory]::CreateDirectory((Join-Path $runtime 'operations'))
+Copy-Item -LiteralPath (Join-Path $root 'operations/installation.ps1') -Destination $operations.FullName
 # The active runtime can contain private project profiles alongside the bundled templates.
 $templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
 foreach ($template in 'local-project','managed-project') {

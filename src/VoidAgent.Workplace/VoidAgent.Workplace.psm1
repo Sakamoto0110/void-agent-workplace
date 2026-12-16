@@ -443,6 +443,7 @@ function Resolve-VoidAgentWorkplaceBinding {
         [string]$WorkplacesPath = (Join-Path $script:infrastructureRoot 'workplaces'),
         [string[]]$PackageRoot = @(),
         [string]$InspectionRoot,
+        [hashtable]$InspectionSelection,
         [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
     )
 
@@ -488,10 +489,25 @@ function Resolve-VoidAgentWorkplaceBinding {
         }
     }
 
+    if ($InspectionSelection -and !$InspectionRoot) { throw 'Selection inspection requires a runtime root.' }
     $alignment = Get-VoidAgentWorkplaceProfileAlignment -Definition $definition -ProfilesPath $ProfilesPath `
         -PlatformVersion $(if ($InspectionRoot) {
             if ($CompatibilityScope -ne 'Common' -or $PackageRoot.Count) { throw 'An external root is only valid for membership inspection.' }
-            (Read-VoidAgentVersion -Path (Join-Path $InspectionRoot 'version.json') -SchemaPath (Get-VoidAgentWorkplaceSchemaPath 'version')).version
+            $hostVersion = (Read-VoidAgentVersion -Path (Join-Path $InspectionRoot 'version.json') -SchemaPath (Get-VoidAgentWorkplaceSchemaPath 'version')).version
+            if ($InspectionSelection -and $hostVersion -cne $InspectionSelection.platformVersion) {
+                . (Join-Path $PSScriptRoot '../VoidAgent.Filesystem/Storage.ps1')
+                $mode = Get-VawGenerationContext $InspectionRoot
+                if (!$mode.inspectionOnly -or $mode.selectedVersion -cne $InspectionSelection.platformVersion -or
+                    ![IO.Path]::GetFullPath($WorkplacePath).Equals([IO.Path]::GetFullPath($InspectionSelection.workplacePath),$script:pathComparison)) {
+                    throw 'The requested workspace has no supported generation for inspection.'
+                }
+                $verified = Test-VawGenerationInventory $InspectionRoot $InspectionSelection
+                if ($definition.id -cne $verified.workplaceId -or $definition.revision -cne $InspectionSelection.workplaceRevision -or
+                    $definition.profileRevision -cne $InspectionSelection.profileRevision) {
+                    throw 'The workspace or profile revision differs from the selected generation.'
+                }
+                $mode.selectedVersion
+            } else { $hostVersion }
         } else { Get-VoidAgentRuntimePlatformVersion })
     $members = $alignment.Members
     $findings = [Collections.Generic.List[object]]::new()

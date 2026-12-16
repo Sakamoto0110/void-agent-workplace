@@ -243,6 +243,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         [string]$ClaudeDestination,
         [switch]$ReplaceAdapters
     )
+    Assert-VawWritableGeneration $platformRoot
     $intent = @{RepositoryPath=$RepositoryPath}
     foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local') {
         if ($PSBoundParameters[$name]) { $intent[$name] = $PSBoundParameters[$name] }

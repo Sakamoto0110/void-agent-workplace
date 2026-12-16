@@ -15,7 +15,7 @@ try {
         !$expected.Equals($ScopeRoot,$comparison) -or $target.setup -cnotin 'completed','workspace') {
         throw 'No verified project in this scope.'
     }
-    if ($target.paused -or !$target.skillsEnabled -or
+    if ($target.inspectionOnly -or $target.paused -or !$target.skillsEnabled -or
         @($target.rules | Where-Object { $_ -in 'blockCodex','blockClaude','readOnly','deny/bridge' }).Count) {
         throw 'Bridge access is restricted by the owner or lifecycle.'
     }

@@ -164,6 +164,7 @@ function Register-VoidAgentLocalActivation {
     }
     $root = Get-ActivationPath $Root
     $vaw = Get-ActivationPath $InfrastructureRoot
+    Assert-VawWritableGeneration $vaw
     $indexDirectory = Get-ActivationPath (Get-VawStateDirectory $vaw Registry)
     $localDirectory = Get-ActivationPath (Get-VawProjectState $root)
     $indexPath = Get-ActivationPath (Join-Path $indexDirectory 'activations.json')

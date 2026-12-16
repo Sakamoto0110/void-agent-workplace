@@ -51,3 +51,33 @@ Every stage is inactive. Source and candidate fingerprints are checked separatel
 ## Qualification
 
 Run `tests/Recovery/Stabilization.Tests.ps1 -Fixture <new-private-folder>` in PowerShell 7. Run `apps/Vaw.Setup.Tests/scope-smoke.ps1` in STA with that fixture and a release-build Setup assembly. The test constructs the WPF controls without showing the window. Run `python -B tests/Recovery/test_storage_transition.py` for WAL, drift and incomplete-stage cases. These checks exclude real client registration, native visual acceptance and live deployment.
+
+## Reading a selected 0.16 generation
+
+A 0.17.0.0 host can inspect a 0.16.0.0 selection. Setup keeps the current registry,
+package owner and revisions. The selector reports both versions. Every review
+remains read-only. No other cross-version pair is qualified. Run
+`tests/Recovery/Generation.Tests.ps1 -Fixture <new-private-folder>` to exercise
+the version and integrity guards. For a workspace, the reader verifies the pinned
+inventory digest and manifest hashes before resolving membership. The inspection
+path of `vaw.ps1 check` also compares the complete file set. A standalone
+installation has a validated adapter receipt with a narrower guarantee.
+Inspection returns attention (exit 10) and never runs selected adapters.
+
+A 0.16 reader requires its previous directory layout. Prepare a separate inactive
+return tree with the original reader, selectors, registry, project state, package
+roots and holds. Independently recover the latest committed database including
+WAL transactions into a closed snapshot. Compare its logical contents before
+supplying its SHA-256 to the return check. Never derive that expected hash from
+the return destination.
+
+```powershell
+./scripts/test-generation-return.ps1 -SourceRoot $candidate -ReturnRoot $returnTree -RecoveredDatabaseSha256 $closedSnapshotHash
+```
+
+The check compares selected identities, policy, package inventories, standalone
+files and protection markers. It refuses a stale database or unsupported policy.
+A successful result leaves both trees inactive and grants no switch authority.
+Separately verify reader binaries, profile and binding equivalence, database
+integrity, native permissions, client quiescence and the original reader's startup
+before considering a return. An executable swap alone loses selection discovery.

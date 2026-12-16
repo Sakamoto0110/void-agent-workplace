@@ -44,6 +44,7 @@ function Get-VoidAgentActivationRestrictions {
 function Assert-VoidAgentActivationAllowsWork {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RuntimeRoot)
 
+    Assert-VawWritableGeneration $RuntimeRoot
     $state = Get-VoidAgentActivationRestrictions -Path $Path -RuntimeRoot $RuntimeRoot
     if ($state.removed) { throw 'The VAW activation was deleted or is being deleted.' }
     if ($state.paused) { throw 'The VAW activation is paused. Resume it before starting this operation.' }
@@ -74,6 +75,7 @@ function Invoke-VoidAgentActivationLifecycle {
     )
 
     $infrastructure = Get-ActivationPath $InfrastructureRoot
+    Assert-VawWritableGeneration $infrastructure
     $id = $Id.ToLowerInvariant()
     $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath

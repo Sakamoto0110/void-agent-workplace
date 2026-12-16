@@ -9,6 +9,7 @@ function Get-ScopeMembers($Owner) {
     Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Workplace/VoidAgent.Workplace.psm1')
     $options = @{ WorkplacePath=$Owner.root; BindingsPath=(Get-ActivationPath $selection.bindingsPath)
         CompatibilityScope='Common'; InspectionRoot=$Owner.infrastructureRoot }
+    if ($Owner.installedSelection) { $options.InspectionSelection = $selection }
     foreach ($name in 'Profiles','Workplaces') {
         $folder = Join-Path $Owner.governancePath $name.ToLowerInvariant()
         if (!(Test-Path -LiteralPath $folder -PathType Container) -and $Owner.installedSelection) {
@@ -48,6 +49,7 @@ function Get-VoidAgentScopeCatalog {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Path)
     $vaw = Get-ActivationPath $InfrastructureRoot
+    $generation = Get-VawGenerationContext $vaw
     $index = Get-VoidAgentLocalActivation -InfrastructureRoot $vaw
     $rows = [Collections.Generic.List[hashtable]]::new()
     $claims = [Collections.Generic.List[hashtable]]::new()
@@ -145,6 +147,7 @@ function Get-VoidAgentScopeCatalog {
                     if ($identity -and $setup.profileId -cnotin 'local-project','managed-project' -and $identity.profileId -cne $setup.profileId) {
                         throw 'Standalone package and project profile differ.'
                     }
+                    if ($generation.inspectionOnly) { $null = Test-VawStandaloneGeneration $row.root }
                     $row.profileId = $setup.profileId
                 }
                 foreach ($other in $rows) {
@@ -160,10 +163,12 @@ function Get-VoidAgentScopeCatalog {
                 if ($row['installedSelection']) { $row.setup = 'selected_packages' }
             }
             $restrictions = Get-VoidAgentActivationRestrictions -RuntimeRoot $vaw -Path $row.root
+            $row.inspectionOnly = $generation.inspectionOnly
             $row.paused = $restrictions.paused
             $row.skillsEnabled = $restrictions.skillsEnabled
             $row.rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $vaw -Path $row.root).effective
             $row.reasons = @(
+                if ($generation.inspectionOnly) { "Inspection only. Host $($generation.hostVersion) is reading generation $($generation.selectedVersion)." }
                 if ($row.paused) { 'Installation paused' }
                 if (!$row.skillsEnabled) { 'Skills hidden' }
                 if (!$row['setup']) { 'No package selection' }

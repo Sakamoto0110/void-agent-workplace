@@ -98,10 +98,9 @@ public partial class MainWindow : Window
             return;
         }
         client = new VawClient(root, powershell);
-        inspectionOnly = !File.Exists(Path.Combine(Client.Runtime, "src", "VoidAgent.Activation", "Resolution.ps1"));
-        SetupTab.IsEnabled = McpTab.IsEnabled = !inspectionOnly;
-        if (inspectionOnly) MainTabs.SelectedItem = InstalledTab;
-        else McpClients.Content = BridgeWindow.CreateStandalone(this, Client);
+        // Wait for the runtime to identify the selected generation before attaching any client controls.
+        inspectionOnly = true;
+        SetupTab.IsEnabled = McpTab.IsEnabled = false;
         try { globalCatalog = await Client.RequestAsync("catalog"); }
         catch (Exception e) { Status.Text = "Catalog unavailable. Check runtime version. " + e.Message; }
         RenderChoices();
@@ -115,6 +114,16 @@ public partial class MainWindow : Window
         fresh = false;
         UpdateInstallationDetails();
         JsonObject answer = await Client.RequestAsync("list");
+        inspectionOnly = answer["inspectionOnly"]?.GetValue<bool>() != false;
+        SetupTab.IsEnabled = McpTab.IsEnabled = !inspectionOnly;
+        if (inspectionOnly)
+        {
+            McpClients.Content = null;
+            BridgeScopes.Children.Clear();
+            MainTabs.SelectedItem = InstalledTab;
+        }
+        else if (McpClients.Content is null)
+            McpClients.Content = BridgeWindow.CreateStandalone(this, Client);
         Installation[] entries = answer.Items("activations").Select(Installation.From).ToArray();
         settings = settings with { Root = Client.Runtime, Installations = entries, Checked = DateTimeOffset.Now };
         try { settings.Write(); }
@@ -127,7 +136,13 @@ public partial class MainWindow : Window
         if (McpTab.IsSelected) await RefreshBridgeScopesAsync();
         var visible = Installations.Items.OfType<Installation>();
         Installations.SelectedItem = visible.FirstOrDefault(item => item.Id == id) ?? visible.FirstOrDefault();
-        if (Status.Text == "Working…") Status.Text = $"VAW {answer.Str("version")}  ·  {Client.Runtime}";
+        if (inspectionOnly)
+        {
+            string selection = answer.Str("selectedVersion");
+            string selected = selection.Length > 0 ? $"  ·  Selected {selection}" : "";
+            Status.Text = $"Inspection only  ·  VAW {answer.Str("version")}{selected}";
+        }
+        else if (Status.Text == "Working…") Status.Text = $"VAW {answer.Str("version")}  ·  {Client.Runtime}";
         UpdateInstallationDetails();
     }
 

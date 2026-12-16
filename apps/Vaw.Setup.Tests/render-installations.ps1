@@ -19,8 +19,10 @@ $type = $window.GetType()
 $flags = [Reflection.BindingFlags]'NonPublic,Instance'
 $rows = $assembly.GetType('Vaw.Setup.Installation')
 $entries = [Collections.Generic.List[object]]::new()
+$inspectionOnly = $false
 $versions = foreach ($file in $Catalog) {
     $document = [Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($file))
+    if ($document.get_Item('inspectionOnly') -and $document.get_Item('inspectionOnly').GetValue[bool]()) { $inspectionOnly = $true }
     foreach ($item in $document.get_Item('activations')) {
         $arguments = [object[]]::new(1)
         $arguments[0] = $item
@@ -30,7 +32,7 @@ $versions = foreach ($file in $Catalog) {
 }
 $version = @($versions | Sort-Object -Unique)
 if ($version.Count -ne 1) { throw 'Use catalogs from the same runtime.' }
-$legacy = [version]$version[0] -lt [version]'0.17.0.0'
+$legacy = $inspectionOnly -or [version]$version[0] -lt [version]'0.17.0.0'
 $items = [Array]::CreateInstance($rows, $entries.Count)
 $entries.CopyTo($items)
 $list = $window.FindName('Installations')
