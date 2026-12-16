@@ -80,7 +80,13 @@ function Set-VoidAgentOwnerPolicy {
             if ($existing -and (!$existing.root.Equals($target.root,$pathComparison) -or $existing.profileId -cne $target.profileId)) {
                 throw 'This policy belongs to another member. Reconcile its identity first.'
             }
-            $owner.memberPolicies[$Id] = @{root=$target.root;profileId=$target.profileId;rules=$normalized}
+            if ($normalized.Count) {
+                $owner.memberPolicies[$Id] = @{root=$target.root;profileId=$target.profileId;rules=$normalized}
+            } else {
+                # Clear only this member. An empty record still blocks a later registration.
+                $owner.memberPolicies.Remove($Id)
+                if (!$owner.memberPolicies.get_Count()) { $owner.Remove('memberPolicies') }
+            }
         } else { $index.activations[$Id].ownerPolicy = $normalized }
         Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
         return Get-VoidAgentOwnerPolicy -RuntimeRoot $root -Path $Path

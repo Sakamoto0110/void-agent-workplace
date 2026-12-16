@@ -81,3 +81,20 @@ A successful result leaves both trees inactive and grants no switch authority.
 Separately verify reader binaries, profile and binding equivalence, database
 integrity, native permissions, client quiescence and the original reader's startup
 before considering a return. An executable swap alone loses selection discovery.
+
+## Clearing a member policy
+
+A workspace member can have its own restrictions before individual registration.
+The last explicit clear removes the member record and, if empty, the map that
+held it. Sibling and inherited restrictions remain in effect. Registering a
+member with an outstanding policy still requires reconciliation. Reads never
+prune old entries. For an older empty record, review the target and save an
+empty rule list explicitly with the current policy token.
+
+Run `tests/Recovery/MemberPolicy.Tests.ps1 -Fixture <new-private-folder>` to
+exercise the full sequence. Supply `-RuntimeRoot <unpacked-release>/runtime`
+to check the published modules. For native qualification, restore all profile
+skill sources and route authorities before assembling the first adapter.
+Check both installed catalogs, individual and workspace health, and the
+consumer entrypoint with its own durable authority selection. Validate native
+writes and checkpoint recovery in an isolated view while maintaining all holds.
