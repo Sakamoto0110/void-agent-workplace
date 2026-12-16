@@ -10,49 +10,24 @@ public partial class MainWindow
         if (client is null) { Settings_Click(sender, e); return; }
         if (!fresh) await RunAsync(() => RefreshAsync());
         if (!fresh || Installations.ItemsSource is not Installation[] entries) return;
-        var items = entries.Where(row => row.State == "resolved").OrderBy(row => row.Id).ToArray();
-        var window = Dialogs.WindowFor(this, "VAW administration", 640, 510);
-        var pane = new DockPanel { Margin = new Thickness(22) };
-        var heading = new StackPanel();
-        heading.Children.Add(new TextBlock { Text = "Manage an installation", FontSize = 22, FontWeight = FontWeights.SemiBold });
-        heading.Children.Add(new TextBlock { Text = items.Length == 0 ? "Discover a project in Setup to get started." :
-            "Edit a project profile, review its policies or inspect activity. Review and apply skill changes in Setup.",
-            Style = (Style)FindResource("MutedText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 14) });
-        DockPanel.SetDock(heading, Dock.Top);
-        pane.Children.Add(heading);
-        var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        DockPanel.SetDock(actions, Dock.Bottom);
-        pane.Children.Add(actions);
-        var list = new ListBox { Name = "AdministrationProjects" };
-        foreach (var item in items)
-        {
-            var label = new StackPanel { Margin = new Thickness(6) };
-            label.Children.Add(new TextBlock { Text = $"{item.Id}   ·   {item.Summary}", FontWeight = FontWeights.SemiBold });
-            label.Children.Add(new TextBlock { Text = item.Root, Style = (Style)FindResource("MutedText"), TextWrapping = TextWrapping.Wrap });
-            list.Items.Add(new ListBoxItem { Content = label, Tag = item });
-        }
-        pane.Children.Add(list);
+        var window = Dialogs.WindowFor(this, "VAW administration", 920, 675);
+        window.MinWidth = 700;
+        window.MinHeight = 460;
+        var panel = new AdministrationPanel(entries, Selected, inspectionOnly);
+        Installation? project = null;
         string choice = "";
-        Button ActionButton(string text)
+        panel.Requested += (row, action) =>
         {
-            var button = new Button { Content = text, IsEnabled = items.Length > 0 };
-            button.Click += (_, _) => { choice = text; window.DialogResult = true; };
-            actions.Children.Add(button);
-            return button;
-        }
-        var profile = ActionButton("Edit profile");
-        profile.Style = (Style)FindResource("Primary");
-        ActionButton("Configuration");
-        ActionButton("Policies");
-        ActionButton("Activity");
-        list.SelectionChanged += (_, _) =>
-        {
-            profile.IsEnabled = !inspectionOnly && list.SelectedItem is ListBoxItem { Tag: Installation { Type: "project", Setup: not "workspace" } };
+            project = row;
+            choice = action;
+            window.DialogResult = true;
         };
-        profile.IsEnabled = false;
-        if (items.Length > 0) list.SelectedIndex = Math.Max(0, Array.IndexOf(items, Selected));
-        window.Content = pane;
-        if (window.ShowDialog() != true || list.SelectedItem is not ListBoxItem { Tag: Installation project }) return;
+        window.Content = panel;
+        window.PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == System.Windows.Input.Key.Escape) window.DialogResult = false;
+        };
+        if (window.ShowDialog() != true || project is null) return;
         SelectScope(project);
         MainTabs.SelectedItem = InstalledTab;
         switch (choice)

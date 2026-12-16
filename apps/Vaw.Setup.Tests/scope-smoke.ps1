@@ -23,15 +23,13 @@ for ($i=0;$i -lt 3;$i++) {
     $items.SetValue($rows.GetMethod('From').Invoke($null,$arguments), $i)
 }
 $list.ItemsSource=$items
-$filter=$type.GetMethod('FilterInstallations',$flags)
-$filter.Invoke($window,@())
+$navigator=$type.GetField('navigator',$flags).GetValue($window)
+$navigator.Filter()
 if ($list.Items.Count -ne 1 -or $list.Items[0].Id -ne 'group') { throw 'Workspace not collapsed.' }
-$expand=$type.GetMethod('ExpandScope',$flags)
-$expand.Invoke($window,@($items[0],$true))
+$navigator.Expand($items[0],$true)
 if ($list.Items.Count -ne 3 -or $list.Items[2].OwnerId -ne 'group') { throw 'Members not expanded.' }
-$expand.Invoke($window,@($items[0],$false))
+$navigator.Expand($items[0],$false)
 $window.FindName('ScopeSearch').Text='beta'
-$filter.Invoke($window,@())
 if ($list.Items.Count -ne 2 -or $list.Items[1].Id -ne 'beta') { throw 'Search must keep the workspace with its matching child.' }
 $type.GetMethod('SelectScope',$flags).Invoke($window,@($items[2]))
 if ($list.SelectedItem.Id -ne 'beta' -or $list.Items.Count -ne 3) { throw "Member selection lost: selected=$($list.SelectedItem.Id); count=$($list.Items.Count); owner=$($items[2].OwnerId); expanded=$($items[0].Expanded); search=$($window.FindName('ScopeSearch').Text)."  }

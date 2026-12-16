@@ -13,8 +13,14 @@ $assembly = Join-Path $package 'Vaw.Setup.dll'
 $bridge = Join-Path $package 'bridge/Vaw.Bridge.exe'
 pwsh -NoProfile -File tests/Recovery/Stabilization.Tests.ps1 -Fixture $fixture
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/scope-smoke.ps1 -Fixture $fixture -AssemblyPath $assembly
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/administration-smoke.ps1 -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -OutputDirectory "$scratch/renders"
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -Administration -OutputDirectory "$scratch/admin"
 ```
+
+The administration test checks action routing, independent selection, a shared
+directory containing a project ID, read-only mode and empty results. It uses
+in-memory records and never runs the requested operations.
 
 The scope test checks expansion, search, member selection and denied access without creating a database. The renderer binds saved catalog data to the actual controls. It verifies that the selected row fits at both widths and checks the policy action against the runtime version. A bitmap at 120 DPI exercises a different rendering scale. It does not test Windows display scaling, native window chrome or live pointer input. Images can contain project names and absolute paths.
 

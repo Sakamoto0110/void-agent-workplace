@@ -180,24 +180,24 @@
             <ColumnDefinition Width="285" MinWidth="200"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
-          <DockPanel Margin="0,0,14,0">
-            <Button Content="Refresh installations" Click="Refresh_Click" DockPanel.Dock="Top" HorizontalAlignment="Left"/>
-            <TextBlock DockPanel.Dock="Top" x:Name="ScopeCount" Margin="0,6,0,6" Style="{StaticResource MutedText}"/>
-            <TextBox DockPanel.Dock="Top" x:Name="ScopeSearch" AutomationProperties.Name="Filter installations"
-                     ToolTip="Filter by name, path, status or profile" TextChanged="ScopeSearch_Changed" Margin="0,0,0,9"/>
-            <ListBox x:Name="Installations" SelectionChanged="Installation_Changed"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
-                     PreviewMouseLeftButtonUp="ScopeClicked" PreviewKeyDown="ScopeKey">
-              <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <StackPanel Margin="{Binding Indent}" ToolTip="{Binding Root}">
-                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding Summary}" FontSize="13" Style="{StaticResource MutedText}"/>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </DockPanel>
+          <Border Background="{StaticResource AdminSurface}" BorderBrush="{StaticResource Divider}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,14,0">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top">
+                <Button DockPanel.Dock="Right" Click="Refresh_Click" AutomationProperties.Name="Refresh installations"
+                        ToolTip="Refresh installations" Padding="7,5" Margin="0">
+                  <Path Style="{StaticResource ScopeGlyph}" Data="M17,9 A7,7 0 1 0 16,14 M17,4 V9 H12"/>
+                </Button>
+                <TextBlock Text="Installations" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock DockPanel.Dock="Top" x:Name="ScopeCount" FontSize="13" Margin="0,3,0,12" Style="{StaticResource MutedText}"/>
+              <Grid DockPanel.Dock="Top" Margin="0,0,0,9">
+                <TextBox x:Name="ScopeSearch" AutomationProperties.Name="Filter installations"
+                         ToolTip="Filter by name, path, status or profile" Margin="0"/>
+                <TextBlock Text="Find an installation" DataContext="{Binding Text, ElementName=ScopeSearch}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,0,0" Style="{StaticResource SearchHint}"/>
+              </Grid>
+              <ListBox x:Name="Installations" Style="{StaticResource ScopeList}" SelectionChanged="Installation_Changed"/>
+            </DockPanel>
+          </Border>
           <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,9,0">
               <Border Style="{StaticResource Panel}">
@@ -205,7 +205,7 @@
                   <TextBlock x:Name="InstalledTitle" Text="Select an installation" FontSize="23" FontWeight="SemiBold"/>
                   <TextBlock x:Name="InstalledSummary" Style="{StaticResource MutedText}" Margin="0,8,0,7"/>
                   <WrapPanel x:Name="InstalledActions" Visibility="Collapsed">
-                    <Button x:Name="PolicyButton" Content="Policies" Click="Policy_Click"/>
+                    <Button x:Name="PolicyButton" Content="Policies" Style="{StaticResource Primary}" Click="Policy_Click"/>
                     <Button Content="Activity" Click="ProjectActivity_Click"/>
                     <Button Content="Check" Tag="check" Click="Lifecycle_Click"/>
                     <Button x:Name="LifecyclePause" Content="Pause" ToolTip="Stop managed work and keep skills visible" Tag="pause" Click="Lifecycle_Click"/>

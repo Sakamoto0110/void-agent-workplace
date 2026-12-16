@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        navigator = new ScopeNavigator(Installations, ScopeSearch, ScopeCount);
         InitializeMonitoring();
         Loaded += async (_, _) => await RunAsync(StartAsync);
     }
@@ -129,13 +130,8 @@ public partial class MainWindow : Window
         try { settings.Write(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status.Text = "Installations loaded. " + e.Message; }
         fresh = true;
-        foreach (var parent in entries.Where(row => row.HasChildren))
-            parent.Expanded = expandedScopes.Contains(parent.Id) || entries.Any(child => child.Id == id && child.OwnerId == parent.Id);
-        Installations.ItemsSource = entries;
-        FilterInstallations();
+        navigator.Bind(entries, id);
         if (McpTab.IsSelected) await RefreshBridgeScopesAsync();
-        var visible = Installations.Items.OfType<Installation>();
-        Installations.SelectedItem = visible.FirstOrDefault(item => item.Id == id) ?? visible.FirstOrDefault();
         if (inspectionOnly)
         {
             string selection = answer.Str("selectedVersion");
@@ -904,7 +900,8 @@ public partial class MainWindow : Window
         var item = Selected;
         InstalledTitle.Text = item?.Id ?? "Select an installation";
         string cached = !fresh && settings.Checked is { } checkedAt ? $"\nCached on {checkedAt.ToLocalTime():g}. Verify the runtime to resume management." : "";
-        InstalledSummary.Text = item is null ? (fresh ? "No installations registered in this runtime." : "Connect the runtime to load installations.")
+        InstalledSummary.Text = item is null ? (!fresh ? "Connect the runtime to load installations."
+            : ScopeSearch.Text.Trim().Length > 0 ? "No matches. Try a different name or path." : "No installations registered in this runtime.")
             : $"{item.Summary}\n{item.Root}" + (item.Profile.Length == 0 ? "" : $"\nProfile: {item.Profile}") +
               (string.IsNullOrEmpty(item.Policy) ? "" : $"\nEffective restrictions: {item.Policy}") +
               (item.IsMember ? $"\nWorkspace: {item.OwnerId}" : "") +

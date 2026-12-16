@@ -67,8 +67,17 @@ observed through their declared VAW definitions and existing activations.
 Deployment transitions follow the owner-approved procedure. Workspace and standalone
 project registrations retain separate installation identities and removal plans.
 
-**Advanced** opens the administration panel. Select a project and choose
-**Edit profile** to review skills for each adapter. For a standalone project,
+**Advanced** opens the administration panel with the current selection.
+Expand a workspace to select an individual project. Search checks names,
+profiles and status first, then falls back to paths. A matching member keeps
+its workspace visible. Press Escape to leave the Installed selection unchanged.
+
+Choose **Policies** to manage project restrictions or **Configuration** to
+review the installed choices. **Activity** opens the history for the selected
+path. Workspace-managed profiles show who controls them. In inspection mode
+the panel keeps profile editing disabled.
+
+Choose **Edit profile** to review skills for each adapter. For a standalone project,
 Setup can add supported capabilities to a narrow profile. The review lists
 the additions before Apply. Existing selections are preserved. The two
 built-in templates stay unchanged. Governed workspaces retain their own

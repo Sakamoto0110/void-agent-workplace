@@ -67,61 +67,8 @@ public partial class MainWindow
         MainTabs.SelectedItem = ActivityTab;
     }
 
-    private void ScopeSearch_Changed(object sender, TextChangedEventArgs e)
-    {
-        if (IsLoaded) FilterInstallations();
-    }
-
-    private readonly HashSet<string> expandedScopes = new();
-
-    private void ScopeClicked(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject hit &&
-            ItemsControl.ContainerFromElement(Installations, hit) is ListBoxItem { Content: Installation { HasChildren: true } parent })
-            ExpandScope(parent, !parent.Expanded);
-    }
-
-    private void ScopeKey(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (Selected is not { HasChildren: true } parent) return;
-        if (e.Key is not (System.Windows.Input.Key.Left or System.Windows.Input.Key.Right or System.Windows.Input.Key.Enter)) return;
-        ExpandScope(parent, e.Key == System.Windows.Input.Key.Enter ? !parent.Expanded : e.Key == System.Windows.Input.Key.Right);
-        e.Handled = true;
-    }
-
-    private void ExpandScope(Installation parent, bool expand)
-    {
-        if (expand) expandedScopes.Add(parent.Id); else expandedScopes.Remove(parent.Id);
-        parent.Expanded = expand;
-        Installations.SelectedItem = parent;
-        FilterInstallations();
-        Installations.Items.Refresh();
-    }
-
-    private void SelectScope(Installation row)
-    {
-        ScopeSearch.Clear();
-        if (row.IsMember && Installations.ItemsSource is Installation[] entries &&
-            entries.FirstOrDefault(item => item.Id == row.OwnerId) is { } parent) ExpandScope(parent, true);
-        Installations.SelectedItem = row;
-        Installations.ScrollIntoView(row);
-    }
-
-    private void FilterInstallations()
-    {
-        if (Installations.ItemsSource is not Installation[] entries) return;
-        string filter = ScopeSearch.Text.Trim();
-        bool Matches(Installation row) => $"{row.Id} {row.Root} {row.Summary} {row.Profile}".Contains(filter, StringComparison.OrdinalIgnoreCase);
-        Installations.Items.Filter = row => row is Installation item && (filter.Length == 0
-            ? !item.IsMember || entries.Any(parent => parent.Id == item.OwnerId && parent.Expanded)
-            : Matches(item) || entries.Any(child => child.OwnerId == item.Id && Matches(child)));
-        int roots = entries.Count(item => !item.IsMember);
-        int members = entries.Length - roots;
-        ScopeCount.Text = filter.Length == 0
-            ? $"{roots} installation{(roots == 1 ? "" : "s")}  ·  {members} member{(members == 1 ? "" : "s")}"
-            : $"{entries.Count(Matches)} of {entries.Length} match the filter";
-        if (Installations.SelectedIndex < 0 && Installations.Items.Count > 0) Installations.SelectedIndex = 0;
-    }
+    private readonly ScopeNavigator navigator;
+    private void SelectScope(Installation row) => navigator.Select(row);
 
     private async Task RefreshBridgeScopesAsync()
     {

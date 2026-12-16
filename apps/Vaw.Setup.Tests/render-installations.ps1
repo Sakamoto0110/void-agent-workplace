@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$AssemblyPath,
     [Parameter(Mandatory)][string[]]$Catalog,
     [Parameter(Mandatory)][string]$Selection,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$Administration
 )
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Supply a new directory for the renders.' }
@@ -42,7 +43,7 @@ $type.GetField('inspectionOnly',$flags).SetValue($window,$legacy)
 $window.FindName('SetupTab').IsEnabled = $window.FindName('McpTab').IsEnabled = !$legacy
 $window.FindName('Status').Text = "VAW $($version[0])  ·  Offline preview"
 $list.ItemsSource = $items
-$type.GetMethod('FilterInstallations',$flags).Invoke($window,@())
+$type.GetField('navigator',$flags).GetValue($window).Filter()
 $selected = @($entries | Where-Object Id -eq $Selection)
 if ($selected.Count -ne 1) { throw 'Select a unique project.' }
 $type.GetMethod('SelectScope',$flags).Invoke($window,@($selected[0].PSObject.BaseObject))
@@ -54,8 +55,22 @@ if (($legacy -and $policy.Content -ne 'View policies') -or
     (!$legacy -and $list.SelectedItem.IsMember -and $policy.Content -ne 'Project policies & skills')) {
     throw 'Policy controls do not match the selected runtime and project.'
 }
-$panel = $window.Content
-$window.Content = $null
+$sizes = @(@(1050,780,1),@(740,580,1.25))
+if ($Administration) {
+    $argsForPanel = [object[]]::new(3)
+    $argsForPanel[0] = $items
+    $argsForPanel[1] = $list.SelectedItem
+    $argsForPanel[2] = $legacy
+    $panel = [Activator]::CreateInstance($assembly.GetType('Vaw.Setup.AdministrationPanel'),$argsForPanel)
+    $list = $panel.FindName('AdministrationProjects')
+    if ($list.SelectedItem.Id -ne $Selection -or $panel.FindName('Title').Text -ne $Selection) {
+        throw 'Administration did not select the requested installation.'
+    }
+    $sizes = @(@(920,635,1),@(700,440,1.25))
+} else {
+    $panel = $window.Content
+    $window.Content = $null
+}
 $canvas = [Windows.Controls.ContentControl]::new()
 foreach ($name in 'Background','Foreground','FontSize','FontFamily') { $canvas.$name = $window.$name }
 $canvas.HorizontalContentAlignment = 'Stretch'
@@ -64,7 +79,7 @@ $surface = [Windows.Controls.Border]::new()
 $surface.Background = $window.Background
 $surface.Child = $panel
 $canvas.Content = $surface
-foreach ($spec in @(@(1050,780,1),@(740,580,1.25))) {
+foreach ($spec in $sizes) {
     $width,$height,$scale = $spec
     $canvas.Measure([Windows.Size]::new($width,$height))
     $canvas.Arrange([Windows.Rect]::new(0,0,$width,$height))

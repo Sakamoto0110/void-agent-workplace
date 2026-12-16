@@ -306,6 +306,89 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <SolidColorBrush x:Key="Divider" Color="#43364F"/>
+    <SolidColorBrush x:Key="AdminSurface" Color="#201A2A"/>
+    <SolidColorBrush x:Key="AdminGlyph" Color="#BDA2EC"/>
+    <Geometry x:Key="ProjectIcon">M2,6 L10,2 L18,6 L18,15 L10,19 L2,15 Z M2,6 L10,10 L18,6 M10,10 V19</Geometry>
+    <Geometry x:Key="WorkspaceIcon">M1,4 Q1,3 2,3 H8 L10,5 H18 Q19,5 19,6 V16 Q19,17 18,17 H2 Q1,17 1,16 Z M1,8 H19</Geometry>
+    <Style x:Key="ScopeGlyph" TargetType="Path">
+      <Setter Property="Stroke" Value="{StaticResource AdminGlyph}"/>
+      <Setter Property="StrokeThickness" Value="1.45"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="Width" Value="20"/>
+      <Setter Property="Height" Value="20"/>
+    </Style>
+    <Style x:Key="SearchHint" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding}" Value="">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="ScopeList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="8,8"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Id}"/>
+            <Setter Property="AutomationProperties.HelpText" Value="{Binding Summary}"/>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="ItemTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <DockPanel LastChildFill="True">
+              <DockPanel.ToolTip>
+                <StackPanel MaxWidth="460">
+                  <TextBlock Text="{Binding Summary}" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Root}"/>
+                </StackPanel>
+              </DockPanel.ToolTip>
+              <Path x:Name="Branch" Visibility="Collapsed" Stroke="{StaticResource Line}" Width="21" Data="M9,0 V10 H17" Height="20" VerticalAlignment="Center"/>
+              <Path x:Name="Glyph" Style="{StaticResource ScopeGlyph}" Data="{StaticResource ProjectIcon}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+              <StackPanel x:Name="Disclosure" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Orientation="Horizontal" Margin="4,0,0,0">
+                <TextBlock Text="{Binding ChildCount}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,7,0"/>
+                <Path x:Name="Arrow" Data="M3,1 L8,6 L3,11" Stroke="{StaticResource Muted}" StrokeThickness="1.5" Width="12" Height="12" VerticalAlignment="Center"/>
+              </StackPanel>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                <TextBlock x:Name="Status" Text="{Binding StateLabel}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,1,0,0"/>
+              </StackPanel>
+            </DockPanel>
+            <DataTemplate.Triggers>
+              <DataTrigger Binding="{Binding Type}" Value="workspace">
+                <Setter TargetName="Glyph" Property="Data" Value="{StaticResource WorkspaceIcon}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsMember}" Value="True">
+                <Setter TargetName="Branch" Property="Visibility" Value="Visible"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding HasChildren}" Value="True">
+                <Setter TargetName="Disclosure" Property="Visibility" Value="Visible"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Expanded}" Value="True">
+                <Setter TargetName="Arrow" Property="Data" Value="M1,3 L6,8 L11,3"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Paused}" Value="True">
+                <Setter TargetName="Status" Property="Foreground" Value="{StaticResource Warning}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding SkillsEnabled}" Value="False">
+                <Setter TargetName="Status" Property="Foreground" Value="{StaticResource Warning}"/>
+              </DataTrigger>
+            </DataTemplate.Triggers>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="TabControl">
       <Setter Property="Background" Value="{StaticResource Background}"/>
       <Setter Property="BorderThickness" Value="0"/>
