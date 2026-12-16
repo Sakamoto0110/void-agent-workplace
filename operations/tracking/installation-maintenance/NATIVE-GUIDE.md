@@ -27,10 +27,17 @@ Preserve old entries and links. Append HISTORY corrections; completed groups get
 one report and any later recompletion gets a new ID. Parent acceptance is separate.
 Product planners, old workflow provenance and all campaign freezes remain intact.
 
-SelectionPath is a qualification override for a reviewed selection inside this
-installation. Ordinary operation uses the default .local/maintenance/active.json.
-The wrapper rejects foreign repository selections, altered packages/registry or
-configuration pins. It exposes read/check actions only; it grants no write authority.
+New installations use `installations/maintenance/active.json`. The version 2
+selector pins the original version 1 receipt in its private edition directory.
+The inventory retains the original absolute names as labels. The reader opens
+both adapters and the dedicated binding inside the selected edition, then checks
+the local tracking configuration. It refuses conflicting selectors, unlisted
+members, altered pins and ineligible adapters before running either package.
+
+A legacy installation still uses `.local/maintenance/active.json`. Keep the old
+root intact for recovery. Never copy its selector beside the new selector.
+`-SelectionPath` is a qualification override within the installation.
+The four actions are read-only. They grant no authority to resume or deploy.
 
 ## Maintain the roadmap overview
 
@@ -50,8 +57,8 @@ the release when an artifact has been published.
 
 ## Selection changes
 
-When `.local/installation.json` exists, the maintenance entry first checks
-installation discovery. A retained installation returns the selected active root
+When an installation selector exists in `installations/` or the legacy
+`.local/` directory, the maintenance entry first checks installation discovery. A retained installation returns the selected active root
 and refuses normal maintenance there. Preserve pending work and follow
 [transition guidance](../../../docs/agent-transition.md). Inspection of historical
 records does not authorize cross-version continuation or new writes in a retained copy.

@@ -55,7 +55,10 @@ foreach ($name in 'src','adapters','capabilities','contracts','docs','examples',
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $runtime -Recurse }
 }
 $operations = [IO.Directory]::CreateDirectory((Join-Path $runtime 'operations'))
-Copy-Item -LiteralPath (Join-Path $root 'operations/installation.ps1') -Destination $operations.FullName
+# Ship only the readers. Maintenance records, bindings and packages are private.
+foreach ($reader in 'installation.ps1','maintenance.ps1') {
+    Copy-Item -LiteralPath (Join-Path $root "operations/$reader") -Destination $operations.FullName
+}
 # The active runtime can contain private project profiles alongside the bundled templates.
 $templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
 foreach ($template in 'local-project','managed-project') {

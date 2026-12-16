@@ -136,6 +136,47 @@ a direct DLL invocation, an open Setup or a noncooperating SQLite writer.
 Independently obtain write exclusion on the database and sidecars before copying.
 Keep the historical packages and both freeze protections in place.
 
+### Private installation maintenance
+
+The portable release includes the maintenance reader. Supply the private records
+separately. Keep the repository identity, tracking documents, referenced contracts
+and the linked installation test available in the private copy. The packaged
+reader alone cannot establish a binding.
+
+The version 2 selector lives at `installations/maintenance/active.json` and binds
+a single repository root, profile ID, revision, edition and source receipt digest.
+The edition contains the original `source-selection.json`, the byte-identical
+`maintenance-package-inventory.json`, `registry/maintenance/bindings.json` and
+`packages/vaw-maintenance/{codex,claude}`. Resolve each observed relative name
+against its original inventory key without reading the original path. Verify the
+source digest against independently retained evidence. Keep the original
+selection and deployment intact in the return tree. Never run a package declaring
+the retired capability. A second selector is a conflict even with an override.
+
+Run resolve, list, documentation discovery and tracking checks for both adapters
+in each isolated generation. Compare outputs after normalizing only the two
+known path prefixes. Include conflicting roots, missing files, extra files and
+a modified opposite adapter in the negative tests.
+
+### Legacy Windows launch paths
+
+Inventory both executables and both managed assemblies across every historical
+release, build tree and configured launcher. An EXE-only check misses direct
+managed loading. The disposable Windows exercise uses a private copy of each
+regular, single-link file and independently records path, file identity, digest
+and full owner, group and DACL data. It first rejects busy files and unexpected
+members. A temporary deny rule for file read data and execution persists across
+controller exits. Test both role launches and direct managed loading in a new
+process. Verify every member before recognizing the hold. A partial operation
+stays unqualified. Resume only with the matching receipt and operation identity.
+
+Return the disposable files to their exact original descriptors and verify the
+digests and both role handshakes again. This tests startup at known paths only.
+Already running processes, other copies, file replacement and changes by a
+privileged actor remain separate concerns. Keep independent exclusion on the
+database family and prevent new sidecars throughout any authorized transition.
+Never apply the laboratory ACL receipt to the originals.
+
 ### NTFS preservation
 
 The Windows probe in `tests/Recovery/acl_replay.py` accepts a trusted, hashed
