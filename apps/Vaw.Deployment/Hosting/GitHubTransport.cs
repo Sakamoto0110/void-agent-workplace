@@ -98,6 +98,18 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         catch (CryptographicException) { throw new UnauthorizedAccessException("GitHub signing key unavailable."); }
     }
 
+    // The 2026 pull detail response omits merge_commit_sha. Both the preview
+    // and integrated ancestry checks require the SHA supplied by the 2022 API.
+    internal static string ApiVersion(HttpMethod method, string uriOrPath)
+    {
+        if (method != HttpMethod.Get) return Version;
+        string route = uriOrPath.StartsWith(Api, StringComparison.Ordinal) ? uriOrPath[Api.Length..] :
+            uriOrPath.StartsWith('/') ? uriOrPath[1..] : uriOrPath;
+        return Regex.IsMatch(route,
+            @"\Arepos/[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}/)[A-Za-z0-9_.-]{1,100}/pulls/[1-9][0-9]*\z")
+            ? "2022-11-28" : Version;
+    }
+
     static HttpRequestMessage Message(HttpMethod method, string url, string secret, string? gitMime = null)
     {
         var message = new HttpRequestMessage(method, url);
@@ -105,7 +117,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         message.Headers.Accept.Add(new(gitMime ?? "application/vnd.github+json"));
         if (gitMime == null)
         {
-            message.Headers.Add("X-GitHub-Api-Version", Version);
+            message.Headers.Add("X-GitHub-Api-Version", ApiVersion(method, url));
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         }
         else

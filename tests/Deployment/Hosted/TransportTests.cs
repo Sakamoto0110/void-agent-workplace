@@ -21,6 +21,21 @@ internal static class TransportTests
 
     public static void Run()
     {
+        const string detail = "repos/lab-team/pkg.test_1/pulls/14";
+        foreach (var path in new[] { detail, "/" + detail, "https://api.github.com/" + detail })
+            Assert.That(GitHubTransport.ApiVersion(HttpMethod.Get, path) == "2022-11-28", "pull detail revision");
+        foreach (var method in new[] { HttpMethod.Post, HttpMethod.Patch, HttpMethod.Put, HttpMethod.Delete, HttpMethod.Head })
+            Assert.That(GitHubTransport.ApiVersion(method, detail) == "2026-03-10", "non-GET pull revision");
+        foreach (var path in new[]
+        {
+            "pulls/14", "repos/lab/app/pulls", "repos/lab/app/pulls?state=all", "repos/lab/app/pulls/0",
+            "repos/lab/app/pulls/01", "repos/lab/app/pulls/14x", "repos/lab/app/issues/14", "repos/lab/../pulls/14",
+            detail + "/merge", detail + "/files", detail + "/", detail + "?x=1", detail + "#fragment",
+            "https://example.invalid/" + detail, "https://api.github.com.example.invalid/" + detail,
+            "https://api.github.com//" + detail, "prefix/" + detail
+        })
+            Assert.That(GitHubTransport.ApiVersion(HttpMethod.Get, path) == "2026-03-10", "wrong revision for " + path);
+
         using var rsa = RSA.Create(2048);
         var clock = new Clock();
         var repo = new HostedRepository(90, "lab", "app");
@@ -35,7 +50,11 @@ internal static class TransportTests
             var auth = request.Headers.Authorization!;
             Assert.That(uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo == "", "untrusted origin");
             if (uri.Host != "github.com")
-                Assert.That(request.Headers.GetValues("X-GitHub-Api-Version").Single() == "2026-03-10", "version");
+            {
+                var detailRead = request.Method == HttpMethod.Get && uri.PathAndQuery == "/repos/lab/app/pulls/99";
+                Assert.That(request.Headers.GetValues("X-GitHub-Api-Version").Single() ==
+                    (detailRead ? "2022-11-28" : "2026-03-10"), "version");
+            }
             if (uri.AbsolutePath == "/app/installations/123/access_tokens")
             {
                 Assert.That(uri.Host == "api.github.com" && request.Method == HttpMethod.Post &&
@@ -166,7 +185,13 @@ internal static class TransportTests
         transport.ReceivePack(repo, "pack"u8.ToArray());
         using var asset = new MemoryStream("blob"u8.ToArray());
         transport.Upload(repo, 7, "one two.zip", asset);
+        transport.Send(repo, HttpMethod.Put, "pulls/99/merge", new { sha = new string('a', 40) });
         expectedGrant = "pull_requests";
+        expectedLevel = "read";
+        transport.Send(repo, HttpMethod.Get, "pulls?state=all");
+        transport.Send(repo, HttpMethod.Get, "pulls/99");
+        transport.Send(repo, HttpMethod.Get, "pulls/99/files");
+        expectedLevel = "write";
         transport.Send(repo, HttpMethod.Patch, "pulls/99", new { state = "closed" });
         expectedGrant = "actions";
         int intents = 0;
