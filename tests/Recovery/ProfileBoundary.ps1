@@ -18,7 +18,7 @@ function Assert-VawProfileBoundary([string]$Root) {
             }
         }
     }
-    if ($actual | Where-Object { $_ -cnotmatch '^profiles/(\.gitignore|(local-project|managed-project)/(adapter-registry|composition|profile|worktree-closure)\.json)$' }) {
+    if ($actual | Where-Object { $_ -cnotmatch '^profiles/(\.gitignore|(local-project|managed-project)/(adapter-registry|composition|profile)\.json)$' }) {
         throw 'Consumer content would be published with the generic runtime.'
     }
     foreach ($name in 'managed-project','local-project') {

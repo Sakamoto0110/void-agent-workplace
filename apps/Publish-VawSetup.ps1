@@ -62,7 +62,10 @@ foreach ($reader in 'installation.ps1','maintenance.ps1') {
 # The active runtime can contain private project profiles alongside the bundled templates.
 $templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
 foreach ($template in 'local-project','managed-project') {
-    Copy-Item -LiteralPath (Join-Path $root "profiles/$template") -Destination $templates.FullName -Recurse
+    $destination = $templates.CreateSubdirectory($template)
+    foreach ($file in 'profile.json','composition.json','adapter-registry.json') {
+        Copy-Item -LiteralPath (Join-Path $root "profiles/$template/$file") -Destination $destination.FullName
+    }
 }
 [IO.Directory]::CreateDirectory((Join-Path $runtime 'policies/frozen-capabilities')) | Out-Null
 $protections = [ordered]@{

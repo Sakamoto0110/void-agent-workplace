@@ -19,6 +19,10 @@ function Test-ExpectedBoundary([bool]$Expected,[string]$Case) {
     @{case=$Case;accepted=$accepted}
 }
 $rows=@(Test-ExpectedBoundary $true 'template-only archive')
+$obsolete = Join-Path $Fixture 'profiles/local-project/worktree-closure.json'
+[IO.File]::WriteAllText($obsolete,'{}')
+try { $rows+=Test-ExpectedBoundary $false 'retired file in template' }
+finally { Remove-Item -LiteralPath $obsolete }
 git -C $Fixture init --quiet --initial-branch=main
 [IO.Directory]::CreateDirectory((Join-Path $Fixture 'profiles/fixture-private'))|Out-Null
 [IO.File]::WriteAllText((Join-Path $Fixture 'profiles/fixture-private/profile.json'),'{}')
