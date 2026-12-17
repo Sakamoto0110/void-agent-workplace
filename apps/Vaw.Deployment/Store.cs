@@ -123,6 +123,8 @@ public sealed class State
     public Dictionary<string, Package> Candidates { get; init; } = [];
     public Dictionary<string, Package> Integrated { get; init; } = [];
     public Dictionary<string, Release> Releases { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, Release>? Drafts { get; set; }
     public Dictionary<string, CheckRun[]> Checks { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, CiWaitObservation>? CiWaits { get; set; }

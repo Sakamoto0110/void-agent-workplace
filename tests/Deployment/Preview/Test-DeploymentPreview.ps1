@@ -194,6 +194,7 @@ foreach($status in 'incomplete','completed') {
 $before=Get-PreviewTree
 $report=& "$runtime/vaw.ps1" deployment status -RepositoryPath $run -DeploymentId release-1|ConvertFrom-Json -AsHashtable
 Assert-Preview ($report.held -and !$report.verified -and $report.attempts[0].chainContinuous -and $report.attempts[0].digest -ceq $digest) 'unverified local status'
+Assert-Preview ($report.hostedExecution -ceq 'held' -and !$report.canMutate) 'hosted execution disabled'
 Assert-Preview ($report.legacyRecordsPresent -and $report.reconciliationRequired -and $report.legacyRecords.Count -eq 3 -and
     @($report.legacyRecords|Where-Object needsReview).Count -eq 2) 'historical reports'
 foreach ($verb in 'start','run','retry','abort','resume','rollback','publish','cancel','approve','recover') {

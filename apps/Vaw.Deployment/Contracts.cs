@@ -29,9 +29,14 @@ public sealed record Request(string Id, int Attempt, string PolicyHash, long Exp
 }
 
 public sealed record FilePin(string Path, string Sha256, long Length);
+public sealed record DependencyUse(string Version, string Commit, FilePin[] Inputs, FilePin Evidence);
 public sealed record BuildProof(string Project, string SourceSha, string Tree, string Toolchain,
     string Platform, string Configuration, string[] Tests, FilePin Evidence, FilePin[] Artifacts,
-    Dictionary<string, string> Consumed, string? Abi = null);
+    Dictionary<string, string> Consumed, string? Abi = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, DependencyUse>? Resolved { get; init; }
+}
 public sealed record Package(string Id, string Version, string Commit, string Tree, BuildProof[] Builds)
 {
     [JsonIgnore] public string Digest => Wire.Hash(Builds.SelectMany(x => x.Artifacts)
@@ -52,7 +57,12 @@ public sealed record CheckRun(string Name, string Publisher, string Workflow, st
     public DateTimeOffset? QueuedAt { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? StartedAt { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HostedCheck? Hosted { get; init; }
 }
+public sealed record HostedCheck(long RepositoryId, long WorkflowId, long JobId, long CheckId,
+    string Event, string WorkflowHead, string CheckedSha, string? PreviewSha, string Tree,
+    int RunAttempt, string WorkflowState, string JobState);
 public sealed record Pull(string Number, string Head, string Base, string State);
 public sealed record Release(string Id, string Version, string Tag, string Target, string Digest,
     Dictionary<string, string> Assets, string Visibility);
@@ -209,6 +219,26 @@ public static class Admission
                 b.SourceSha == commit && b.Tree == tree && Wire.Same(m.Tests, b.Tests), "Build proof mismatch.");
             Wire.Require(Wire.Same(m.DependsOn, b.Consumed.Keys) &&
                 m.DependsOn.All(d => b.Consumed[d] == built[d].Digest), $"Incompatible dependency in {m.Id}.");
+            if (b.Resolved is { } observed)
+            {
+                Wire.Require(Wire.Same(m.DependsOn, observed.Keys), "Incomplete dependency observation.");
+                foreach (var (id, use) in observed)
+                {
+                    var dependency = built[id];
+                    var outputs = dependency.Builds.SelectMany(x => x.Artifacts).ToArray();
+                    Wire.Require(use.Version == dependency.Version && use.Commit == dependency.Commit,
+                        $"Wrong dependency version or source for {m.Id}/{id}.");
+                    Wire.Unique(use.Inputs.Select(x => Path.GetFileName(x.Path)), "observed dependency input");
+                    files.Check(use.Evidence);
+                    foreach (var input in use.Inputs)
+                    {
+                        files.Check(input);
+                        Wire.Require(outputs.Any(x => x.Sha256 == input.Sha256 && x.Length == input.Length &&
+                            Path.GetFileName(x.Path) == Path.GetFileName(input.Path)),
+                            $"Observed bytes differ for {m.Id}/{id}.");
+                    }
+                }
+            }
             files.Check(b.Evidence);
             Wire.Unique(b.Artifacts.Select(f => f.Path), "package output");
             foreach (var f in b.Artifacts) files.Check(f);

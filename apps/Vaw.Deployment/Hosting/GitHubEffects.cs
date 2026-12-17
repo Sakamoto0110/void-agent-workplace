@@ -1,0 +1,81 @@
+namespace Vaw.Deployment;
+
+// Installation services own the baseline, the build environment and approval.
+// They cannot replace the hosted provider or grant authority from a policy field.
+internal sealed class GitHubEffects : IEffects, IStagedDelivery
+{
+    readonly IDeploymentInstallation installation;
+    readonly string requestHash;
+    readonly bool production;
+    readonly Dictionary<string, IHostedRepository> repositories = [];
+    readonly Dictionary<string, IGitHubReleases> releases = [];
+    readonly Dictionary<string, GitHubActions> actions = [];
+
+    internal GitHubEffects(Store files, Policy policy, Request request, Selection previous,
+        IDeploymentInstallation installation, GitHubBinding binding, IGitHubApi api,
+        Func<HostedMember, Target, IHostedRepository> git,
+        Func<HostedMember, Target, Package, IGitHubReleases> publisher)
+    {
+        this.installation = installation;
+        production = api is GitHubTransport;
+        requestHash = Wire.Hash(request);
+        Admission.Validate(policy, request, files);
+        Wire.Require(Wire.Hash(GitHubBinding.Load(files, policy)) == Wire.Hash(binding) &&
+            previous.Snapshot.Identity == request.PreviousSnapshot && previous.Generation == request.ExpectedGeneration &&
+            Wire.Same(previous.Snapshot.Packages.Keys, policy.Membership), "Hosted deployment binding changed.");
+        foreach (var target in policy.Members)
+        {
+            var member = binding.Members.Single(b => b.Member == target.Id);
+            var source = request.Sources.Single(s => s.Id == target.Id);
+            Wire.Require(source.Head != source.Base || member.Workflows.All(w =>
+                w.CandidateEvent == "workflow_dispatch" && w.IntegratedEvent == "workflow_dispatch"),
+                "Unchanged members require fresh dispatches for both CI gates.");
+            repositories.Add(target.Id, git(member, target));
+            releases.Add(target.Id, publisher(member, target, previous.Snapshot.Packages[target.Id]));
+            actions.Add(target.Id, new GitHubActions(api, member, binding.BotUserId, files, request));
+        }
+    }
+
+    public void Guard(Policy policy, Request request, string action)
+    {
+        if (production) throw new UnauthorizedAccessException("Owner hold. Hosted delivery is disabled.");
+        Wire.Require(Wire.Hash(request) == requestHash && request.PolicyHash == Wire.Hash(policy), "Attempt changed.");
+        installation.Guard(policy, request, action);
+    }
+
+    public IRepository Git(Target member) => repositories[member.Id];
+    public Pull EnsurePull(Target member, GitPlan plan) => repositories[member.Id].EnsurePull(plan);
+    public Pull? InspectPull(Target member, GitPlan plan) => repositories[member.Id].InspectPull(plan);
+
+    public CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken,
+        Pull? pull = null, CheckRun[]? previous = null)
+        => actions[member.Id].Observe(member, plan, integrated, pull, retry, previous, cancellationToken);
+
+    public Package Build(Target member, GitPlan plan, bool integrated, IReadOnlyDictionary<string, Package> dependencies)
+    {
+        var product = installation.Build(member, plan, integrated, dependencies);
+        Wire.Require(member.DependsOn.Length == 0 || product.Builds.All(b => b.Resolved != null),
+            "Hosted build lacks effective dependency evidence for " + member.Id);
+        return product;
+    }
+
+    public Release? CurrentRelease(Target member) => releases[member.Id].CurrentRelease(member);
+    public Release? FindRelease(Target member, string version) => releases[member.Id].FindRelease(member, version);
+    public Release Prepare(Target member, Package package) => releases[member.Id].Prepare(member, package);
+    public Release VerifyPrepared(Target member, Package package) => releases[member.Id].VerifyPrepared(member, package);
+    public void Publish(Target member, Package package) => releases[member.Id].Publish(member, package);
+    public void RestoreRelease(Target member, Package package, Release? previous)
+        => releases[member.Id].RestoreRelease(member, package, previous);
+    public void VerifyRecovered(Target member, Package package, Release? previous, bool ticketRequired)
+        => releases[member.Id].VerifyRecovered(member, package, previous, ticketRequired);
+
+    public void CheckRecoverable(Selection previous) => installation.CheckRecoverable(previous);
+    public Approval? GetApproval(Snapshot snapshot) => installation.GetApproval(snapshot);
+    public Selection Selected() => installation.Selected();
+    public void Select(long expectedGeneration, Snapshot snapshot) => installation.Select(expectedGeneration, snapshot);
+    public void SetBarrier(bool closed) => installation.SetBarrier(closed);
+    public bool BarrierClosed() => installation.BarrierClosed();
+    public void Adopt(Consumer consumer, Selection target) => installation.Adopt(consumer, target);
+    public bool Using(Consumer consumer, Selection target) => installation.Using(consumer, target);
+    public void VerifyActivation(Selection selection) => installation.VerifyActivation(selection);
+}

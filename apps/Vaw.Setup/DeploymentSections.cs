@@ -12,7 +12,7 @@ internal sealed partial class DeploymentPanel
     {
         "FAILED" or "FAILURE" or "CI FAILED" or "TIMED OUT" or "ERROR" or "RECOVERY REQUIRED" or "BLOCKED" => ColorFor("Error"),
         "PASSED" or "SUCCESS" or "COMPLETED" or "VERIFIED" or "ROLLED BACK" => Brushes.MediumAquamarine,
-        "PENDING" or "QUEUED" or "CANCELLED" or "CI PENDING" or "CI ATTENTION" or "INTERRUPTED" or
+        "PENDING" or "QUEUED" or "CANCELLED" or "PR PENDING" or "CI PENDING" or "CI ATTENTION" or "INTERRUPTED" or
             "RECOVERING" or "ROLLING BACK" => ColorFor("Warning"),
         _ => ColorFor("Accent")
     };
@@ -109,12 +109,18 @@ internal sealed partial class DeploymentPanel
         return new[] { "Failed", "Timed out", "Cancelled", "Running", "Queued", "Pending", "Passed" }.First(results.Contains);
     }
 
-    private void Render(DeploymentReport report)
+    private static string VisibilityLabel(JsonObject state, string id)
+    {
+        if (state.Str("status") == "ROLLED_BACK") return "Rolled back";
+        return Value(state["releases"]?[id], "visibility", state["drafts"]?[id] != null ? "Draft" : "Unpublished");
+    }
+
+    private void Render(DeploymentReport report, bool retainPosition)
     {
         foreach (var body in new[] { Overview, Projects, Builds, Releases, Recovery, History })
         {
             body.Children.Clear();
-            if (body.Parent is ScrollViewer area) area.ScrollToTop();
+            if (!retainPosition && body.Parent is ScrollViewer area) area.ScrollToTop();
         }
         var state = report.State!;
         var policy = state["policy"]!;
@@ -122,7 +128,7 @@ internal sealed partial class DeploymentPanel
         var overview = Card(Overview, report.Key, report.Label);
         if (state.Str("error") is { Length: > 0 } error)
         {
-            var role = state.Str("status") is "CI_PENDING" or "CI_ATTENTION" ? "Warning" : "Error";
+            var role = state.Str("status") is "PR_PENDING" or "CI_PENDING" or "CI_ATTENTION" ? "Warning" : "Error";
             overview.Children.Add(Text(error, role, 14, true));
         }
         if (state.Str("status") == "CI_PENDING" && state.Str("nextCiPollAt") is { Length: > 0 } poll)
@@ -148,7 +154,7 @@ internal sealed partial class DeploymentPanel
                 Text(id, "Ink", 14, true),
                 Text(member.Strings("dependsOn").Length > 0 ? "←  " + Join(member, "dependsOn") : "Independent", "Muted", 13),
                 Text("CI   " + ci, "Ink", 13, true),
-                Text(Value(state["releases"]?[id], "visibility", "Unpublished"), "Muted", 13)
+                Text(VisibilityLabel(state, id), "Muted", 13)
             };
             fields[2].Foreground = StatusBrush(ci);
             for (int i = 0; i < fields.Length; i++)
@@ -194,6 +200,7 @@ internal sealed partial class DeploymentPanel
         Line(body, "Source SHA", Value(source, "head"), true);
         Line(body, "Base SHA", Value(source, "base"), true);
         Line(body, "PR head", Value(pr, "head"), true);
+        if (plan?["treeSha"] != null) Line(body, "Planned tree SHA", Value(plan, "treeSha"), true);
         Line(body, "Candidate commits", Join(plan, "commits"), true);
         Line(body, "Integration plan", Join(plan, "integratedCommits"), true);
         Line(body, "Integrated source", Value(state["integrated"]?[id], "commit", "Pending verification"), true);
@@ -221,6 +228,17 @@ internal sealed partial class DeploymentPanel
             Line(body, "Run / attempt", $"{Value(check,"run")}  /  {Value(check,"attempt")}");
             Line(body, "Checked head", Value(check, "head"), true);
             Line(body, "Checked base", Value(check, "base"), true);
+            if (check["hosted"] is JsonObject hosted)
+            {
+                Line(body, "GitHub event", Value(hosted, "event"));
+                Line(body, "Repo / workflow ID", $"{Value(hosted, "repositoryId")}  /  {Value(hosted, "workflowId")}");
+                Line(body, "Job / check ID", $"{Value(hosted, "jobId")}  /  {Value(hosted, "checkId")}");
+                Line(body, "Workflow head SHA", Value(hosted, "workflowHead"), true);
+                if (hosted["previewSha"] != null)
+                    Line(body, "PR preview SHA", Value(hosted, "previewSha"), true);
+                Line(body, "Tested commit SHA", Value(hosted, "checkedSha"), true);
+                Line(body, "Tested tree SHA", Value(hosted, "tree"), true);
+            }
             Line(body, "Check evidence", Value(check, "evidence"), true);
         }
         foreach (var stage in new[] { "candidates", "integrated" })
@@ -237,6 +255,13 @@ internal sealed partial class DeploymentPanel
                 Line(body, "Build evidence", Value(build["evidence"], "path"), true);
                 Line(body, "Evidence SHA-256", Value(build["evidence"], "sha256"), true);
                 foreach (var used in Pairs(build["consumed"])) Line(body, "Input  /  " + used.Key, used.Value?.ToString() ?? "—", true);
+                foreach (var dependency in Pairs(build["resolved"]))
+                {
+                    Line(body, "Resolved version", $"{dependency.Key}   ·   {Value(dependency.Value, "version")}");
+                    Line(body, "Dependency SHA", Value(dependency.Value, "commit"), true);
+                    foreach (var artifact in dependency.Value.Items("inputs"))
+                        Line(body, Value(artifact, "path"), Value(artifact, "sha256"), true);
+                }
                 foreach (var file in build.Items("artifacts"))
                 {
                     Line(body, "Output", Value(file,"path"), true);
@@ -250,16 +275,21 @@ internal sealed partial class DeploymentPanel
     {
         var id = member.Str("id");
         var release = state["releases"]?[id];
+        var draft = state["drafts"]?[id];
         var prior = state["previousReleases"]?[id];
-        var body = Card(Releases, Value(member, "package", id), Value(release, "visibility", "Unpublished"));
+        var body = Card(Releases, Value(member, "package", id), VisibilityLabel(state, id));
         Line(body, "Project", id);
         Line(body, "Previous version", Value(prior, "version", "No prior release"));
         Line(body, "Candidate version", Value(state["candidates"]?[id], "version"));
-        if (release == null) return;
-        Line(body, "Release", $"{Value(release, "version")}   ·   {Value(release, "tag")}   ·   {Value(release, "id")}");
-        Line(body, "Target SHA", Value(release, "target"), true);
-        Line(body, "Package digest", Value(release, "digest"), true);
-        foreach (var asset in Pairs(release["assets"])) Line(body, asset.Key, asset.Value?.ToString() ?? "—", true);
+        if (draft != null) Receipt("Draft receipt", draft);
+        if (release != null) Receipt("Release receipt", release);
+        void Receipt(string label, JsonNode proof)
+        {
+            Line(body, label, $"{Value(proof, "version")}   ·   {Value(proof, "tag")}   ·   {Value(proof, "id")}");
+            Line(body, "Target SHA", Value(proof, "target"), true);
+            Line(body, "Package digest", Value(proof, "digest"), true);
+            foreach (var asset in Pairs(proof["assets"])) Line(body, asset.Key, asset.Value?.ToString() ?? "—", true);
+        }
     }
 
     private void ShowRecovery(DeploymentReport report)

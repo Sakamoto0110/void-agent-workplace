@@ -25,20 +25,10 @@ public sealed class LocalRepository(GitDelivery git) : IRepository
 
 // The installation supplies its own authority. Request data never selects a provider or executable.
 // Implementations must probe the destination first, bind requests to the attempt and tolerate lost replies.
-public interface IEffects
+public interface IDeploymentInstallation
 {
     void Guard(Policy policy, Request request, string action);
-    IRepository Git(Target member);
     Package Build(Target member, GitPlan plan, bool integrated, IReadOnlyDictionary<string, Package> dependencies);
-    Pull EnsurePull(Target member, GitPlan plan);
-    Pull? InspectPull(Target member, GitPlan plan);
-    // Honor the per-query cancellation token. Report transient connectivity or rate limits
-    // with RetryLater, and return only provider-confirmed check identities and states.
-    CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken);
-    Release? CurrentRelease(Target member);
-    Release? FindRelease(Target member, string version);
-    void Publish(Target member, Package package);
-    void RestoreRelease(Target member, Package package, Release? previous);
     void CheckRecoverable(Selection previous);
     Approval? GetApproval(Snapshot snapshot);
     Selection Selected();
@@ -48,6 +38,21 @@ public interface IEffects
     void Adopt(Consumer consumer, Selection target);
     bool Using(Consumer consumer, Selection target);
     void VerifyActivation(Selection selection);
+}
+
+public interface IEffects : IDeploymentInstallation
+{
+    IRepository Git(Target member);
+    Pull EnsurePull(Target member, GitPlan plan);
+    Pull? InspectPull(Target member, GitPlan plan);
+    // Honor the per-query cancellation token. Report transient connectivity or rate limits
+    // with RetryLater, and return only provider-confirmed check identities and states.
+    CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken,
+        Pull? pull = null, CheckRun[]? previous = null);
+    Release? CurrentRelease(Target member);
+    Release? FindRelease(Target member, string version);
+    void Publish(Target member, Package package);
+    void RestoreRelease(Target member, Package package, Release? previous);
 }
 
 public sealed class Waiting(string state, string reason) : Exception(reason)

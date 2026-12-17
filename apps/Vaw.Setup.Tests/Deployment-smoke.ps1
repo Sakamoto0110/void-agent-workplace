@@ -104,5 +104,42 @@ $report.state.checks['pre/inspector/0'][0].state = 'timed_out'
 Invoke-DeploymentButton $waiting Refresh
 Assert-DeploymentTest ($cards[1].Child.Children[3].Children[2].Text -eq 'CI   Timed out' -and
     $cards[0].Child.Children[2].Children[0].Text -eq 'Current phase') 'The panel kept stale CI wait details.' $waiting
+
+# Exercise timer ticks deterministically without a visible window or a real wait.
+$poll = $script:panelType.GetMethod('PollJournalAsync',[Reflection.BindingFlags]'NonPublic,Instance')
+function Invoke-JournalTick { [void]$poll.Invoke($waiting,$null).GetAwaiter().GetResult() }
+$waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::LoadedEvent,$waiting))
+$before = $script:requests.Count
+$unchanged = $cards[0]
+Invoke-JournalTick
+Assert-DeploymentTest ($script:requests.Count -eq $before+1 -and [object]::ReferenceEquals($cards[0],$unchanged)) 'Background read replaced an unchanged page.'
+$report.state.status = 'PR_PENDING'
+$report.state.error = 'Review pending.'
+$report.state.checks['pre/engine/0'][0].hosted = @{
+    repositoryId=5; workflowId=7; jobId=91; checkId=92; event='pull_request'
+    workflowHead='1'*40; previewSha='a'*40; checkedSha='b'*40; tree='c'*40
+}
+Invoke-JournalTick
+$ci = $waiting.FindName('Builds').Children[0].Child.Children
+$fields = @{}
+foreach ($line in $ci) {
+    if ($line -is [Windows.Controls.Grid]) { $fields[$line.Children[0].Text]=$line.Children[1].Text }
+}
+Assert-DeploymentTest ($fields['PR preview SHA'] -ceq ('a'*40) -and $fields['Tested commit SHA'] -ceq ('b'*40) -and
+    $fields['Tested tree SHA'] -ceq ('c'*40) -and $fields['Workflow head SHA'] -ceq ('1'*40) -and
+    $fields['Job / check ID'] -ceq '91  /  92') 'Hosted CI identities were conflated.'
+$report.state.status='RUNNING'
+$report.state.error=$null
+$report.state.phase='VERIFY_RELEASES'
+$report.state.drafts=@{engine=@{id='17'; tag='v2'; version='2'; target='3'*40; digest='4'*64; assets=@{'sdk.zip'='5'*64}}}
+Invoke-JournalTick
+$release = $waiting.FindName('Releases').Children[0].Child.Children
+Assert-DeploymentTest ($cards[1].Child.Children[1].Children[3].Text -eq 'Draft' -and
+    $release[4].Children[0].Text -eq 'Draft receipt' -and $release[5].Children[1].Text -ceq ('3'*40) -and
+    $release[7].Children[1].Text -ceq ('5'*64) -and !$waiting.FindName('Resume').IsEnabled) 'Draft receipt was unclear or enabled a held action.'
+$waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent,$waiting))
+Invoke-JournalTick
+Assert-DeploymentTest ($script:requests.Count -eq $before+3 -and
+    !@($script:requests | Where-Object operation -ne 'deployment-view').Count) 'Polling outlived the view or dispatched an operation.'
 [pscustomobject]@{status='passed'; fixture=$store; catalog=[bool]$RuntimePath
-    checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display'} | ConvertTo-Json -Compress
+    checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display, automatic refresh, hosted CI, drafts'} | ConvertTo-Json -Compress

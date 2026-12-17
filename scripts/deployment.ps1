@@ -143,7 +143,8 @@ $history=@()
 $historyUnavailable=$false
 try { $history=@(Get-HistoricalReports) } catch { $historyUnavailable=$true }
 $result=[ordered]@{contract='deployment/1';status='held';held=$true;canMutate=$false
-    reason='Independent owner hold. No external delivery provider is installed.'
+    reason='Independent owner hold. GitHub delivery is disabled. Inspection is local only.'
+    hostedExecution='held'
     legacyRecordsPresent=($history.Count -gt 0);legacyRecords=$history;legacyUnavailable=$historyUnavailable
     reconciliationRequired=($historyUnavailable -or @($history|Where-Object needsReview).Count -gt 0)
     attempts=@();verified=$false}

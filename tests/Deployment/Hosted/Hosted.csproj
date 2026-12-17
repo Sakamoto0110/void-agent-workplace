@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Vaw.Deployment.HostedTests</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../apps/Vaw.Deployment/Vaw.Deployment.csproj" />
+    <Compile Include="../Campaign/Fixture.cs" Link="Fixture.cs" />
+    <Compile Include="../Campaign/Simulator.cs" Link="Simulator.cs" />
+  </ItemGroup>
+</Project>

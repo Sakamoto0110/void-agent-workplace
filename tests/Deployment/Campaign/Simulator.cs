@@ -76,7 +76,8 @@ public sealed class Simulator(Store store, Policy policy, Request request, strin
 
     public Func<Target, bool, CheckRun[], CheckRun[]>? CheckResponse { get; init; }
 
-    public CheckRun[] Checks(Target m, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken)
+    public CheckRun[] Checks(Target m, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken,
+        Pull? pull = null, CheckRun[]? previous = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (fault == "C07") throw new RetryLater("Rate limited.");

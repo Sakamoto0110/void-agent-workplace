@@ -10,6 +10,12 @@ This suite runs only in the private Windows laboratory. It does not select a liv
 4. Use the [transition tests](Lab/Transition/README.md) on an immutable candidate tree. Include all runtime dependencies, the new installed reader and both unchanged freeze markers. The launcher creates independent editions and temporary selectors, including a cold restart during replacement. Test only offline clients. Never change the actual installation index.
 5. The native Windows baseline writer preserves file ACLs during replacement. Grant the test SID file-only ChangePermissions under the private rehearsal state trees for the duration of the test. Remove that grant afterwards. Never broaden directory control or grant access on a parent outside the lab.
 
+## Hosted delivery suite
+
+Build `tests/Deployment/Hosted/Hosted.csproj` with the offline .NET 10 SDK in an isolated copy. Run `Vaw.Deployment.HostedTests.dll` in a new writable scratch directory under the lab launcher. The tests use an ephemeral RSA key, HTTP fixtures, generated Git objects, the trusted local Git executable, a private journal and simulated feeds. The runner returns a nonzero exit on any suite failure. No credentials, repository checkout, GitHub installation or external package feed are required.
+
+The suite checks token renewal and scope, repository and PR ownership, exact Git history, branch preservation, Actions run and job identity, failed-job retries, release drafts and immutable destinations. The four-member simulation restarts a worker during review and CI, loses merge and publication acknowledgments, changes a published release between steps, and injects stale dependency evidence. Inspect the separate [hosted qualification boundaries](../../contracts/deployment/github.md) before interpreting a passing run.
+
 ## Repeatable coordinator suite
 
 Build the two .NET 10 projects using the reviewed source and offline dependencies. Keep the campaign executable and its deployment library read-only for the duration of each run. Give each invocation a new session name. The executable verifies the AppContainer SID before loading a fixture.

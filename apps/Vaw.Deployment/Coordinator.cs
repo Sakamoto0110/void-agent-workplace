@@ -37,7 +37,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
         using var lease = new Writer(files);
         Admission.Validate(policy, request, files);
         var book = new Journal(files, governance, request.Key);
-        Wire.Require(expectedDigest == null || Wire.Digest(expectedDigest) && expectedDigest == book.Previous,
+        Wire.Require(expectedDigest == null || expectedDigest == book.Previous &&
+            (Wire.Digest(expectedDigest) || action == "run" && book.Latest == null && expectedDigest == ""),
             "Stale deployment preview. Refresh before dispatch.");
         effects.Guard(policy, request, action);
         var order = Admission.Order(policy);
@@ -152,6 +153,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             {
                 SourceGuard(m);
                 var plan = state.Plans[m.Id];
+                Wire.Require(effects is not IStagedDelivery || m.DependsOn.Length == 0 ||
+                    products[m.Id].Builds.All(b => b.Resolved != null),
+                    "Missing effective dependency evidence for " + m.Id);
                 Admission.Qualify(m, products[m.Id], integrated ? plan.IntegratedSha : plan.SourceSha,
                     plan.TreeSha, Input(m).Version, products, files);
             }
@@ -188,7 +192,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             CheckRun[] runs;
             try
             {
-                runs = effects.Checks(m, plan, state.Retries, integrated, call.Token);
+                Fence("ci/" + key);
+                runs = effects.Checks(m, plan, state.Retries, integrated, call.Token, state.Pulls.GetValueOrDefault(m.Id),
+                    state.Checks.GetValueOrDefault($"{scope}/{state.Retries-1}"));
                 call.Token.ThrowIfCancellationRequested();
                 monitor.Clear(scope + "/provider");
             }
@@ -224,7 +230,13 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 {
                     var former=earlier.FirstOrDefault(x=>x.Name==expected.Name);
                     if (former != null && former.State!="success" && !former.Running && !former.Queued)
-                        Wire.Require(former.Run!=run.Run || run.Attempt>former.Attempt, "Stale CI retry.");
+                    {
+                        // A partial workflow rerun retains the earlier successful jobs.
+                        bool retained = former.Hosted is { JobState: "success" } prior &&
+                            run.Hosted is { JobState: "success" } fresh && fresh.RunAttempt > prior.RunAttempt &&
+                            fresh.JobId == prior.JobId && fresh.CheckId == prior.CheckId;
+                        Wire.Require(former.Run!=run.Run || run.Attempt>former.Attempt || retained, "Stale CI retry.");
+                    }
                 }
                 if (run.Queued)
                     issues.Add(monitor.Observe(m, waitKey, run.Name, "queued", run));
@@ -256,6 +268,23 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             Wire.Require(!obs.Reverted && (integrated ? obs.Integrated && obs.BaseTip == p.IntegratedSha :
                 obs.BaseTip == p.BaseSha) && (p.SourceSha == p.BaseSha || obs.TopicTip == p.SourceSha),
                 "Unexpected remote state for " + member.Id);
+        }
+        GitPlan ConfirmHosted(Target member, IHostedRepository hosted, GitPlan prepared, string observed)
+        {
+            if (prepared.SourceSha != prepared.BaseSha)
+                Wire.Require(state.Pulls.TryGetValue(member.Id, out var expected) &&
+                    hosted.InspectPull(prepared) == (expected with { State = "merged" }), "Unexpected hosted PR.");
+            var actual = hosted.ConfirmIntegration(prepared, observed);
+            Wire.Require(Wire.Commit(observed) && actual.IntegratedSha == observed &&
+                actual.IntegratedCommits.All(Wire.Commit) &&
+                (prepared.SourceSha == prepared.BaseSha || actual.IntegratedCommits.LastOrDefault() == observed) &&
+                Wire.Hash(actual with { IntegratedSha = prepared.IntegratedSha,
+                    IntegratedCommits = prepared.IntegratedCommits }) == Wire.Hash(prepared),
+                "Hosted merge changed the admitted inputs, strategy or tree.");
+            if (state.Receipts.TryGetValue("merge/" + member.Id, out var pinned))
+                Wire.Require(pinned == observed, "Confirmed remote commit moved.");
+            state.Plans[member.Id] = actual;
+            return actual;
         }
         Selection Select(Snapshot desired, long expected, string actionKey)
         {
@@ -334,6 +363,13 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 Barrier(true, "recover");
                 Wire.Require(effects.BarrierClosed() || state.Intent == "recover/open" ||
                     state.Receipts.ContainsKey("recover/open"), "Recovery barrier was opened externally.");
+                void CheckRestoration(Target member, Package candidate)
+                {
+                    if (effects is IStagedDelivery hosted)
+                        hosted.VerifyRecovered(member, candidate, state.PreviousReleases[member.Id],
+                            state.Drafts?.ContainsKey(member.Id) == true ||
+                            state.Receipts.ContainsKey("publish/" + member.Id));
+                }
                 foreach (var m in order.Reverse())
                 {
                     if (state.Integrated.TryGetValue(m.Id, out var package))
@@ -342,6 +378,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                         {
                             var previous = state.PreviousReleases[m.Id];
                             effects.RestoreRelease(m, package, previous);
+                            CheckRestoration(m, package);
                             Wire.Require(Wire.Hash(effects.CurrentRelease(m)) == Wire.Hash(previous),
                                 "Unconfirmed restoration of " + m.Id);
                             return Wire.Hash(previous);
@@ -354,8 +391,17 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                         var observed = git.Observe(plan);
                         Wire.Require(observed.Integrated || !state.Receipts.ContainsKey("merge/" + m.Id),
                             "Confirmed integration disappeared for " + m.Id);
+                        if (!observed.Integrated && git is IHostedRepository pending && plan.SourceSha != plan.BaseSha)
+                            pending.CloseUnmerged(plan, state.Pulls.GetValueOrDefault(m.Id));
                         if (observed.Integrated && !observed.Reverted && plan.SourceSha != plan.BaseSha)
+                        {
+                            if (git is IHostedRepository hosted)
+                            {
+                                plan = ConfirmHosted(m, hosted, plan, observed.BaseTip);
+                                Save("reconciled/merge/" + m.Id);
+                            }
                             git.Rollback(plan);
+                        }
                         var after = git.Observe(plan);
                         Wire.Require(!observed.Integrated && !after.Integrated ||
                             after.Integrated && (plan.SourceSha == plan.BaseSha || git.VerifyRecovered(plan)),
@@ -380,9 +426,23 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 {
                     Wire.Require(Wire.Hash(effects.CurrentRelease(m)) == Wire.Hash(state.PreviousReleases[m.Id]),
                         "Release drift after recovery.");
-                    if (state.Plans.TryGetValue(m.Id, out var plan) && plan.BaseSha != plan.SourceSha)
+                    if (state.Integrated.TryGetValue(m.Id, out var candidate)) CheckRestoration(m, candidate);
+                    if (state.Plans.TryGetValue(m.Id, out var plan))
                     {
-                        var observed = effects.Git(m).Observe(plan);
+                        var git = effects.Git(m);
+                        if (plan.BaseSha == plan.SourceSha)
+                        {
+                            if (git is IHostedRepository) VerifyRef(m, true);
+                            continue;
+                        }
+                        var observed = git.Observe(plan);
+                        if (git is IHostedRepository remote && !observed.Integrated)
+                        {
+                            Pull? closed = state.Pulls.TryGetValue(m.Id, out var priorPull)
+                                ? priorPull with { State = "closed" } : null;
+                            Wire.Require(remote.InspectPull(plan) == closed && observed.BaseTip == plan.BaseSha,
+                                "Hosted pull request or base changed during recovery.");
+                        }
                         Wire.Require(!observed.Integrated && !state.Receipts.ContainsKey("merge/" + m.Id) ||
                             observed.Integrated && effects.Git(m).VerifyRecovered(plan),
                             "Unverified Git compensation.");
@@ -425,8 +485,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 Effect("pr/" + m.Id, () =>
                 {
                     var pr = effects.EnsurePull(m, plan);
-                    Wire.Require(pr.Head == plan.SourceSha && pr.Base == plan.BaseSha &&
-                        effects.InspectPull(m, plan) == pr, "Missing or stale PR receipt.");
+                    var observed = effects.InspectPull(m, plan);
+                    Wire.Require(pr.Head == plan.SourceSha && pr.Base == plan.BaseSha && observed != null &&
+                        (observed with { State = pr.State }) == pr, "Missing or stale PR receipt.");
                     state.Pulls[m.Id] = pr;
                     return pr.Number;
                 });
@@ -437,7 +498,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 if (plan.SourceSha == plan.BaseSha) return;
                 var pr = effects.InspectPull(m, plan);
                 Wire.Require(pr != null && pr.Head == plan.SourceSha && pr.Base == plan.BaseSha &&
-                    pr.Number == state.Pulls[m.Id].Number && pr.State is "ready" or "merged", "PR admission changed.");
+                    pr.Number == state.Pulls[m.Id].Number, "PR admission changed.");
+                if (pr!.State == "pending") throw new Waiting("PR_PENDING", $"Waiting for review of {m.Id}.");
+                Wire.Require(pr.State is "ready" or "merged", "PR admission changed.");
             }
             Phase("CI_PENDING");
             CheckAll(false);
@@ -453,11 +516,15 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     Ready(m);
                     var git = effects.Git(m);
                     var actual = git.Observe(plan);
+                    string observed = actual.BaseTip;
                     if (!actual.Integrated && plan.SourceSha != plan.BaseSha)
                     {
                         VerifyRef(m, false);
-                        Wire.Require(git.Integrate(plan) == plan.IntegratedSha, "Merge produced different content.");
+                        observed = git.Integrate(plan);
                     }
+                    if (git is IHostedRepository hosted)
+                        plan = ConfirmHosted(m, hosted, plan, observed);
+                    else Wire.Require(observed == plan.IntegratedSha, "Merge produced different content.");
                     VerifyRef(m, true);
                     return plan.IntegratedSha;
                 });
@@ -478,17 +545,62 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 state.Approval = a;
             }
             Permit();
+            void CheckAssets(Target m, Release release)
+            {
+                var p = state.Integrated[m.Id];
+                var expected = p.Builds.SelectMany(b => b.Artifacts)
+                    .ToDictionary(a => Path.GetFileName(a.Path), a => a.Sha256);
+                Wire.Require(release.Version == p.Version && release.Target == p.Commit && release.Digest == p.Digest &&
+                    !string.IsNullOrEmpty(release.Tag) && !string.IsNullOrEmpty(release.Id) &&
+                    Wire.Same(expected.Keys, release.Assets.Keys) && release.Assets.All(a => expected[a.Key] == a.Value),
+                    $"Remote package mismatch for {m.Id}.");
+            }
+            void VerifyPreparedSet()
+            {
+                if (effects is not IStagedDelivery staged) return;
+                foreach (var member in order)
+                {
+                    var draft = state.Drafts![member.Id];
+                    var observed = staged.VerifyPrepared(member, state.Integrated[member.Id]);
+                    CheckAssets(member, observed);
+                    var promoted = state.Receipts.ContainsKey("publish/" + member.Id);
+                    if (promoted) ValidateRelease(member);
+                    Wire.Require(observed.Id == draft.Id && observed.Tag == draft.Tag &&
+                        (observed.Visibility == "draft" && !promoted || observed.Visibility == "published" &&
+                            (promoted || state.Intent == "publish/" + member.Id)),
+                        "Unexpected release identity or visibility during promotion.");
+                }
+            }
+            if (effects is IStagedDelivery staging)
+            {
+                Phase("PREPARE_RELEASES");
+                state.Drafts ??= [];
+                foreach (var m in order)
+                {
+                    Effect("stage/" + m.Id, () =>
+                    {
+                        Permit();
+                        VerifyRef(m, true);
+                        CheckGraph(state.Integrated, true);
+                        var draft = staging.Prepare(m, state.Integrated[m.Id]);
+                        CheckAssets(m, draft);
+                        Wire.Require(draft.Visibility == "draft", "Release visible before workspace verification.");
+                        state.Drafts[m.Id] = draft;
+                        return Wire.Hash(draft);
+                    });
+                }
+                Phase("VERIFY_RELEASES");
+                VerifyPreparedSet();
+                Save("verified/release-set");
+            }
             Phase("PUBLICATION");
             void ValidateRelease(Target m)
             {
                 var p = state.Integrated[m.Id];
                 var release = effects.FindRelease(m, p.Version) ?? throw new Uncertain("Release not visible.");
-                var expected = p.Builds.SelectMany(b => b.Artifacts)
-                    .ToDictionary(a => Path.GetFileName(a.Path), a => a.Sha256);
-                Wire.Require(release.Version == p.Version && release.Target == p.Commit && release.Digest == p.Digest &&
-                    release.Visibility == "published" && !string.IsNullOrEmpty(release.Tag) &&
-                    !string.IsNullOrEmpty(release.Id) && Wire.Same(expected.Keys, release.Assets.Keys) &&
-                    release.Assets.All(a => expected[a.Key] == a.Value) &&
+                CheckAssets(m, release);
+                Wire.Require(release.Visibility == "published" &&
+                    (state.Drafts == null || release.Id == state.Drafts[m.Id].Id && release.Tag == state.Drafts[m.Id].Tag) &&
                     Wire.Hash(effects.CurrentRelease(m)) == Wire.Hash(release), "Published contents differ.");
                 state.Releases[m.Id] = release;
             }
@@ -500,6 +612,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     CheckGraph(state.Integrated, true);
                     foreach (var t in order) VerifyRef(t, true);
                     CheckAll(true);
+                    VerifyPreparedSet();
                     effects.Publish(m, state.Integrated[m.Id]);
                     ValidateRelease(m);
                     return Wire.Hash(state.Releases[m.Id]);
@@ -545,7 +658,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
         catch (Waiting w) { End(state.Recovering ? "RECOVERY_REQUIRED" : w.Status, w.Message); }
         catch (RetryLater e) { End(state.Recovering ? "RECOVERY_REQUIRED" : "INTERRUPTED", e.Message); }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or IOException or
-            UnauthorizedAccessException or Uncertain or TimeoutException)
+            UnauthorizedAccessException or Uncertain or TimeoutException or System.Text.Json.JsonException or
+            FormatException or KeyNotFoundException or OverflowException)
         {
             bool externallyVisible = state.Receipts.Keys.Any(key => key.StartsWith("merge/") ||
                 key.StartsWith("publish/") || key.StartsWith("promote/"));
