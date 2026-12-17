@@ -33,7 +33,8 @@ internal static class RepositoryTests
     sealed class Hub : IGitHubApi
     {
         public string Tip = Original;
-        public bool Protected = true, WrongActor, WrongTree, WrongParent, Blocked, WrongIdentity, RemoveTopics, DriftOnRead;
+        public bool? Protected = true;
+        public bool WrongActor, WrongTree, WrongParent, Blocked, WrongIdentity, RemoveTopics, DriftOnRead, DriftAtPullLookup;
         public string Drop = "";
         public int Pushes, Merges, Pulls, Closes;
         public Dictionary<string, string> Topics = new();
@@ -95,8 +96,11 @@ internal static class RepositoryTests
                     return commits[path["git/commits/".Length..]];
                 }
                 if (path.StartsWith("pulls?state=all&head="))
+                {
+                    if (DriftAtPullLookup) Tip = Middle;
                     return Json(requests.Where(x => path.Contains("head=" + Uri.EscapeDataString("owner:" + x.Key) + "&base=main&"))
                         .Select(x => new { number = x.Value.Id }));
+                }
                 if (path.StartsWith("pulls/"))
                 {
                     var (topic, pr) = requests.Single(x => path == "pulls/" + x.Value.Id);
@@ -208,9 +212,84 @@ internal static class RepositoryTests
         Assert.Reject<InvalidDataException>(() => source.Commits(candidate, initial, false));
     }
 
+    static void VerifyUnprotectedBaseApproval()
+    {
+        const string operation = "scope/delivery-1/project";
+        var approval = new UnprotectedBaseApproval(Repo, "main", Original, SourceSha, operation);
+        var hub = new Hub { Protected = false };
+        GitHubRepository Open(UnprotectedBaseApproval? permit) => new(hub, Repo, new Source(), 51, permit);
+        GitPlan Plan(UnprotectedBaseApproval? permit) =>
+            Open(permit).Prepare("main", Branch, SourceSha, "merge", operation);
+
+        foreach (var wrong in new[]
+        {
+            approval with { Repository = Repo with { Id = 32 } },
+            approval with { Repository = Repo with { Owner = "someone" } },
+            approval with { Repository = Repo with { Name = "other" } },
+            approval with { BaseBranch = "Main" },
+            approval with { BaseSha = Middle },
+            approval with { SourceSha = Middle },
+            approval with { OperationId = "scope/delivery-2/project" },
+            approval with { SourceSha = SourceSha[..12] }
+        })
+            Assert.Reject<InvalidDataException>(() => Plan(wrong));
+
+        hub.Protected = null;
+        Assert.Reject<InvalidDataException>(() => Plan(approval));
+        hub.Protected = false;
+        hub.WrongIdentity = true;
+        Assert.Reject<InvalidDataException>(() => Plan(approval));
+        hub.WrongIdentity = false;
+        hub.RemoveTopics = true;
+        Assert.Reject<InvalidDataException>(() => Plan(approval));
+        hub.RemoveTopics = false;
+        var plan = Plan(approval);
+
+        hub.Tip = Middle;
+        Assert.Reject<InvalidDataException>(() => Plan(approval));
+        Assert.Reject<InvalidDataException>(() => Open(approval).Push(plan));
+        hub.Tip = Original;
+        Assert.Reject<InvalidDataException>(() => Open(approval).Push(plan with { SourceSha = Middle }));
+        Assert.Reject<InvalidDataException>(() => Open(approval).Push(plan with { OperationId = "different" }));
+        Assert.Reject<InvalidDataException>(() => Open(null).Push(plan));
+        Assert.That(hub.Pushes == 0, "Unapproved source or drift reached the network write.");
+
+        Open(approval).Push(plan);
+        hub.DriftAtPullLookup = true;
+        Assert.Reject<InvalidDataException>(() => Open(approval).EnsurePull(plan));
+        Assert.That(hub.Pulls == 0, "Created a PR after its base moved during lookup.");
+        hub.DriftAtPullLookup = false;
+        hub.Tip = Original;
+        Open(approval).EnsurePull(plan);
+        hub.Tip = Middle;
+        Assert.Reject<InvalidDataException>(() => Open(approval).Integrate(plan));
+        hub.Tip = Original;
+        Assert.Reject<InvalidDataException>(() => Open(null).Integrate(plan));
+        hub.Blocked = true;
+        Assert.Reject<Waiting>(() => Open(approval).Integrate(plan));
+        Assert.That(hub.Merges == 0, "A local exception bypassed a stale base or a GitHub merge gate.");
+        hub.Blocked = false;
+        Assert.That(Open(approval).Integrate(plan) == Integrated, "Approved merge failed.");
+        var confirmed = Open(approval).ConfirmIntegration(plan, Integrated);
+        Assert.Reject<InvalidDataException>(() => Open(approval).Observe(plan with { BaseSha = Middle }));
+        Assert.Reject<InvalidDataException>(() => Open(null).Rollback(confirmed));
+        hub.Tip = Middle;
+        Assert.Reject<Uncertain>(() => Open(approval).Rollback(confirmed));
+        Assert.That(hub.Pulls == 1 && hub.Merges == 1, "Approval covered an unrelated tip.");
+        hub.Tip = Integrated;
+        hub.Drop = "recover";
+        Assert.Reject<Uncertain>(() => Open(approval).Rollback(confirmed));
+        Assert.That(Open(approval).Rollback(plan) == Restored && Open(approval).VerifyRecovered(confirmed) &&
+            hub.Pulls == 2 && hub.Merges == 2 && hub.Topics[Branch] == SourceSha,
+            "A replay failed to verify the approved compensation.");
+        hub.Tip = Middle;
+        Assert.Reject<InvalidDataException>(() => Open(approval).VerifyRecovered(confirmed));
+    }
+
     public static void Run()
     {
         VerifySource();
+        VerifyUnprotectedBaseApproval();
         static GitHubRepository Open(Hub h) => new(h, Repo, new Source(), 51);
         static GitPlan Plan(Hub h, string strategy = "merge") =>
             Open(h).Prepare("main", Branch, SourceSha, strategy, "scope/delivery-1/project");

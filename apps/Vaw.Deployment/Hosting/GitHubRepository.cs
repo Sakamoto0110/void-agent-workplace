@@ -4,6 +4,11 @@ using System.Text.RegularExpressions;
 
 namespace Vaw.Deployment;
 
+// Supplied only by the trusted installation host. This is a one-attempt exception
+// to the local protection prerequisite, never authority to change GitHub settings.
+internal sealed record UnprotectedBaseApproval(HostedRepository Repository, string BaseBranch,
+    string BaseSha, string SourceSha, string OperationId);
+
 // Hosted merges have no predictable commit ID. Admit the reviewed source tree in
 // Prepare, and replace the provisional identity only after observing the merged PR.
 internal sealed class GitHubRepository : IHostedRepository
@@ -13,15 +18,26 @@ internal sealed class GitHubRepository : IHostedRepository
     readonly IGitHubSource source;
     readonly long actorId;
     readonly HostedWorkflow[] workflows = [];
+    readonly UnprotectedBaseApproval? approval;
 
     internal GitHubRepository(IGitHubApi api, HostedRepository repository, string sourceRoot, long actorId,
-        HostedWorkflow[] workflows)
-        : this(api, repository, new LocalGitHubSource(sourceRoot), actorId) => this.workflows = workflows;
+        HostedWorkflow[] workflows, UnprotectedBaseApproval? approval = null)
+        : this(api, repository, new LocalGitHubSource(sourceRoot), actorId, approval) => this.workflows = workflows;
 
-    internal GitHubRepository(IGitHubApi api, HostedRepository repository, IGitHubSource source, long actorId)
+    internal GitHubRepository(IGitHubApi api, HostedRepository repository, IGitHubSource source, long actorId,
+        UnprotectedBaseApproval? approval = null)
     {
         repository.Validate();
         Wire.Require(actorId > 0, "Missing GitHub App bot identity.");
+        if (approval != null)
+        {
+            Wire.Require(approval.Repository == repository && !string.IsNullOrWhiteSpace(approval.OperationId),
+                "Unprotected base approval belongs to a different repository or lacks an operation.");
+            Branch(approval.BaseBranch);
+            Sha(approval.BaseSha);
+            Sha(approval.SourceSha);
+        }
+        this.approval = approval;
         this.api = api;
         this.repository = repository;
         this.source = source;
@@ -54,7 +70,13 @@ internal sealed class GitHubRepository : IHostedRepository
         Wire.Require(Number(value, "id") == repository.Id && Text(value, "full_name") == repository.FullName,
             "GitHub repository binding changed.");
 
-    string Base(string name, string strategy)
+    // Before preparation, compare the grant with the actual remote base. Once a
+    // plan exists, retain the original pair through merge and compensation. Each
+    // caller must still check the observed tip against its stage or prove ancestry.
+    string Base(GitPlan plan) =>
+        Base(plan.BaseBranch, plan.Strategy, plan.SourceSha, plan.OperationId, Sha(plan.BaseSha));
+
+    string Base(string name, string strategy, string sourceSha, string operationId, string? originalBase = null)
     {
         var meta = Get("");
         Identity(meta);
@@ -68,9 +90,15 @@ internal sealed class GitHubRepository : IHostedRepository
             Field(meta, "delete_branch_on_merge").ValueKind == JsonValueKind.False &&
             Field(meta, allowed).ValueKind == JsonValueKind.True, "Unsafe repository or merge settings.");
         var remote = Get("branches/" + Uri.EscapeDataString(Branch(name)));
-        Wire.Require(Text(remote, "name") == name && Field(remote, "protected").ValueKind == JsonValueKind.True,
-            "Expected a protected GitHub base.");
-        return Sha(Text(Field(remote, "commit"), "sha"));
+        var tip = Sha(Text(Field(remote, "commit"), "sha"));
+        var protection = Field(remote, "protected").ValueKind;
+        Wire.Require(Text(remote, "name") == name && (protection == JsonValueKind.True ||
+            protection == JsonValueKind.False && approval != null), "Expected a protected GitHub base.");
+        if (approval != null)
+            Wire.Require(approval.BaseBranch == name && approval.BaseSha == (originalBase ?? tip) &&
+                approval.SourceSha == sourceSha && approval.OperationId == operationId,
+                "GitHub base or source differs from this operation's approval.");
+        return tip;
     }
 
     string? Topic(string branch)
@@ -100,7 +128,7 @@ internal sealed class GitHubRepository : IHostedRepository
     {
         Branch(topicBranch);
         Sha(sourceSha);
-        var baseSha = Base(baseBranch, strategy);
+        var baseSha = Base(baseBranch, strategy, sourceSha, operationId);
         if (source is LocalGitHubSource local) local.CheckWorkflows(baseSha, sourceSha, workflows);
         var tree = Sha(source.Tree(sourceSha));
         if (baseSha == sourceSha)
@@ -121,7 +149,7 @@ internal sealed class GitHubRepository : IHostedRepository
 
     public string Push(GitPlan plan)
     {
-        Wire.Require(Base(plan.BaseBranch, plan.Strategy) == plan.BaseSha &&
+        Wire.Require(Base(plan) == plan.BaseSha &&
             !plan.BaseBranch.Equals(plan.TopicBranch, StringComparison.OrdinalIgnoreCase) &&
             plan.BaseSha != plan.SourceSha, "Hosted base or topic changed.");
         if (Topic(plan.TopicBranch) is { } tip)
@@ -134,7 +162,7 @@ internal sealed class GitHubRepository : IHostedRepository
             "Source no longer matches the approved Git range.");
         var request = GitHubPacket.Create(plan, api.AdvertiseRefs(repository), source.Pack(plan.BaseSha, plan.SourceSha));
         GitHubPacket.Check(plan.TopicBranch, api.ReceivePack(repository, request));
-        Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha && Base(plan.BaseBranch, plan.Strategy) == plan.BaseSha,
+        Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha && Base(plan) == plan.BaseSha,
             "GitHub topic push could not be verified.");
         return plan.SourceSha;
     }
@@ -183,15 +211,20 @@ internal sealed class GitHubRepository : IHostedRepository
 
     public Pull? InspectPull(GitPlan plan) => FindPull(plan)?.Pull;
 
-    public Pull EnsurePull(GitPlan plan)
+    public Pull EnsurePull(GitPlan plan) => EnsurePull(plan, plan);
+
+    // Only Rollback can supply a different plan, generated and verified by
+    // Compensation. Its branch and tip are checked against the original grant.
+    Pull EnsurePull(GitPlan plan, GitPlan original)
     {
         Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha, "GitHub PR head changed.");
-        if (FindPull(plan) is { } existing)
+        var existing = FindPull(plan);
+        Wire.Require(Base(original) == plan.BaseSha, "GitHub PR base changed.");
+        if (existing != null)
         {
             Wire.Require(existing.Pull.State != "closed", "The deployment PR was closed.");
             return existing.Pull;
         }
-        Wire.Require(Base(plan.BaseBranch, plan.Strategy) == plan.BaseSha, "GitHub PR base changed.");
         var created = api.Send(repository, HttpMethod.Post, "pulls", new
         {
             title = "VAW delivery " + plan.OperationId,
@@ -211,22 +244,22 @@ internal sealed class GitHubRepository : IHostedRepository
         if (prior == null || expected == null || prior.Number != expected.Number ||
             prior.Head != expected.Head || prior.Base != expected.Base || prior.State == "merged")
             throw new Uncertain("Cannot attribute the current PR to the recorded attempt.");
-        Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha && Base(plan.BaseBranch, plan.Strategy) == plan.BaseSha,
+        Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha && Base(plan) == plan.BaseSha,
             "Hosted PR changed before recovery.");
         if (prior.State == "closed") return;
         api.Send(repository, HttpMethod.Patch, "pulls/" + prior.Number, new { state = "closed" });
         Wire.Require(InspectPull(plan) == (prior with { State = "closed" }) &&
-            Topic(plan.TopicBranch) == plan.SourceSha && Base(plan.BaseBranch, plan.Strategy) == plan.BaseSha,
+            Topic(plan.TopicBranch) == plan.SourceSha && Base(plan) == plan.BaseSha,
             "Hosted PR closure could not be verified.");
     }
 
-    string Merge(GitPlan p)
+    string Merge(GitPlan p, GitPlan original)
     {
         var actual = FindPull(p) ?? throw new Uncertain("Expected GitHub PR is unavailable.");
         if (actual.MergedSha != null) return actual.MergedSha;
         if (actual.Pull.State != "ready")
             throw new Waiting("PR_PENDING", "GitHub branch protections or checks are pending on PR " + actual.Pull.Number);
-        Wire.Require(Topic(p.TopicBranch) == p.SourceSha && Base(p.BaseBranch, p.Strategy) == p.BaseSha,
+        Wire.Require(Topic(p.TopicBranch) == p.SourceSha && Base(original) == p.BaseSha,
             "GitHub merge inputs changed.");
         // The API accepts a head SHA guard only. Check the base again through
         // the actual commit parents below, including after a lost response.
@@ -262,11 +295,11 @@ internal sealed class GitHubRepository : IHostedRepository
         return p with { IntegratedSha = actual, IntegratedCommits = integrated };
     }
 
-    public string Integrate(GitPlan plan) => ConfirmIntegration(plan, Merge(plan)).IntegratedSha;
+    public string Integrate(GitPlan plan) => ConfirmIntegration(plan, Merge(plan, plan)).IntegratedSha;
 
     public GitPlan ConfirmIntegration(GitPlan prepared, string observedSha)
     {
-        Wire.Require(Base(prepared.BaseBranch, prepared.Strategy) == observedSha, "GitHub integration is no longer current.");
+        Wire.Require(Base(prepared) == observedSha, "GitHub integration is no longer current.");
         if (prepared.SourceSha == prepared.BaseSha)
         {
             Wire.Require(prepared.BaseSha == observedSha && ReadCommit(observedSha).Tree == prepared.TreeSha,
@@ -276,16 +309,16 @@ internal sealed class GitHubRepository : IHostedRepository
         Wire.Require(Topic(prepared.TopicBranch) == prepared.SourceSha && FindPull(prepared)?.MergedSha == observedSha,
             "Unverified hosted merge.");
         var confirmed = Prove(prepared, observedSha);
-        VerifyTip(prepared, observedSha);
+        VerifyTip(prepared, observedSha, prepared);
         return confirmed;
     }
 
     // GitHub's PR and ref reads are separate observations. A long rebased
     // history can take many requests to verify. Sample both tips last.
-    void VerifyTip(GitPlan plan, string expected)
+    void VerifyTip(GitPlan plan, string expected, GitPlan original)
     {
         Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha &&
-            Base(plan.BaseBranch, plan.Strategy) == expected, "GitHub refs changed during verification.");
+            Base(original) == expected, "GitHub refs changed during verification.");
     }
 
     // This inverse tree is safe only while the exact integrated tip is current.
@@ -301,11 +334,12 @@ internal sealed class GitHubRepository : IHostedRepository
         string priorTree = ReadCommit(p.BaseSha).Tree;
         if (existing == null)
         {
-            Wire.Require(Base(p.BaseBranch, p.Strategy) == p.IntegratedSha, "GitHub recovery base changed.");
+            Wire.Require(Base(p) == p.IntegratedSha, "GitHub recovery base changed.");
             var response = api.Send(repository, HttpMethod.Post, "git/commits",
                 new { message = title, tree = priorTree, parents = new[] { p.IntegratedSha } });
             existing = Sha(Text(response, "sha"));
             Verify(existing);
+            Wire.Require(Base(p) == p.IntegratedSha, "GitHub recovery base changed before creating the ref.");
             api.Send(repository, HttpMethod.Post, "git/refs", new { @ref = "refs/heads/" + topic, sha = existing });
             Wire.Require(Topic(topic) == existing, "Unconfirmed recovery topic.");
         }
@@ -323,7 +357,7 @@ internal sealed class GitHubRepository : IHostedRepository
 
     public GitObservation Observe(GitPlan plan)
     {
-        var tip = Base(plan.BaseBranch, plan.Strategy);
+        var tip = Base(plan);
         if (plan.SourceSha == plan.BaseSha)
         {
             ConfirmIntegration(plan, tip);
@@ -342,13 +376,13 @@ internal sealed class GitHubRepository : IHostedRepository
         var confirmed = Prove(plan, pr.MergedSha);
         if (tip == pr.MergedSha)
         {
-            VerifyTip(plan, tip);
+            VerifyTip(plan, tip, plan);
             return new(tip, topic, true, true, false, null);
         }
         var undo = Compensation(confirmed, false) ?? throw new Uncertain("Another commit followed the delivery.");
         Wire.Require(FindPull(undo)?.MergedSha == tip, "Unattributed GitHub recovery or later edits.");
         Prove(undo, tip, compensation: true);
-        VerifyTip(undo, tip);
+        VerifyTip(undo, tip, confirmed);
         return new(tip, topic, true, true, true, tip);
     }
 
@@ -358,8 +392,8 @@ internal sealed class GitHubRepository : IHostedRepository
         if (plan.SourceSha == plan.BaseSha || !before.Integrated || before.Reverted) return before.BaseTip;
         var confirmed = ConfirmIntegration(plan, before.BaseTip);
         var recovery = Compensation(confirmed, true)!;
-        EnsurePull(recovery);
-        var result = Merge(recovery);
+        EnsurePull(recovery, confirmed);
+        var result = Merge(recovery, confirmed);
         var after = Observe(confirmed);
         Wire.Require(after.Reverted && after.RevertSha == result, "Recovery PR has not been verified.");
         return result;

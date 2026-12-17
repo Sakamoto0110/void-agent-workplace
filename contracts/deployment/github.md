@@ -4,7 +4,13 @@
 
 This is the held implementation for hosted delivery phases 01–06. Production commands support local inspection only. The live worker rejects execution before acquiring a writer, and the transport rejects live write tokens, uploads and repository mutations. Removing a marker or editing policy cannot enable delivery. Neither the Setup viewer nor a project request can supply credentials or a replacement transport.
 
-The offline suite exercises the GitHub protocol with controlled responses. A separate online qualification must prove behavior on authorized test repositories, including repository rules, actual App permissions, workflow events, draft visibility and registry provenance. No product repository is enrolled by this implementation.
+The offline suite exercises the GitHub protocol with controlled responses. A separate online qualification must prove behavior on explicitly authorized destinations, including repository rules, actual credential permissions, workflow events, draft visibility and registry provenance. A qualification under the owner's user identity does not qualify App authentication. No product repository is enrolled by default.
+
+### Exception for an unprotected base
+
+An installation host can supply an `UnprotectedBaseApproval` for a single reviewed Git operation. It binds the repository ID and exact owner/name, base branch, observed base commit, candidate commit and operation ID. The base must report an explicit protection state. A missing value, another destination or a changed source fails admission. Requests, recipes and project settings cannot grant this exception. The normal worker supplies no exception.
+
+The exception waives only the local requirement that the base already be protected. GitHub still enforces its rules. The host must retain the owner decision and the exact source, destination, policy and workflow identities. Each mutation rechecks the original grant and applicable refs. Recovery may use only a proven compensating change for that integration. These checks do not release the independent deployment hold or confer publication authority.
 
 ## Installation binding
 
