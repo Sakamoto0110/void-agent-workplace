@@ -1,0 +1,85 @@
+# In-memory WPF harness. Never call Show, ShowDialog or any user configuration API.
+function Initialize-DeploymentPanelTest([string]$AssemblyPath) {
+    Add-Type -AssemblyName PresentationFramework
+    $script:assembly = [Reflection.Assembly]::LoadFrom($AssemblyPath)
+    $script:app = [Vaw.Setup.App]::new()
+    $script:app.InitializeComponent()
+    $script:panelType = $script:assembly.GetType('Vaw.Setup.DeploymentPanel',$true)
+    $script:installation = $script:assembly.GetType('Vaw.Setup.Installation',$true)
+    $script:requests = [Collections.Generic.List[object]]::new()
+    $script:approve = $false
+    $script:summary = ''
+}
+
+function New-DeploymentPanelTest($Target,[bool]$InspectionOnly,[scriptblock]$Backend) {
+    $script:testBackend = $Backend
+    $json = [Text.Json.Nodes.JsonNode]::Parse(($Target | ConvertTo-Json -Depth 5 -Compress))
+    $row = $script:installation.GetMethod('From').Invoke($null,[object[]]@(,$json))
+    $request = [Func[string,object,Threading.Tasks.Task[Text.Json.Nodes.JsonObject]]]{
+        param($Operation,$Payload)
+        $r = [Text.Json.JsonSerializer]::Serialize($Payload,$Payload.GetType()) | ConvertFrom-Json -AsHashtable
+        $r.operation = $Operation
+        $script:requests.Add($r)
+        $report = & $script:testBackend $r
+        $obj = [Text.Json.Nodes.JsonNode]::Parse(($report | ConvertTo-Json -Depth 50 -Compress)).AsObject()
+        return [Threading.Tasks.Task]::FromResult[Text.Json.Nodes.JsonObject]($obj)
+    }
+    $confirm = [Func[string,string,bool]]{
+        param($label,$details)
+        $script:summary = $details
+        return $script:approve
+    }
+    $panel = [Activator]::CreateInstance($script:panelType,[object[]]@($row,$Target.id,$InspectionOnly,$request,$confirm))
+    [void]$panel.RefreshAsync().GetAwaiter().GetResult()
+    return $panel
+}
+
+function Invoke-DeploymentButton($Panel,[string]$Name) {
+    $button = $Panel.FindName($Name)
+    $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent,$button))
+}
+
+function Assert-DeploymentTest([bool]$OK,[string]$Message,$Panel=$null) {
+    if (!$OK) {
+        if ($Panel) { $Message += " $($Panel.FindName('Notice').Text) $($Panel.FindName('EmptyReason').Text)" }
+        throw $Message
+    }
+}
+
+function Assert-DeploymentBlocked([scriptblock]$OperationUnderTest,[string]$Why) {
+    try { & $OperationUnderTest | Out-Null }
+    catch {
+        if ($_.Exception.Message -notmatch $Why) { throw }
+        return
+    }
+    throw "Expected refusal matching $Why."
+}
+
+function Save-DeploymentSurface($Panel,[string]$Path) {
+    $size = [Windows.Size]::new(1000,690)
+    $Panel.Measure($size)
+    $Panel.Arrange([Windows.Rect]::new($size))
+    $Panel.UpdateLayout()
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(1000,690,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($Panel)
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [IO.File]::Open($Path,'CreateNew','Write','None')
+    try { $encoder.Save($stream) } finally { $stream.Dispose() }
+}
+
+function Assert-DeploymentOverview($Panel) {
+    Assert-DeploymentTest ($Panel.FindName('Pages').Visibility -eq 'Visible') 'Journal was not displayed.' $Panel
+    Assert-DeploymentTest ($Panel.FindName('Pages').Items.Count -eq 6) 'Missing deployment pages.'
+    foreach ($page in 'Overview','Projects','Builds','Releases','Recovery','History') {
+        Assert-DeploymentTest ($Panel.FindName($page).Children.Count -gt 0) "$page was empty."
+    }
+    $rows = $Panel.FindName('Overview').Children[1].Child.Children
+    $observed = @{}
+    foreach ($entry in $rows | Select-Object -Skip 1) {
+        $observed[$entry.Children[0].Text] = $entry.Children[2].Text
+        Assert-DeploymentTest ($entry.Children[3].Text -eq 'Unpublished') 'Failed CI claimed publication.'
+    }
+    Assert-DeploymentTest ($observed.Count -eq 4 -and $observed.inspector -eq 'CI   Failed' -and
+        @($observed.Values | Where-Object {$_ -eq 'CI   Passed'}).Count -eq 3) 'Expected three green checks and one red Inspector check.'
+}

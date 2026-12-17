@@ -1,12 +1,16 @@
 # Self-contained. Never register a real client, launch a listener or mutate a consumer.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Fixture)
+param([Parameter(Mandatory)][string]$Fixture,[string]$RepositoryFixture)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (![IO.Path]::IsPathFullyQualified($Fixture) -or (Test-Path -LiteralPath $Fixture)) { throw 'Supply a new absolute fixture path.' }
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $root = Join-Path $Fixture runtime
-$folder = Join-Path $Fixture workspace
+# The AppContainer uses an isolated drive for runtime packages. Git reports
+# physical paths for its working copies. Keep both roots explicit and fresh.
+if (!$RepositoryFixture) { $RepositoryFixture=$Fixture }
+if (![IO.Path]::IsPathFullyQualified($RepositoryFixture) -or (Test-Path -LiteralPath $RepositoryFixture)) { throw 'Supply fresh repository storage.' }
+$folder = Join-Path $RepositoryFixture workspace
 $profiles = Join-Path $folder '.governance/profiles'
 $workplaces = Join-Path $folder '.governance/workplaces'
 $sampleProfile = Join-Path $source 'tests/fixtures/synthetic-profile/profiles/sample'
@@ -67,7 +71,7 @@ Require ((Test-Path "$root/registry/activations.json") -and (Test-Path "$folder/
 Require ((& git -C "$folder/alpha" status --porcelain --untracked-files=all | Where-Object { $_ -match 'governance' }) -eq $null) 'private identity and state ignored by Git'
 $packages = @(foreach ($id in $ids) {
     $composition=Read-Json "$profiles/$id/composition.json"
-    if (@($composition.capabilities | Where-Object id -In 'workspace-deployment','worktree-closure').Count) { throw 'Invalid test composition.' }
+    if (@($composition.capabilities | Where-Object id -In 'workspace-deployment','deployment','worktree-closure').Count) { throw 'Invalid test composition.' }
     $destination = Join-Path $root "installations/test/packages/$id/codex"
     Install-VoidAgentProfileAdapter -ProfilePath "$profiles/$id/profile.json" -Adapter codex -DestinationRoot $destination -BindingsPath $bindings -WorkplaceId group -WorkplacesPath $workplaces | Out-Null
     $destination
@@ -128,6 +132,7 @@ Expect-Rejection { Resolve-VoidAgentScope -Path "$folder/.governance" -Infrastru
 Expect-Rejection { Invoke-VoidAgentRollback -InfrastructureRoot $root -Id group } 'stabilization hold'
 Import-Module "$root/src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1"
 Require ((Test-VoidAgentCapabilityFreeze -Capability workspace-deployment -RuntimeRoot $root) -and
+    (Test-VoidAgentCapabilityFreeze -Capability deployment -RuntimeRoot $root) -and
     (Test-VoidAgentCapabilityFreeze -Capability worktree-closure -RuntimeRoot $root)) 'independent hold and permanent retirement'
 $marker = Join-Path $root 'policies/frozen-capabilities/versioning'
 [IO.Directory]::CreateDirectory((Split-Path -Parent $marker)) | Out-Null
@@ -140,14 +145,14 @@ $dual=Join-Path $fixture 'conflicting-root'
 New-Item -ItemType Directory -Path "$dual/.local","$dual/registry" | Out-Null
 foreach ($dir in '.local','registry') { Copy-Item $workspace.indexPath "$dual/$dir/activations.json" }
 Expect-Rejection { Get-VoidAgentLocalActivation -InfrastructureRoot $dual } 'Conflicting Registry'
-$extraWorkspace=Join-Path $fixture 'standalone-group'
+$extraWorkspace=Join-Path $RepositoryFixture 'standalone-group'
 $solo=New-MemberRepository $extraWorkspace 'solo'
 New-MemberProfile 'solo'
 Register-VoidAgentLocalActivation -Root $extraWorkspace -Id standalone-group -Type workspace -InfrastructureRoot $root | Out-Null
 Register-VoidAgentLocalActivation -Root $solo -Id solo -Type project -InfrastructureRoot $root -DefinitionRoot $profiles -DefinitionId solo -WorkspaceOwnerId standalone-group | Out-Null
 $member=Resolve-VoidAgentScope -InfrastructureRoot $root -Id solo -Path $solo
 Require ($member.ownerId -ceq 'standalone-group' -and $member.packageOwner -ceq 'solo') 'registered membership independent of package ownership'
-$outside=New-MemberRepository (Join-Path $fixture 'other') 'outside'
+$outside=New-MemberRepository (Join-Path $RepositoryFixture 'other') 'outside'
 Expect-Rejection { Register-VoidAgentLocalActivation -Root $outside -Id outside -Type project -InfrastructureRoot $root -WorkspaceOwnerId standalone-group } 'cannot be added'
 $resolved=& pwsh -NoProfile -NonInteractive -File "$root/vaw.ps1" activation resolve beta | ConvertFrom-Json
 Require ($resolved.status -eq 'resolved' -and $resolved.ownerId -eq 'group' -and !$resolved.registered) 'activation resolve preserves virtual identity'

@@ -45,7 +45,13 @@ function New-Workplace([string]$Id, [string[]]$ProfileIds, [string]$Revision = '
 function New-MemberRepository([string]$Folder, [string]$Name, [string]$ProfileId = $Name) {
     $path = Join-Path $Folder $Name
     New-Item -ItemType Directory -Path $path -Force | Out-Null
-    & git -C $path init --initial-branch=main | Out-Null
+    # Git for Windows resolves the absolute parent of a new HEAD when
+    # locking it. A lab token deliberately cannot enumerate that parent.
+    $meta = Join-Path $path '.git'
+    if ([IO.Path]::Exists($meta)) { throw 'Expected a new fixture repository.' }
+    [void][IO.Directory]::CreateDirectory($meta)
+    [IO.File]::WriteAllText((Join-Path $meta 'HEAD'), 'ref: refs/heads/main' + [char]10)
+    & git -C $path init --template= | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Fixture init failed.' }
     & git -C $path remote add origin "git@example.test:acme/$ProfileId.git"
     if ($LASTEXITCODE -ne 0) { throw 'Fixture remote failed.' }

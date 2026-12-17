@@ -1,0 +1,190 @@
+# Offline contract checks. All files belong to this run's disposable fixture.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$ScratchDirectory,[switch]$ReadCampaign)
+$ErrorActionPreference='Stop'
+$runtime=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+$run=Join-Path $ScratchDirectory ('preview-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($run)
+$tests=[Collections.Generic.List[string]]::new()
+
+function Write-PreviewDocument([string]$Name,$Data) {
+    $path=Join-Path $run $Name
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    if ($Data -isnot [string]) { $Data=$Data|ConvertTo-Json -Depth 32 -Compress }
+    [IO.File]::WriteAllText($path,$Data)
+    (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+function Assert-Preview([bool]$Condition,[string]$Label) {
+    if (!$Condition) {throw "Failed $Label"}
+    $tests.Add($Label)
+}
+function Assert-PreviewDenied([string]$Name,[scriptblock]$Probe,[string]$Pattern='.') {
+    try {& $Probe|Out-Null}
+    catch {
+        if ($_.Exception.Message -notmatch $Pattern) { throw }
+        $tests.Add($Name)
+        return
+    }
+    throw "Unexpectedly accepted $Name"
+}
+function Get-Preview([string]$Action='plan',[hashtable]$Options=@{PolicyPath='policy.json';RequestPath='request.json'}) {
+    & "$runtime/scripts/deployment.ps1" -RepositoryPath $run -Action $Action @Options |ConvertFrom-Json -AsHashtable
+}
+function New-PreviewPolicy([string]$Mode) {
+    $ids=if ($Mode -eq 'workspace') {'lib','engine','inspector','editor'} else {'engine'}
+    $members=@(foreach ($id in $ids) {
+        $dependencies=@(switch ($id) {'inspector' {'lib'} 'editor' {'engine','inspector'}})
+        [ordered]@{
+            id=$id; repository="projects/$id"; sourceBranch='candidate'; remote="remotes/$id"
+            baseBranch='main'; mergeMethod='merge'; package=$id; dependsOn=$dependencies
+            checks=@([ordered]@{name='compile';publisher='local';workflow='test'})
+            platforms=@('x64');configurations=@('Release');tests=@('smoke');ciExemption=''
+        }
+    })
+    [ordered]@{
+        contractId='deployment/1'; scope=if($Mode -eq 'project'){'engine'}else{'pixie'}
+        mode=$Mode;revision=1;members=$members;consumers=@([ordered]@{id='sdk';products=@($ids)})
+        recipes=@([ordered]@{path='recipe';sha256=$recipeHash}); maxRetries=3;timeoutSeconds=120
+        allowedEffects=@('build','push','integrate','publish','activate','recover')
+        membership=@($ids);parentWorkspace=$null
+    }
+}
+function New-PreviewRequest($Policy) {
+    $sha=Write-PreviewDocument policy.json $Policy
+    [ordered]@{
+        id='release';attempt=1;policyHash=$sha;expectedGeneration=41;previousSnapshot=$snapshot
+        sources=@(foreach($m in $Policy.members) {
+            [ordered]@{id=$m.id;head='a'*40;base='b'*40;version='1.2.3';topic='topic/change'}
+        })
+        supersedes=$null;key='release-1'
+    }
+}
+function Get-PreviewTree {
+    @(Get-ChildItem -LiteralPath $run -File -Force -Recurse|Sort-Object FullName|ForEach-Object {
+        "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+    }) -join [Environment]::NewLine
+}
+$recipeHash=Write-PreviewDocument recipe 'This text must never be executed.'
+$prior=[ordered]@{scope='pixie';policy='c'*64;packages=@{}}
+$snapshot=Write-PreviewDocument snapshot.json $prior
+foreach($mode in 'project','workspace') {
+    $p=New-PreviewPolicy $mode
+    $q=New-PreviewRequest $p
+    [void](Write-PreviewDocument request.json $q)
+    $before=Get-PreviewTree
+    $plan=& "$runtime/vaw.ps1" deployment plan -RepositoryPath $run -PolicyPath policy.json -RequestPath request.json |ConvertFrom-Json -AsHashtable
+    $order=if ($mode -eq 'workspace') {'engine lib inspector editor'} else {'engine'}
+    Assert-Preview ($plan.status -ceq 'preview-only' -and $plan.mode -ceq $mode -and ($plan.order -join ' ') -ceq $order -and
+        $plan.held -and !$plan.canMutate -and !$plan.verified -and $plan.policyFileSha256 -ceq $q.policyHash) "$mode topology and candidate"
+    Assert-Preview ($before -ceq (Get-PreviewTree)) "$mode read only"
+}
+$policyOptions=@{PolicyPath='policy.json'}
+$changes=[ordered]@{
+    'missing member'={$p.membership=@('lib')}
+    'undeclared dependency'={$p.members[1].dependsOn=@('missing')}
+    'cycle'={$p.members[0].dependsOn=@('editor')}
+    'duplicate remote'={$p.members[0].remote=$p.members[1].remote.ToUpperInvariant()}
+    'invalid branch'={$p.members[0].sourceBranch='test/.hidden'}
+    'uncovered product'={$p.consumers[0].products=@('lib')}
+    'linked workspace'={$p.parentWorkspace='other'}
+    'project claiming team'={$p.mode='project'}
+    'recipe mismatch'={$p.recipes[0].sha256='0'*64}
+    'recipe traversal'={$p.recipes[0].path='../recipe'}
+    'disposable recipe'={$p.recipes[0].path='.local/recipe'}
+    'reserved device'={$p.members[0].repository='tmp/NUL.txt'}
+    'missing CI'={$p.members[0].checks=@()}
+    'contradictory CI'={$p.members[0].ciExemption='should not apply'}
+    'duplicate check name'={$p.members[0].checks+=@{name='compile';publisher='other';workflow='review'}}
+    'unknown effect'={$p.allowedEffects[0]='remove'}
+    'numeric coercion'={$p.timeoutSeconds='300'}
+}
+foreach ($change in $changes.GetEnumerator()) {
+    $p=New-PreviewPolicy workspace
+    & $change.Value
+    [void](Write-PreviewDocument policy.json $p)
+    Assert-PreviewDenied $change.Key { Get-Preview plan $policyOptions }
+}
+$p=New-PreviewPolicy workspace
+$p.members[0].checks=@()
+$p.members[0].ciExemption='No hosted checks for this fixture'
+$q=New-PreviewRequest $p
+[void](Write-PreviewDocument request.json $q)
+Assert-Preview ((Get-Preview).status -ceq 'preview-only') 'reviewed CI exemption'
+$changes=[ordered]@{
+    'stale policy hash'={$q.policyHash='1'*64}
+    'source mismatch'={$q.sources[0].id='editor'}
+    'topic targets main'={$q.sources[0].topic='MAIN'}
+    'mixed object formats'={$q.sources[0].head='7'*64}
+    'bad semantic version'={$q.sources[0].version='next'}
+    'stale key'={$q.key='release-2'}
+    'unknown predecessor'={$q.attempt=2;$q.key='release-2';$q.supersedes='foreign-1'}
+}
+foreach ($change in $changes.GetEnumerator()) {
+    $q=New-PreviewRequest $p
+    & $change.Value
+    [void](Write-PreviewDocument request.json $q)
+    Assert-PreviewDenied $change.Key { Get-Preview }
+}
+$q=New-PreviewRequest $p
+$raw=[IO.File]::ReadAllText("$run/policy.json")
+[void](Write-PreviewDocument policy.json ($raw.Replace('"revision":1','"revision":1,"revision":1')))
+Assert-PreviewDenied 'duplicate JSON key' { Get-Preview plan $policyOptions }
+$q.policyHash=Write-PreviewDocument policy.json ("  "+$raw)
+[void](Write-PreviewDocument request.json $q)
+Assert-PreviewDenied 'noncanonical policy bytes' { Get-Preview } 'canonical'
+$q=New-PreviewRequest $p
+[void](Write-PreviewDocument request.json $q)
+$state=[ordered]@{
+    policy=$p;request=$q;prior=@{generation=41;snapshot=$prior}
+    status='CREATED';phase='PREFLIGHT';error=$null;intent=$null
+}
+$history='.governance/state/deployments/release-1/events'
+$event=[ordered]@{sequence=1;previous='';at='2026-01-01T00:00:00Z';event='preflight';data=$state}
+$previous=Write-PreviewDocument "$history/00000001.json" $event
+$event.sequence=2
+$event.previous=$previous
+$state.status='CI_FAILED'
+$state.error='test failure'
+$event.event='CI_FAILED'
+$digest=Write-PreviewDocument "$history/00000002.json" $event
+$old='.local/vaw/workspace-deployments'
+foreach($status in 'incomplete','completed') {
+    [void](Write-PreviewDocument "$old/$status/state.json" @{contractId='void.workspace-deployment/1';id=$status;status=$status})
+}
+[void](Write-PreviewDocument "$old/invalid/state.json" '{')
+$before=Get-PreviewTree
+$report=& "$runtime/vaw.ps1" deployment status -RepositoryPath $run -DeploymentId release-1|ConvertFrom-Json -AsHashtable
+Assert-Preview ($report.held -and !$report.verified -and $report.attempts[0].chainContinuous -and $report.attempts[0].digest -ceq $digest) 'unverified local status'
+Assert-Preview ($report.legacyRecordsPresent -and $report.reconciliationRequired -and $report.legacyRecords.Count -eq 3 -and
+    @($report.legacyRecords|Where-Object needsReview).Count -eq 2) 'historical reports'
+foreach ($verb in 'start','run','retry','abort','resume','rollback','publish','cancel','approve','recover') {
+    Assert-PreviewDenied "direct $verb" {Get-Preview $verb @{}} 'owner hold'
+}
+$refused=& "$runtime/vaw.ps1" deployment run -RepositoryPath $run|ConvertFrom-Json -AsHashtable
+Assert-Preview ($LASTEXITCODE -ne 0 -and $refused.status -eq 'error' -and $refused.message -match 'owner hold') 'CLI refusal'
+Assert-Preview ($before -ceq (Get-PreviewTree)) 'historical reports preserved'
+Assert-PreviewDenied 'unknown attempt' {Get-Preview status @{DeploymentId='other-1'}} 'Unknown attempt'
+$event.previous='0'*64
+[void](Write-PreviewDocument "$history/00000002.json" $event)
+Assert-PreviewDenied 'broken digest chain' {Get-Preview status @{}} 'Invalid journal'
+$event.previous=$previous
+$event.data.prior.generation=40
+[void](Write-PreviewDocument "$history/00000002.json" $event)
+Assert-PreviewDenied 'stale generation' {Get-Preview status @{}} 'stale receipt'
+$event.data.prior.generation=41
+$event.data.prior.snapshot.scope='other'
+[void](Write-PreviewDocument "$history/00000002.json" $event)
+Assert-PreviewDenied 'stale snapshot' {Get-Preview status @{}} 'stale receipt'
+$event.data.prior.snapshot.scope='pixie'
+$event.data.request.sources[0].topic='topic/replaced'
+[void](Write-PreviewDocument "$history/00000002.json" $event)
+Assert-PreviewDenied 'replaced candidate' {Get-Preview status @{}} 'stale receipt'
+if ($ReadCampaign) {
+    $case='V:\Recovery\campaigns\lab-admin\B06'
+    $plan=& "$runtime/vaw.ps1" deployment plan -RepositoryPath $case -PolicyPath policy.json -RequestPath request.json |ConvertFrom-Json -AsHashtable
+    $journal=& "$runtime/vaw.ps1" deployment status -RepositoryPath "$case\workspace" -DeploymentId test-1|ConvertFrom-Json -AsHashtable
+    Assert-Preview ($plan.policyFileSha256 -ceq $journal.attempts[0].policyHash -and
+        $journal.attempts[0].chainContinuous -and $journal.attempts[0].events -gt 1) 'native coordinator history'
+}
+[ordered]@{status='passed';count=$tests.Count;checks=$tests;fixture=$run}|ConvertTo-Json -Depth 4 -Compress
+exit 0
