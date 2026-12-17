@@ -2,6 +2,10 @@
 
 **Planning record · 2026-12-17 · Source reviewed at `53e227c`**
 
+> This record preserves the original decisions and acceptance criteria. Read the
+> [qualification results](deployment-1-qualification.md) for the implemented scope,
+> recovery evidence and remaining limits on live use.
+
 | Decision | Current position |
 | --- | --- |
 | Execution | **Plan only. Await the owner's explicit instruction to start.** |

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$LabRoot,
-    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW')][string]$CandidateDirectory='CandidateVAW',
+    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW','ApprovedVAW')][string]$CandidateDirectory='CandidateVAW',
     [ValidatePattern('^[a-f0-9]{12}$')][string]$RunId=([guid]::NewGuid().ToString('N').Substring(0,12)),
     [ValidateSet('Prepare','Before','Interrupt','Resume','Upgrade','Candidate','Refresh','Return','After','Locator','All')][string]$Stage='All'
 )
@@ -13,7 +13,7 @@ $base = Get-LabChild $lab "$lab\BuildInputs"
 $source = Get-LabChild $lab "$base\$CandidateDirectory"
 [Vaw.Lab.LabProcess]::CheckGrantTree($source)
 $evidence = Get-PlainLabPath "$lab\Evidence"
-$runner = if ($CandidateDirectory -eq 'ReviewedVAW') { 'ReviewedTransition' } else { 'Transition' }
+$runner = $CandidateDirectory.Replace('VAW','Transition')
 $dir = "$base\$runner"
 $report = "$evidence\compatibility"
 foreach ($folder in $dir,"$dir\Git",$report) {

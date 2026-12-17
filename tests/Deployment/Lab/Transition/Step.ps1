@@ -1,12 +1,12 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{12}$')][string]$RunId,
-    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW')][string]$CandidateDirectory='CandidateVAW',
+    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW','ApprovedVAW')][string]$CandidateDirectory='CandidateVAW',
     [Parameter(Mandatory)][string]$Stage
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version Latest
-$runner = if ($CandidateDirectory -eq 'ReviewedVAW') { 'ReviewedTransition' } else { 'Transition' }
+$runner = $CandidateDirectory.Replace('VAW','Transition')
 if ($PSScriptRoot -ine "V:\BuildInputs\$runner" -or $env:USERNAME -cne 'VawLab' -or
     $env:GIT_ALLOW_PROTOCOL -cne 'file' -or $env:GIT_CONFIG_NOSYSTEM -ne '1' -or !$env:VAW_LAB_PHYSICAL_ROOT) {
     throw 'Run inside the deployment laboratory.'

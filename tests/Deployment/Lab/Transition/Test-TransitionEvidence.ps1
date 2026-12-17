@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$LabRoot,
-    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW')][string]$CandidateDirectory,
+    [ValidateSet('CandidateVAW','FinalVAW','ReviewedVAW','ApprovedVAW')][string]$CandidateDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{12}$')][string]$RunId
 )
 . "$PSScriptRoot\..\Containment\Common.ps1"
@@ -68,6 +68,13 @@ if ($CandidateDirectory) {
     foreach ($agent in 'codex','claude') {
         if (!$results.Refresh.freshAdapters[$agent].held -or $results.Refresh.freshAdapters[$agent].canMutate) {
             throw "Unqualified fresh adapter $agent."
+        }
+    }
+    if ($CandidateDirectory -eq 'ApprovedVAW') {
+        foreach ($owner in 'first','standalone-deployment-lab') {
+            $options = $results.Candidate.editablePolicies[$owner]
+            if ('versioning' -cnotin $options -or 'deployment' -in $options -or 'workspace-deployment' -in $options -or
+                'worktree-closure' -in $options) { throw "Invalid editable policy options for $owner." }
         }
     }
 }

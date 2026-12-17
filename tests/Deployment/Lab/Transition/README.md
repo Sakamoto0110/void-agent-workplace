@@ -15,7 +15,7 @@ $lab = Join-Path $HOME 'VAW-Deployment-Lab'
 
 ## Coverage and boundaries
 
-Use `-CandidateDirectory FinalVAW` for the integration candidate and `-CandidateDirectory ReviewedVAW` for a separately staged review revision. Each input is a sibling directory under `BuildInputs`. Keep it immutable until the host verifies its digest at the end of the run. The reviewed input uses a separate runner directory to allow an independent replay.
+Use `-CandidateDirectory FinalVAW` for the integration candidate, `ReviewedVAW` for the review revision and `ApprovedVAW` for the approved revision. Each input is a sibling directory under `BuildInputs` and receives a separate runner directory. Keep the selected input immutable until the host verifies its digest at the end of the run. The candidate check verifies that editable project and workspace policies omit both deployment aliases and the retired capability.
 
 The rehearsal builds two synthetic workspaces with four members each. Both Codex and Claude receive packages for every member. The other two project registrations use remapped copies of the private standalone installations. All hostnames under `example.invalid` are parser fixtures. The lab has no network access. No production identity or package is imported.
 

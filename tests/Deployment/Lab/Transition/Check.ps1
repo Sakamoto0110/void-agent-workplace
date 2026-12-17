@@ -59,6 +59,16 @@ foreach ($agent in $agents) {
     Test-Held $entry @('deploy','run','-ActivationPath',$activation) 'does not select|held|hold|disabled|unavailable|not available'
 }
 if ($Stage -eq 'Candidate') {
+    $report.editablePolicies = [ordered]@{}
+    foreach ($owner in 'first',$soloIds[0]) {
+        $policy = Invoke-SetupCheck @{operation='policy';id=$owner;path="$root\$owner"}
+        if ($policy.status -cne 'policy' -or 'versioning' -cnotin $policy.options -or
+            'deployment' -in $policy.options -or 'workspace-deployment' -in $policy.options -or
+            'worktree-closure' -in $policy.options) {
+            throw "Setup offered a frozen policy or an incomplete list for $owner."
+        }
+        $report.editablePolicies[$owner] = $policy.options
+    }
     $held = Invoke-Cli $cli @('deployment','status','-RepositoryPath',"$root\first")
     if (!$held.held -or $held.canMutate) { throw 'The candidate must retain the hold.' }
     $report.deployment = $held
