@@ -86,5 +86,23 @@ $record.previous=$previous
 $record.data.status='COMPLETED'
 [void](Write-Fixture "$events\00000002.json" $record)
 Assert-DeploymentBlocked { & $backend $read } 'differs from its durable watermark'
+$script:waitView = $report
+$report.state.status = 'CI_PENDING'
+$report.state.error = 'Inspector is still running.'
+$report.state.nextCiPollAt = '2026-01-01T11:00:00+00:00'
+$report.state.checks['pre/engine/0'][0].state = 'queued'
+$report.state.checks['pre/inspector/0'][0].state = 'in_progress'
+$waiting = New-DeploymentPanelTest $target $true { $script:waitView }
+$cards = $waiting.FindName('Overview').Children
+$details = $cards[0].Child.Children
+$rows = $cards[1].Child.Children
+Assert-DeploymentTest ($details[1].Text -eq $report.state.error -and $details[2].Children[1].Text -eq $report.state.nextCiPollAt -and
+    $rows[1].Children[2].Text -eq 'CI   Queued' -and $rows[3].Children[2].Text -eq 'CI   Running' -and
+    !$waiting.FindName('Retry').IsEnabled) 'The panel lost the pending CI status or allowed a retry.' $waiting
+$report.state.status = 'CI_FAILED'
+$report.state.checks['pre/inspector/0'][0].state = 'timed_out'
+Invoke-DeploymentButton $waiting Refresh
+Assert-DeploymentTest ($cards[1].Child.Children[3].Children[2].Text -eq 'CI   Timed out' -and
+    $cards[0].Child.Children[2].Children[0].Text -eq 'Current phase') 'The panel kept stale CI wait details.' $waiting
 [pscustomobject]@{status='passed'; fixture=$store; catalog=[bool]$RuntimePath
-    checks='Empty, held, digest chain, interruption, CI, tampering, invalid key, stale display'} | ConvertTo-Json -Compress
+    checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display'} | ConvertTo-Json -Compress

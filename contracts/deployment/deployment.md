@@ -12,6 +12,34 @@ In project mode one independent member is required. In workspace mode include al
 
 The installation supplies the provider and a shared durable store. The caller cannot inject providers in the CLI. A single writer and persistent reservations cover overlapping scopes. The append-only history records the full policy, membership, expected generation, source and integration plans, prior releases, check attempts, effect intents and confirmations. Reconcile a lost response by observing its destination. After a restart use the same attempt and verify its revision under the lease. Keep user checkouts, topic branches and later commits. Recover through scoped compensating commits, verified prior releases and another monotonic generation of the prior approved snapshot. Gate consumer access throughout partial activation. Uncertain effects, conflicts and revoked authority require explicit reconciliation. Never describe a withdrawal as revoking a download.
 
+## CI wait policy
+
+Every required check must pass on the exact candidate and again on the integrated commit. A member may append a complete `ciWait` object after `ciExemption`. Omission preserves existing policy bytes and selects these defaults, expressed in seconds.
+
+~~~json
+{
+  "progressSeconds": 1800,
+  "warningSeconds": 3600,
+  "missingSeconds": 900,
+  "queueSeconds": 21600,
+  "runSeconds": 21600,
+  "unavailableSeconds": 900
+}
+~~~
+
+Use whole seconds from 1 through 86400. Progress must precede the warning, and the warning must be no later than the execution budget. Preview reports effective values in `ciWaitByMember`. Changing an override changes the policy digest and requires a new request.
+
+The trusted host may call `WaitForCiAsync` after an execution returns `CI_PENDING`. It releases the writer between observations, honors the saved next poll, and resumes only the same request and journal revision. Cancellation stops local monitoring and leaves the remote job alone. A restarted host can continue the wait. The status reader only displays recorded evidence.
+
+| Observation | Coordinator response |
+| --- | --- |
+| Check absent, job queued, job running or transient provider outage | Save `CI_PENDING` with per-check clocks, a reason and the next poll. Report progress at 30 minutes and a warning at one hour with the default thresholds. |
+| Missing check or unavailable provider for 15 minutes by default | Stop automatic polling at `CI_ATTENTION`. Inspect the trigger, permissions or provider health and resume the same attempt. |
+| Queue or execution reaches its own six-hour budget by default | Pause for inspection. An elapsed deadline cannot prove that a remote job failed. |
+| Provider confirms failure, cancellation or timeout | Save `CI_FAILED` and prevent promotion. An explicit retry requires the same pinned inputs, remaining retry budget and fresh run evidence. |
+
+Each phase, retry and check has its own observation history. The provider can supply UTC `queuedAt` and `startedAt` for a run. Otherwise counting starts at the first observation of each state. Queue time never consumes execution time. A missing response or a sibling's retry cannot reset an observed start. The generic `timeoutSeconds` bounds a single cooperative check query. Providers must honor cancellation, map transient errors to `RetryLater` or `TimeoutException`, and keep authority errors distinct. Polling does not consume a retry, merge on partial success, or initiate rollback merely because time passed.
+
 ## Qualification boundary
 
 The Windows lab exercises independent bare Git stores and isolated build and baseline clients. The hosting and release providers are simulations under tests. The runtime exposes inspection only. External identity, branch protections, provider permissions, release visibility and real rollback require separate qualification and owner authorization. See the [qualification plan](../../docs/deployment-1-plan.md).

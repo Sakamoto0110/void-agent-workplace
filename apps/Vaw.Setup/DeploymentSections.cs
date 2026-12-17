@@ -10,9 +10,10 @@ internal sealed partial class DeploymentPanel
 {
     private Brush StatusBrush(string status) => status.Replace('_', ' ').ToUpperInvariant() switch
     {
-        "FAILED" or "FAILURE" or "CI FAILED" or "ERROR" or "RECOVERY REQUIRED" or "BLOCKED" => ColorFor("Error"),
+        "FAILED" or "FAILURE" or "CI FAILED" or "TIMED OUT" or "ERROR" or "RECOVERY REQUIRED" or "BLOCKED" => ColorFor("Error"),
         "PASSED" or "SUCCESS" or "COMPLETED" or "VERIFIED" or "ROLLED BACK" => Brushes.MediumAquamarine,
-        "PENDING" or "CI PENDING" or "INTERRUPTED" or "RECOVERING" or "ROLLING BACK" => ColorFor("Warning"),
+        "PENDING" or "QUEUED" or "CANCELLED" or "CI PENDING" or "CI ATTENTION" or "INTERRUPTED" or
+            "RECOVERING" or "ROLLING BACK" => ColorFor("Warning"),
         _ => ColorFor("Accent")
     };
 
@@ -82,11 +83,11 @@ internal sealed partial class DeploymentPanel
         string key = $"{(post ? "post" : "pre")}/{id}/{Value(state, "retries")}";
         var checks = state["checks"].Items(key).ToArray();
         var head = plan.Str(post ? "integratedSha" : "sourceSha");
-        bool missing = false, failed = false;
+        var results = new HashSet<string>();
         foreach (var c in expected)
         {
             var runs = checks.Where(x => c.Str("name") == x.Str("name")).ToArray();
-            if (runs.Length == 0) { missing = true; continue; }
+            if (runs.Length == 0) { results.Add("Pending"); continue; }
             var run = runs[0];
             if (runs.Length != 1 || head.Length == 0 || run.Str("head") != head ||
                 run.Str("base").Length == 0 || run.Str("base") != plan.Str("baseSha") ||
@@ -94,10 +95,18 @@ internal sealed partial class DeploymentPanel
                 !int.TryParse(Value(run, "attempt"), out int n) || n < 1 ||
                 string.IsNullOrWhiteSpace(run.Str("run")) || string.IsNullOrWhiteSpace(run.Str("evidence")))
                 return "Unverified";
-            if (run.Str("state") is "running" or "pending") missing = true;
-            else if (run.Str("state") != "success") failed = true;
+            results.Add(run.Str("state") switch
+            {
+                "running" or "in_progress" => "Running",
+                "queued" or "requested" => "Queued",
+                "pending" or "waiting" => "Pending",
+                "timed_out" => "Timed out",
+                "cancelled" => "Cancelled",
+                "success" => "Passed",
+                _ => "Failed"
+            });
         }
-        return failed ? "Failed" : missing ? "Pending" : "Passed";
+        return new[] { "Failed", "Timed out", "Cancelled", "Running", "Queued", "Pending", "Passed" }.First(results.Contains);
     }
 
     private void Render(DeploymentReport report)
@@ -111,7 +120,13 @@ internal sealed partial class DeploymentPanel
         var policy = state["policy"]!;
         var input = state["request"];
         var overview = Card(Overview, report.Key, report.Label);
-        if (state.Str("error") is { Length: > 0 } error) overview.Children.Add(Text(error, "Error", 14, true));
+        if (state.Str("error") is { Length: > 0 } error)
+        {
+            var role = state.Str("status") is "CI_PENDING" or "CI_ATTENTION" ? "Warning" : "Error";
+            overview.Children.Add(Text(error, role, 14, true));
+        }
+        if (state.Str("status") == "CI_PENDING" && state.Str("nextCiPollAt") is { Length: > 0 } poll)
+            Line(overview, "Next CI poll", poll);
         Line(overview, "Current phase", Value(state, "phase").Replace('_', ' '));
         var previous = Value(state["prior"], "generation");
         var activated = Value(state, "selectedGeneration", "");

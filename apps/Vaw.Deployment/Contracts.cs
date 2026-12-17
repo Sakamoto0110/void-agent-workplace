@@ -9,7 +9,13 @@ namespace Vaw.Deployment;
 public sealed record CheckPolicy(string Name, string Publisher, string Workflow);
 public sealed record Target(string Id, string Repository, string SourceBranch, string Remote,
     string BaseBranch, string MergeMethod, string Package, string[] DependsOn, CheckPolicy[] Checks,
-    string[] Platforms, string[] Configurations, string[] Tests, string CiExemption = "");
+    string[] Platforms, string[] Configurations, string[] Tests, string CiExemption = "")
+{
+    // Preserve the exact policy bytes of earlier deployment/1 receipts.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [System.Diagnostics.CodeAnalysis.DisallowNull]
+    public CiWaitPolicy? CiWait { get; init; }
+}
 public sealed record Consumer(string Id, string[] Products);
 public sealed record Recipe(string Path, string Sha256);
 public sealed record Policy(string ContractId, string Scope, string Mode, long Revision, Target[] Members,
@@ -38,7 +44,15 @@ public sealed record Snapshot(string Scope, string Policy, Dictionary<string, Pa
 public sealed record Selection(long Generation, Snapshot Snapshot);
 public sealed record Approval(string Scope, string Attempt, string Snapshot, string Policy, string Authority);
 public sealed record CheckRun(string Name, string Publisher, string Workflow, string Run, int Attempt, string Head,
-    string Base, string State, string Evidence);
+    string Base, string State, string Evidence)
+{
+    [JsonIgnore] public bool Queued => State is "pending" or "queued" or "waiting" or "requested";
+    [JsonIgnore] public bool Running => State is "running" or "in_progress";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? QueuedAt { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? StartedAt { get; init; }
+}
 public sealed record Pull(string Number, string Head, string Base, string State);
 public sealed record Release(string Id, string Version, string Tag, string Target, string Digest,
     Dictionary<string, string> Assets, string Visibility);
@@ -115,6 +129,7 @@ public static class Admission
         }
         foreach (var target in policy.Members)
         {
+            target.CiWait?.Validate();
             Branch(target.BaseBranch);
             Branch(target.SourceBranch);
             Store.Relative(target.Repository);

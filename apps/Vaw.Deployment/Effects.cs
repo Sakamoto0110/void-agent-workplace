@@ -32,7 +32,9 @@ public interface IEffects
     Package Build(Target member, GitPlan plan, bool integrated, IReadOnlyDictionary<string, Package> dependencies);
     Pull EnsurePull(Target member, GitPlan plan);
     Pull? InspectPull(Target member, GitPlan plan);
-    CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated);
+    // Honor the per-query cancellation token. Report transient connectivity or rate limits
+    // with RetryLater, and return only provider-confirmed check identities and states.
+    CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken);
     Release? CurrentRelease(Target member);
     Release? FindRelease(Target member, string version);
     void Publish(Target member, Package package);

@@ -59,6 +59,12 @@ function New-PreviewRequest($Policy) {
         supersedes=$null;key='release-1'
     }
 }
+function New-PreviewCiWait {
+    [ordered]@{
+        progressSeconds=60;warningSeconds=120;missingSeconds=30
+        queueSeconds=86400;runSeconds=120;unavailableSeconds=1
+    }
+}
 function Get-PreviewTree {
     @(Get-ChildItem -LiteralPath $run -File -Force -Recurse|Sort-Object FullName|ForEach-Object {
         "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
@@ -77,8 +83,41 @@ foreach($mode in 'project','workspace') {
     Assert-Preview ($plan.status -ceq 'preview-only' -and $plan.mode -ceq $mode -and ($plan.order -join ' ') -ceq $order -and
         $plan.held -and !$plan.canMutate -and !$plan.verified -and $plan.policyFileSha256 -ceq $q.policyHash) "$mode topology and candidate"
     Assert-Preview ($before -ceq (Get-PreviewTree)) "$mode read only"
+    $wait=$plan.ciWaitByMember.engine
+    Assert-Preview ($wait.progressSeconds -eq 1800 -and $wait.warningSeconds -eq 3600 -and
+        $wait.missingSeconds -eq 900 -and $wait.queueSeconds -eq 21600 -and
+        $wait.runSeconds -eq 21600 -and $wait.unavailableSeconds -eq 900 -and
+        !$plan.members[0].Contains('ciWait')) "$mode legacy CI defaults without changing policy"
+    $p.members[0].ciWait=New-PreviewCiWait
+    $changed=New-PreviewRequest $p
+    Assert-PreviewDenied "$mode stale CI budget pin" { Get-Preview } 'canonical policy bytes'
+    [void](Write-PreviewDocument request.json $changed)
+    $custom=Get-Preview
+    Assert-Preview ($custom.ciWaitByMember[$p.members[0].id].runSeconds -eq 120 -and
+        ($mode -eq 'project' -or $custom.ciWaitByMember.engine.runSeconds -eq 21600) -and
+        $custom.policyFileSha256 -ceq $changed.policyHash) "$mode member-specific CI budget"
 }
 $policyOptions=@{PolicyPath='policy.json'}
+$badWaits=[ordered]@{
+    'null'={$p.members[0].ciWait=$null}
+    'missing field'={$wait.Remove('queueSeconds')}
+    'unrecognized field'={$wait.timeout=120}
+    'zero duration'={$wait.unavailableSeconds=0}
+    'excessive duration'={$wait.queueSeconds=86401}
+    'numeric string'={$wait.missingSeconds='40'}
+    'fraction'={$wait.progressSeconds=1.5}
+    'noncanonical order'={$wait.Remove('missingSeconds');$wait.missingSeconds=30}
+    'progress at warning'={$wait.progressSeconds=120}
+    'warning after run'={$wait.runSeconds=119}
+}
+foreach ($change in $badWaits.GetEnumerator()) {
+    $p=New-PreviewPolicy workspace
+    $wait=New-PreviewCiWait
+    $p.members[0].ciWait=$wait
+    & $change.Value
+    [void](Write-PreviewDocument policy.json $p)
+    Assert-PreviewDenied "CI wait $($change.Key)" { Get-Preview plan $policyOptions }
+}
 $changes=[ordered]@{
     'missing member'={$p.membership=@('lib')}
     'undeclared dependency'={$p.members[1].dependsOn=@('missing')}
@@ -163,6 +202,16 @@ foreach ($verb in 'start','run','retry','abort','resume','rollback','publish','c
 $refused=& "$runtime/vaw.ps1" deployment run -RepositoryPath $run|ConvertFrom-Json -AsHashtable
 Assert-Preview ($LASTEXITCODE -ne 0 -and $refused.status -eq 'error' -and $refused.message -match 'owner hold') 'CLI refusal'
 Assert-Preview ($before -ceq (Get-PreviewTree)) 'historical reports preserved'
+Assert-Preview (!$report.attempts[0].Contains('ciWaits') -and !$report.attempts[0].Contains('nextCiPollAt')) 'legacy attempt without CI wait records'
+$state.status='CI_PENDING'
+$state.error=$null
+$state.ciWaits=@{'pre/engine/0'=@{member='engine';check='build';kind='running';level='progress'}}
+$state.nextCiPollAt='2026-01-01T00:01:00Z'
+$event.event='CI_PENDING'
+[void](Write-PreviewDocument "$history/00000002.json" $event)
+$report=Get-Preview status @{}
+Assert-Preview ($report.attempts[0].ciWaits['pre/engine/0'].kind -ceq 'running' -and
+    $report.attempts[0].nextCiPollAt.ToUniversalTime().ToString('u') -eq '2026-01-01 00:01:00Z') 'CI wait and next observation from latest event'
 Assert-PreviewDenied 'unknown attempt' {Get-Preview status @{DeploymentId='other-1'}} 'Unknown attempt'
 $event.previous='0'*64
 [void](Write-PreviewDocument "$history/00000002.json" $event)

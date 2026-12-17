@@ -79,12 +79,32 @@ function Assert-DeploymentNames([string[]]$Names,[string]$Kind) {
         if ([string]::IsNullOrWhiteSpace($name) -or !$seen.Add($name)) { throw "Invalid or duplicate $Kind." }
     }
 }
+function Get-MemberCiWait($Member) {
+    $defaults=[ordered]@{
+        progressSeconds=1800;warningSeconds=3600;missingSeconds=900
+        queueSeconds=21600;runSeconds=21600;unavailableSeconds=900
+    }
+    if (!$Member.Contains('ciWait')) {return $defaults}
+    $wait=$Member.ciWait
+    if (($wait.Keys -join ',') -cne ($defaults.Keys -join ',')) {
+        throw "Expected canonical CI wait fields for $($Member.id)."
+    }
+    foreach ($field in $defaults.Keys) {
+        if ($wait[$field] -isnot [long]) {throw "Expected an integer for ciWait.$field."}
+    }
+    if ($wait.progressSeconds -ge $wait.warningSeconds -or $wait.warningSeconds -gt $wait.runSeconds) {
+        throw "Invalid CI wait thresholds for $($Member.id)."
+    }
+    $wait
+}
 function Assert-DeploymentPolicyWire($Document) {
     $p=$Document.value
     $orders=@(
         ($p.Keys -join ',') -ceq 'contractId,scope,mode,revision,members,consumers,recipes,maxRetries,timeoutSeconds,allowedEffects,membership,parentWorkspace'
         foreach ($member in $p.members) {
-            ($member.Keys -join ',') -ceq 'id,repository,sourceBranch,remote,baseBranch,mergeMethod,package,dependsOn,checks,platforms,configurations,tests,ciExemption'
+            $fields='id,repository,sourceBranch,remote,baseBranch,mergeMethod,package,dependsOn,checks,platforms,configurations,tests,ciExemption'
+            if ($member.Contains('ciWait')) { $fields+=',ciWait' }
+            ($member.Keys -join ',') -ceq $fields
             foreach ($check in $member.checks) { ($check.Keys -join ',') -ceq 'name,publisher,workflow' }
         }
         foreach ($consumer in $p.consumers) { ($consumer.Keys -join ',') -ceq 'id,products' }
@@ -152,9 +172,13 @@ if (Test-Path -LiteralPath $store -PathType Container){
             $chain=$item.digest
         }
         if (!$count) {throw 'Missing deployment history'}
-        @{key=$folder.Name;phase=$row.data.phase;status=$row.data.status;error=$row.data.error
+        $attempt=@{key=$folder.Name;phase=$row.data.phase;status=$row.data.status;error=$row.data.error
             outstanding=$row.data.intent;digest=$chain;events=$count;at=$row.at;scope=$row.data.policy.scope
             verified=$false; chainContinuous=$true; policyHash=$item.policy;requestDigest=$requestDigest}
+        foreach ($name in 'ciWaits','nextCiPollAt') {
+            if ($row.data.Contains($name)) { $attempt[$name]=$row.data[$name] }
+        }
+        $attempt
     })
 }
 if ($DeploymentId -and !$result.attempts.Count) {throw 'Unknown attempt'}
@@ -172,8 +196,11 @@ if ($Action -eq 'plan'){
     foreach($field in 'repository','remote','package'){
         Assert-DeploymentNames @($p.members|ForEach-Object {$_[$field]}) $field
     }
+    # Resolve defaults separately so the original member bytes remain pinned.
+    $result.ciWaitByMember=[ordered]@{}
     foreach ($m in $p.members) {
         Assert-DeploymentId $m.id
+        $result.ciWaitByMember[$m.id]=Get-MemberCiWait $m
         Assert-DeploymentId $m.package
         Assert-DeploymentBranch $m.sourceBranch
         Assert-DeploymentBranch $m.baseBranch

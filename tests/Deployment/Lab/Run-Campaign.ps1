@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$LabRoot, [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Session,
-      [string[]]$Cases = @('single','green') + @('A','B','C','D','E','F','G','H','J' | ForEach-Object {
-          $group=$_; $limit=if ($group -eq 'J') {13} else {10}
+      [string[]]$Cases = @('single','green') + @('A','B','C','D','E','F','G','H','J','K' | ForEach-Object {
+          $group=$_; $limit=if ($group -eq 'J') {13} elseif ($group -eq 'K') {6} else {10}
           1..$limit | ForEach-Object { $group + $_.ToString('00') }
       }),[string]$Binary='Campaign')
 $ErrorActionPreference='Stop'
-if ($Binary -notmatch '^Campaign[a-z0-9-]*$' -or ($Cases|Where-Object {$_ -cnotmatch '^(single|green|[A-H](0[1-9]|10)|J(0[1-9]|1[0-3]))$'})){throw 'Unknown campaign'}
+if ($Binary -notmatch '^Campaign[a-z0-9-]*$' -or ($Cases|Where-Object {$_ -cnotmatch '^(single|green|[A-H](0[1-9]|10)|J(0[1-9]|1[0-3])|K0[1-6])$'})){throw 'Unknown campaign'}
 $root=[IO.Path]::GetFullPath($LabRoot)
 if ($root -ne "$HOME\VAW-Deployment-Lab" -or (Get-Item -LiteralPath $root -Force).LinkType){throw 'Bad lab root'}
 $dir="$root\Recovery\campaigns\$Session"

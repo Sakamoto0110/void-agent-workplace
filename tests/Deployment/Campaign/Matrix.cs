@@ -163,6 +163,8 @@ public static class Matrix
 
         switch(id)
         {
+            case "K01": case "K02": case "K03": case "K04": case "K05": case "K06":
+                CiWaitScenarios.Run(s, id, p, request); break;
             case "single": case "green":
                 Complete(s); Restore(s); break;
             case "A01": case "A02":
@@ -196,7 +198,9 @@ public static class Matrix
                     runs["pre/inspector/1"][0].Attempt == 2, "retry identity"); break;
             case "B07": Red("Stale"); Verify(s,true); break;
             case "B10": Red("source"); Restore(s); break;
-            case "C01": case "C02": case "C03": case "C04": case "C05": case "C06": case "C07":
+            case "C07":
+                Status(Step(s,id),"CI_PENDING"); Verify(s,true); Complete(s,"resume"); break;
+            case "C01": case "C02": case "C03": case "C04": case "C05": case "C06":
                 Status(Step(s,id),"INTERRUPTED");
                 if(id=="C01") Check(s.Read<Remote>("git/engine.json").Topic==null,"topic created early");
                 if(id=="C04") Check(s.Read<Remote>("git/engine.json").Applied!=null,"missing remote merge");

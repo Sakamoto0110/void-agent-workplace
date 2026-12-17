@@ -74,8 +74,11 @@ public sealed class Simulator(Store store, Policy policy, Request request, strin
         return pr;
     }
 
-    public CheckRun[] Checks(Target m, GitPlan plan, int retry, bool integrated)
+    public Func<Target, bool, CheckRun[], CheckRun[]>? CheckResponse { get; init; }
+
+    public CheckRun[] Checks(Target m, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (fault == "C07") throw new RetryLater("Rate limited.");
         string head = integrated ? plan.IntegratedSha : plan.SourceSha;
         var phase = integrated ? "post" : "pre";
@@ -90,7 +93,7 @@ public sealed class Simulator(Store store, Policy policy, Request request, strin
             if (fault == "B08") return [];
             if (fault == "B09") result = "cancelled";
         }
-        return m.Checks.Select(check =>
+        var checks = m.Checks.Select(check =>
         {
             var run = Wire.Hash(new { request.Key, m.Id, phase, plan.SourceSha, check.Workflow });
             var path = $"host/{m.Id}/runs/{run}-{retry + 1}.json";
@@ -101,6 +104,7 @@ public sealed class Simulator(Store store, Policy policy, Request request, strin
             else Once(store, path, row);
             return store.Read<CheckRun>(path);
         }).ToArray();
+        return CheckResponse?.Invoke(m, integrated, checks) ?? checks;
     }
 
     public Release? CurrentRelease(Target m) => store.Read<Release>(Product(m) + "/current.json");

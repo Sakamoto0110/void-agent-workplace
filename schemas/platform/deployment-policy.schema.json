@@ -1,5 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ciWaitSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 }
+  },
   "type": "object",
   "additionalProperties": false,
   "if": { "properties": { "mode": { "const": "project" } } },
@@ -166,6 +169,23 @@
           },
           "ciExemption": {
             "type": "string"
+          },
+          "ciWait": {
+            "type": "object",
+            "description": "Per-project CI clocks. Progress must precede the warning, which may not exceed the run threshold.",
+            "additionalProperties": false,
+            "required": [
+              "progressSeconds", "warningSeconds", "missingSeconds",
+              "queueSeconds", "runSeconds", "unavailableSeconds"
+            ],
+            "properties": {
+              "progressSeconds": { "$ref": "#/$defs/ciWaitSeconds" },
+              "warningSeconds": { "$ref": "#/$defs/ciWaitSeconds" },
+              "missingSeconds": { "$ref": "#/$defs/ciWaitSeconds" },
+              "queueSeconds": { "$ref": "#/$defs/ciWaitSeconds" },
+              "runSeconds": { "$ref": "#/$defs/ciWaitSeconds" },
+              "unavailableSeconds": { "$ref": "#/$defs/ciWaitSeconds" }
+            }
           }
         }
       }

@@ -124,6 +124,10 @@ public sealed class State
     public Dictionary<string, Package> Integrated { get; init; } = [];
     public Dictionary<string, Release> Releases { get; init; } = [];
     public Dictionary<string, CheckRun[]> Checks { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, CiWaitObservation>? CiWaits { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? NextCiPollAt { get; set; }
     public Dictionary<string, string> Reversions { get; init; } = [];
     public Dictionary<string, string> Adoption { get; init; } = [];
     public Dictionary<string, string> Receipts { get; init; } = [];

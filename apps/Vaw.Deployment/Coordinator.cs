@@ -1,8 +1,34 @@
 namespace Vaw.Deployment;
 
-public sealed class Coordinator(Store files, string governance, IEffects effects, Action<string>? checkpoint = null)
+public sealed class Coordinator(Store files, string governance, IEffects effects, Action<string>? checkpoint = null,
+    TimeProvider? timeProvider = null)
 {
+    readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+
     public State? Status(string key) => new Journal(files, governance, key).Latest;
+
+    // Optional host loop. Sleep outside the writer lease and keep the reservation.
+    // A concurrent decision invalidates the digest before any resumed operation.
+    public async Task<State> WaitForCiAsync(Policy policy, Request request, CancellationToken cancellationToken,
+        IProgress<State>? progress = null)
+    {
+        var book = new Journal(files, governance, request.Key);
+        var state = book.Latest ?? throw new InvalidDataException("Unknown deployment attempt.");
+        Wire.Require(Wire.Hash(state.Request) == Wire.Hash(request) && Wire.Hash(policy) == request.PolicyHash,
+            "Cannot change a saved attempt.");
+        while (state.Status == "CI_PENDING" && state.NextCiPollAt is { } next)
+        {
+            progress?.Report(state);
+            var delay = next - clock.GetUtcNow();
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, clock, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            state = Execute(policy, request, "resume", book.Previous);
+            if (state.Status != "CI_PENDING") break;
+            book = new Journal(files, governance, request.Key);
+            Wire.Require(Wire.Hash(book.Latest) == Wire.Hash(state), "CI wait changed during polling.");
+        }
+        return state;
+    }
 
     public State Execute(Policy policy, Request request, string action, string? expectedDigest = null)
     {
@@ -50,10 +76,12 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
         }
         if (action == "retry")
         {
-            Wire.Require(state.Status is "CI_FAILED" or "CI_PENDING" && !state.Recovering &&
+            Wire.Require(state.Status == "CI_FAILED" && !state.Recovering &&
                 state.Retries < policy.MaxRetries, "Retry limit or state prevents another attempt.");
             state.Retries++;
         }
+        state.NextCiPollAt = null;
+        var monitor = new CiMonitor(state, clock);
         if (action is "abort" or "supersede")
             Wire.Require((state.Intent == null || state.Intent.StartsWith("qualify-candidate/")) &&
                 !state.Recovering && !state.Receipts.Keys.Any(k =>
@@ -89,6 +117,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
         }
         void End(string status, string? reason = null)
         {
+            if (status != "CI_PENDING") state.NextCiPollAt = null;
+            if (state.Recovering || status is "COMPLETED" or "ABORTED" or "SUPERSEDED") state.CiWaits = null;
             state.Status = status;
             state.Error = reason;
             Save(status);
@@ -151,8 +181,22 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             if (m.Checks.Length == 0) return;
             var plan = state.Plans[m.Id];
             var prefix = integrated ? "post" : "pre";
-            string key = $"{prefix}/{m.Id}/{state.Retries}";
-            var runs = effects.Checks(m, plan, state.Retries, integrated);
+            string scope = $"{prefix}/{m.Id}";
+            string key = $"{scope}/{state.Retries}";
+            // The request timeout bounds one cooperative provider call, never a queued job or build.
+            using var call = new CancellationTokenSource(TimeSpan.FromSeconds(policy.TimeoutSeconds), clock);
+            CheckRun[] runs;
+            try
+            {
+                runs = effects.Checks(m, plan, state.Retries, integrated, call.Token);
+                call.Token.ThrowIfCancellationRequested();
+                monitor.Clear(scope + "/provider");
+            }
+            catch (Exception e) when (e is TimeoutException or RetryLater ||
+                e is OperationCanceledException && call.IsCancellationRequested)
+            {
+                throw monitor.Observe(m, scope + "/provider", "provider", "unavailable");
+            }
             Wire.Require(runs.All(run => m.Checks.Any(c=>c.Name==run.Name)) &&
                 runs.Select(x=>x.Name).Distinct().Count()==runs.Length, "Unexpected or duplicate CI result.");
             var digest = Wire.Hash(runs);
@@ -161,11 +205,17 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 state.Checks[key] = runs;
                 Save("checks/" + key);
             }
-            foreach (var expected in m.Checks)
+            List<Waiting> issues = [];
+            for (int i = 0; i < m.Checks.Length; i++)
             {
-                var list = runs.Where(x => x.Name == expected.Name).ToArray();
-                if (list.Length == 0) throw new Waiting("CI_PENDING", "Missing check " + expected.Name);
-                var run = list.Single();
+                var expected = m.Checks[i];
+                var waitKey = $"{scope}/{i}";
+                var run = runs.SingleOrDefault(x => x.Name == expected.Name);
+                if (run == null)
+                {
+                    issues.Add(monitor.Observe(m, waitKey, expected.Name, "missing"));
+                    continue;
+                }
                 Wire.Require(run.Publisher == expected.Publisher && run.Workflow == expected.Workflow &&
                     run.Head == (integrated ? plan.IntegratedSha : plan.SourceSha) && run.Base == plan.BaseSha &&
                     run.Attempt >= 1 && !string.IsNullOrWhiteSpace(run.Run) && !string.IsNullOrWhiteSpace(run.Evidence),
@@ -173,13 +223,21 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 if (state.Retries > 0 && state.Checks.TryGetValue($"{prefix}/{m.Id}/{state.Retries-1}",out var earlier))
                 {
                     var former=earlier.FirstOrDefault(x=>x.Name==expected.Name);
-                    if (former != null && former.State!="success")
+                    if (former != null && former.State!="success" && !former.Running && !former.Queued)
                         Wire.Require(former.Run!=run.Run || run.Attempt>former.Attempt, "Stale CI retry.");
                 }
-                if (run.State is "pending" or "running")
-                    throw new Waiting("CI_PENDING", $"Waiting for {m.Id}/{run.Name}.");
-                if (run.State != "success") throw new Waiting("CI_FAILED", $"{m.Id}/{run.Name} is {run.State}.");
+                if (run.Queued)
+                    issues.Add(monitor.Observe(m, waitKey, run.Name, "queued", run));
+                else if (run.Running)
+                    issues.Add(monitor.Observe(m, waitKey, run.Name, "running", run));
+                else
+                {
+                    monitor.Clear(waitKey);
+                    if (run.State != "success")
+                        issues.Add(new Waiting("CI_FAILED", $"{m.Id}/{run.Name} is {run.State}."));
+                }
             }
+            CiMonitor.RequireGreen(issues);
         }
         void CheckAll(bool integrated)
         {
@@ -189,8 +247,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 try { Checks(m, integrated); }
                 catch (Waiting issue) { pending.Add(issue); }
             }
-            if (pending.Count > 0) throw new Waiting(pending.Any(e => e.Status == "CI_FAILED") ? "CI_FAILED" : "CI_PENDING",
-                string.Join(", ", pending.Select(x => x.Message)));
+            CiMonitor.RequireGreen(pending);
         }
         void VerifyRef(Target member, bool integrated)
         {

@@ -16,15 +16,16 @@ Build the two .NET 10 projects using the reviewed source and offline dependencie
 
 ~~~powershell
 $lab = Join-Path $HOME 'VAW-Deployment-Lab'
-$binary = 'Campaign08'
+$session = 'matrix-' + [guid]::NewGuid().ToString('N')
+$binary = 'Campaign-' + $session
 dotnet build tests/Deployment/Campaign -c Release -o "$lab/BuildInputs/$binary" -p:NuGetAudit=false
 ./tests/Deployment/Git/Invoke-GitDeliveryTests.ps1 -LabRoot $lab
 $cases = @('single','green')
-foreach ($group in 'A','B','C','D','E','F','G','H','J') {
-    $limit = if ($group -eq 'J') { 13 } else { 10 }
+foreach ($group in 'A','B','C','D','E','F','G','H','J','K') {
+    $limit = if ($group -eq 'J') { 13 } elseif ($group -eq 'K') { 6 } else { 10 }
     $cases += @(1..$limit | ForEach-Object { $group + $_.ToString('00') })
 }
-./tests/Deployment/Lab/Run-Campaign.ps1 -LabRoot $lab -Binary $binary -Session matrix08 -Cases $cases
+./tests/Deployment/Lab/Run-Campaign.ps1 -LabRoot $lab -Binary $binary -Session $session -Cases $cases
 ~~~
 
 The fast matrix runs real leases, durable journal writes, cold process restarts and integrity checks. It substitutes deterministic fixtures for builds, Git and hosted operations. The separate Git suite uses real isolated object stores, pack transfer, compare-and-swap ref updates and merge-tree compensation. Hosted PR, CI, authorization and registry responses remain simulations throughout this suite. The local transport never uses a GitHub token.
@@ -39,6 +40,7 @@ The fast matrix runs real leases, durable journal writes, cold process restarts 
 | J01 through J04 | Failure after each integration boundary |
 | J05 through J08 | Failure after each publication boundary |
 | J09 through J13 | Failure after each consumer adoption, including the SDK consumer |
+| K01 through K06 | Simulated CI clock, queue and execution budgets, missing checks, transient outages, integrated timeout and per-member overrides |
 
 ## Physical delivery and recovery
 

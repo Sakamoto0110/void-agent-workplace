@@ -22,7 +22,7 @@ public static class Admin
             "Invalid test binding.");
         bool Can(string v) => v switch
         {
-            "retry" => !state.Recovering && state.Status is "CI_FAILED" or "CI_PENDING" && state.Retries < policy.MaxRetries,
+            "retry" => !state.Recovering && state.Status == "CI_FAILED" && state.Retries < policy.MaxRetries,
             "resume" => !state.Terminal && state.Status != "CI_FAILED",
             "abort" => !state.Terminal && state.Intent == null && !state.Recovering &&
                 state.Receipts.Keys.All(k => !k.StartsWith("push/") && !k.StartsWith("merge/") && !k.StartsWith("publish/")),
