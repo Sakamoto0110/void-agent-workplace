@@ -125,8 +125,12 @@ public sealed class GitDelivery
         var rows = history.Select(line => line.Split('\t', 3)).ToArray();
         if (!rows.Any(r => r[0] == plan.IntegratedSha))
         {
-            Check(!rows.Any(r => plan.IntegratedCommits.Contains(r[0])),
-                "Unexpected partial integration. Reconciliation required.");
+            // A merge may retain our change through its second parent. The
+            // first-parent log is sufficient for attribution, never for absence.
+            var reachable = Git(destination, "rev-list", plan.BaseSha + ".." + current, "--")
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            Check(!plan.IntegratedCommits.Concat(plan.Commits).Any(reachable.Contains),
+                "Partial or non-first-parent delivery. Reconciliation required.");
             return new(current, topic, pushed, false, false, null);
         }
         Check(pushed, "Integrated delivery topic is missing.");

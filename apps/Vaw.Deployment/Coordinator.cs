@@ -72,6 +72,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             lease.Guard();
             Admission.Validate(policy, request, files);
             effects.Guard(policy, request, op);
+            if (op.StartsWith("recover/") && op is not ("recover/close" or "recover/open" or "recover/preflight"))
+                Wire.Require(effects.BarrierClosed(), "Recovery barrier was opened externally.");
             lease.Guard();
         }
         void Save(string label)
@@ -273,6 +275,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     live.Generation == state.Prior.Generation + 1 && live.Snapshot.Identity == state.Target.Identity,
                     "Rollback would displace a different generation.");
                 Barrier(true, "recover");
+                Wire.Require(effects.BarrierClosed() || state.Intent == "recover/open" ||
+                    state.Receipts.ContainsKey("recover/open"), "Recovery barrier was opened externally.");
                 foreach (var m in order.Reverse())
                 {
                     if (state.Integrated.TryGetValue(m.Id, out var package))
@@ -291,10 +295,13 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     Effect("recover/git/" + m.Id, () =>
                     {
                         var observed = git.Observe(plan);
+                        Wire.Require(observed.Integrated || !state.Receipts.ContainsKey("merge/" + m.Id),
+                            "Confirmed integration disappeared for " + m.Id);
                         if (observed.Integrated && !observed.Reverted && plan.SourceSha != plan.BaseSha)
                             git.Rollback(plan);
                         var after = git.Observe(plan);
-                        Wire.Require(!after.Integrated || plan.SourceSha == plan.BaseSha || git.VerifyRecovered(plan),
+                        Wire.Require(!observed.Integrated && !after.Integrated ||
+                            after.Integrated && (plan.SourceSha == plan.BaseSha || git.VerifyRecovered(plan)),
                             "Delivery effects still present.");
                         return state.Reversions[m.Id] = after.RevertSha ?? after.BaseTip;
                     });
@@ -319,7 +326,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     if (state.Plans.TryGetValue(m.Id, out var plan) && plan.BaseSha != plan.SourceSha)
                     {
                         var observed = effects.Git(m).Observe(plan);
-                        Wire.Require(!observed.Integrated || effects.Git(m).VerifyRecovered(plan),
+                        Wire.Require(!observed.Integrated && !state.Receipts.ContainsKey("merge/" + m.Id) ||
+                            observed.Integrated && effects.Git(m).VerifyRecovered(plan),
                             "Unverified Git compensation.");
                     }
                 }
