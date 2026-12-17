@@ -26,7 +26,7 @@ function Get-VoidAgentActivationRestrictions {
     $infrastructure = Get-LifecycleInfrastructureRoot $RuntimeRoot
     $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
-    $result = @{paused=$false; skillsEnabled=$true; removed=$false; deleting=$false}
+    $result = @{paused=(Test-VawMaintenanceHold $infrastructure); skillsEnabled=$true; removed=$false; deleting=$false}
     $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path, (Get-Location).ProviderPath))
     foreach ($entry in $index.activations.Values) {
         if (!$entry['paused'] -and !$entry['skillsDisabled'] -and !$entry['deletionId'] -and !$entry['deleted']) { continue }
@@ -44,7 +44,7 @@ function Get-VoidAgentActivationRestrictions {
 function Assert-VoidAgentActivationAllowsWork {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RuntimeRoot)
 
-    Assert-VawWritableGeneration $RuntimeRoot
+    Assert-VawWritableGeneration (Get-LifecycleInfrastructureRoot $RuntimeRoot)
     $state = Get-VoidAgentActivationRestrictions -Path $Path -RuntimeRoot $RuntimeRoot
     if ($state.removed) { throw 'The VAW activation was deleted or is being deleted.' }
     if ($state.paused) { throw 'The VAW activation is paused. Resume it before starting this operation.' }
@@ -75,7 +75,8 @@ function Invoke-VoidAgentActivationLifecycle {
     )
 
     $infrastructure = Get-ActivationPath $InfrastructureRoot
-    Assert-VawWritableGeneration $infrastructure
+    $restrictOnly = $Action -in 'pause','disable'
+    Assert-VawWritableGeneration $infrastructure -RestrictOnly:$restrictOnly
     $id = $Id.ToLowerInvariant()
     $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $infrastructure Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
@@ -134,6 +135,7 @@ function Invoke-VoidAgentActivationLifecycle {
     $lockPath = Get-ActivationPath (Join-Path (Split-Path -Parent $indexPath) 'activations.lock')
     $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     try {
+        Assert-VawWritableGeneration $infrastructure -RestrictOnly:$restrictOnly
         $index = Read-ActivationIndex $indexPath
         $current = $index.activations[$id]
         if (!$current -or ($current | ConvertTo-Json -Depth 25 -Compress) -cne $snapshot -or

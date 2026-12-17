@@ -285,12 +285,13 @@ function Get-VoidAgentLocalActivation {
     $vaw = Get-ActivationPath $InfrastructureRoot
     $indexPath = Get-ActivationPath (Join-Path (Get-VawStateDirectory $vaw Registry) 'activations.json')
     $index = Read-ActivationIndex $indexPath
+    $maintenance = Test-VawMaintenanceHold $vaw
     if (!$Id) {
         $entries = @(foreach ($key in ($index.activations.Keys | Sort-Object)) {
             $entry = $index.activations[$key]
             $unavailable = $entry['deletionId'] -or $entry['deleted']
             @{id=$key; type=$entry.type; activationPath=$entry.activationPath
-                paused=($unavailable -or $entry['paused']); skillsEnabled=(!$unavailable -and !$entry['skillsDisabled'])
+                paused=($maintenance -or $unavailable -or $entry['paused']); skillsEnabled=(!$unavailable -and !$entry['skillsDisabled'])
                 status=$(if ($entry['deletionId']) { 'deleting' } elseif ($entry['deleted']) { 'deleted' } else { 'registered' })}
         })
         return @{status='listed'; indexPath=$indexPath; activations=$entries}
@@ -317,7 +318,7 @@ function Get-VoidAgentLocalActivation {
         workspaceId=$indexed['workspaceId']
         installedSelection=[bool]$entry.document['packages']
         profileBinding=$entry.document['profileBinding']
-        paused=[bool]$indexed['paused']; skillsEnabled=!$indexed['skillsDisabled']
+        paused=($maintenance -or $indexed['paused']); skillsEnabled=!$indexed['skillsDisabled']
     }
 }
 

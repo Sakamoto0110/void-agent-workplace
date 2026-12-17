@@ -150,6 +150,8 @@ function Invoke-VoidAgentPause {
 function Invoke-VoidAgentResume {
     param([Parameter(Mandatory)][string]$InfrastructureRoot, [string]$Id, [string]$Path)
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
+    # Restoring discovery links is already a mutation, before the registry update.
+    Assert-VawWritableGeneration $target.infrastructureRoot
     $exposure = Restore-VoidAgentExposure $target
     Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $InfrastructureRoot -Id $target.id -Action enable -Confirm:$false | Out-Null
     Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $InfrastructureRoot -Id $target.id -Action resume -Confirm:$false | Out-Null

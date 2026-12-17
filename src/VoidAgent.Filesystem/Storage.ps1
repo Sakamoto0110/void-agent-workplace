@@ -69,9 +69,25 @@ function Get-VawGenerationContext([string]$Root) {
     return $context
 }
 
-function Assert-VawWritableGeneration([string]$Root) {
+function Test-VawMaintenanceHold([string]$Root) {
+    # A window can exist without a selector. Only a completed window admits work.
+    $file = Join-Path (Get-VawStateDirectory $Root Selection) 'maintenance-window.json'
+    if (!(Test-Path -LiteralPath $file -ErrorAction Stop)) { return $false }
+    Assert-PlainGenerationPath $file
+    $document = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($file))
+    try {
+        $states = @($document.RootElement.EnumerateObject() | Where-Object Name -EQ 'status')
+        return $states.Count -ne 1 -or $states[0].Name -cne 'status' -or
+            $states[0].Value.ValueKind -ne 'String' -or $states[0].Value.GetString() -cne 'completed'
+    } finally { $document.Dispose() }
+}
+
+function Assert-VawWritableGeneration([string]$Root, [switch]$RestrictOnly) {
     if ((Get-VawGenerationContext $Root).inspectionOnly) {
         throw 'The selected generation is available for inspection only.'
+    }
+    if (!$RestrictOnly -and (Test-VawMaintenanceHold $Root)) {
+        throw 'VAW maintenance is paused. Keep the installation closed until maintenance completes.'
     }
 }
 

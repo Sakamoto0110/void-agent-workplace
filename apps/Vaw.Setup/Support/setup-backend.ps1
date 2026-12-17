@@ -4,6 +4,10 @@ param([Parameter(Mandatory)][string]$RuntimeRoot)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+# VawClient exchanges UTF-8 JSON through pipes. A hidden Windows process can
+# otherwise inherit an OEM code page even when the desktop uses UTF-8.
+if ([Console]::IsInputRedirected) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) }
+if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 . (Join-Path $PSScriptRoot 'setup-catalog.ps1')
 . (Join-Path $PSScriptRoot 'setup-review.ps1')
 . (Join-Path $PSScriptRoot 'setup-profile.ps1')

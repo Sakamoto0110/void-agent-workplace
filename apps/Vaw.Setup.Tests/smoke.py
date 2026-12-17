@@ -154,7 +154,8 @@ def exercise(package, folder, fixture, native_fixture):
     def request(operation, **arguments):
         command = run(
             [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", backend, "-RuntimeRoot", runtime],
-            input=json.dumps({"operation": operation, **arguments}), env=env,
+            input=json.dumps({"operation": operation, **arguments}, ensure_ascii=False), env=env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         assert command.stdout.strip().startswith("{"), (operation, command.stdout, command.stderr)
         answer = json.loads(command.stdout)
@@ -186,6 +187,10 @@ def exercise(package, folder, fixture, native_fixture):
         assert entries["void-worktree-closure"]["state"] == "retired"
         assert entries["void-workspace-deployment"]["state"] == "frozen"
         assert entries["void-versioning"]["state"] == "unavailable"
+    # Use the same redirected UTF-8 pipes as the desktop host, including on OEM consoles.
+    unicode_root = folder / "Review · café 日本語"
+    unicode_root.mkdir()
+    assert Path(request("probe", path=str(unicode_root), type="Project")["root"]) == unicode_root
     assert request("probe", path=str(project), type="Project")["status"] == "git_required"
     assert request("initialize-git", path=str(project), confirmed=True)["status"] == "initialized"
     assert Path(request("probe", path=str(project), type="Project")["repositoryRoot"]) == project

@@ -71,7 +71,26 @@ try {
     $installedCheck = Invoke-JsonCli $entry @('check','-RepositoryPath',$local)
     Assert ($installedCheck.status -ceq 'working' -and $installedCheck.checks.skills.catalogs[0].complete) 'The installed check did not resolve the standalone catalog.'
     $additionalAdapter = @('-Type','Project','-Root',$local,'-Adapter','claude','-BindingsPath',$bindings)
+    # The global maintenance window also covers projects with no workspace or local pause.
+    $selection = New-Item -ItemType Directory -Force -Path (Join-Path $platform 'installations')
+    $window = Join-Path $selection.FullName 'maintenance-window.json'
+    $registry = Join-Path $platform 'registry/activations.json'
+    $beforeHold = (Get-FileHash -LiteralPath $registry).Hash
+    foreach ($state in 'paused','failed') {
+        WriteJson $window @{status=$state}
+        $scope = Invoke-JsonCli $command @('check','-Id','local') 13
+        Assert ($scope.status -eq 'paused' -and $scope.checks.lifecycle.state -eq 'paused' -and
+            $scope.checks.installation.state -eq 'paused') 'Standalone check missed the global hold.'
+        $heldCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
+        Assert ($heldCatalog.lifecycle.paused -and $heldCatalog.skills.Count -eq $catalog.skills.Count) 'The installed reader missed the hold or hid the catalog.'
+        $denied = Invoke-JsonCli $command @('resume','-Id','local') 1
+        Assert ($denied.message -match 'maintenance' -and (Get-FileHash -LiteralPath $registry).Hash -eq $beforeHold) 'Resume changed the registration during maintenance.'
+    }
+    WriteJson $window @{status='completed'}
+    Assert ((Invoke-JsonCli $command @('check','-Id','local')).status -eq 'working') 'A completed window left a stale global pause.'
+    WriteJson $window @{status='paused'}
     $paused = Invoke-JsonCli $command @('pause','-Id','local')
+    WriteJson $window @{status='completed'}
     $pausedCatalog = Invoke-JsonCli $entry @('skills','list','-RepositoryPath',$local,'-Json')
     Assert ($paused.status -ceq 'paused' -and $pausedCatalog.lifecycle.paused -and $pausedCatalog.skills.Count -eq $catalog.skills.Count) 'Pause removed the installed skill catalog.'
     $held = Invoke-JsonCli $activate $additionalAdapter 1
