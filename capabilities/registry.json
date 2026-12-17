@@ -73,6 +73,16 @@
       "remoteRequirement": "none"
     },
     {
+      "id": "deployment",
+      "version": "1",
+      "contractIds": ["void.deployment/1"],
+      "contractPaths": ["contracts/deployment/deployment.md"],
+      "schemaPaths": ["schemas/platform/deployment-policy.schema.json", "schemas/platform/deployment-request.schema.json"],
+      "agentSkillRequired": false,
+      "requiresGit": true,
+      "remoteRequirement": "none"
+    },
+    {
       "id": "workspace-deployment",
       "version": "1",
       "contractIds": ["void.workspace-deployment/1"],

@@ -107,6 +107,10 @@
                   AutomationProperties.HelpText="See recent operations and their results.">
             <Button.Tag><Geometry>M1,10 H5 L8,3 L12,17 L15,10 H19</Geometry></Button.Tag>
           </Button>
+          <Button x:Name="Deployments" Content="Deployments" Style="{StaticResource ActionRow}" Click="Choose"
+                  AutomationProperties.HelpText="Inspect releases, CI, adoption and recovery.">
+            <Button.Tag><Geometry>M2,4 H7 V9 H2 Z M13,4 H18 V9 H13 Z M7,13 H13 V18 H7 Z M4,9 V11 H16 V9 M10,11 V13</Geometry></Button.Tag>
+          </Button>
           <Button x:Name="Edit" Content="Edit profile" Style="{StaticResource ActionRow}" Click="Choose">
             <Button.Tag><Geometry>M2,18 L3,13 L14,2 L18,6 L7,17 Z M11,5 L15,9 M12,18 H18</Geometry></Button.Tag>
           </Button>

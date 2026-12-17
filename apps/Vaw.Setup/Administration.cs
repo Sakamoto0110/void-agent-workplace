@@ -32,6 +32,29 @@ public partial class MainWindow
         MainTabs.SelectedItem = InstalledTab;
         switch (choice)
         {
+            case "Deployments":
+                var scope = project.IsMember
+                    ? entries.FirstOrDefault(x => x.Id == project.OwnerId && x.State == "resolved" && x.Type == "workspace")
+                    : project;
+                if (scope is null)
+                {
+                    Dialogs.Report(this, "Deployments", "Resolve the owning workspace before inspecting this member.");
+                    break;
+                }
+                var deployments = Dialogs.WindowFor(this, "VAW deployments", 1020, 735);
+                deployments.MinWidth = 720;
+                deployments.MinHeight = 500;
+                var page = new DeploymentPanel(scope, project.Id, inspectionOnly, Client.RequestAsync,
+                    (title, details) => Dialogs.Review(deployments, title, details, title));
+                deployments.Content = page;
+                deployments.Loaded += async (_, _) => await page.RefreshAsync();
+                deployments.Closing += (_, args) => args.Cancel = page.Dispatching;
+                deployments.PreviewKeyDown += (_, key) =>
+                {
+                    if (key.Key == System.Windows.Input.Key.Escape && !page.Dispatching) deployments.Close();
+                };
+                deployments.ShowDialog();
+                break;
             case "Activity": ProjectActivity_Click(sender, e); break;
             case "Policies": Policy_Click(sender, e); break;
             case "Configuration": ReviewConfiguration_Click(sender, e); break;

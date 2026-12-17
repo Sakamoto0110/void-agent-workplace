@@ -11,6 +11,7 @@ if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encod
 . (Join-Path $PSScriptRoot 'setup-catalog.ps1')
 . (Join-Path $PSScriptRoot 'setup-review.ps1')
 . (Join-Path $PSScriptRoot 'setup-profile.ps1')
+. (Join-Path $PSScriptRoot 'setup-deployment.ps1')
 $script:draftRoot = $null
 $script:profileEdit = $null
 
@@ -213,7 +214,7 @@ function Get-SetupProjectDiscovery([hashtable]$Options) {
 function Resolve-Installation {
     if ([string]$request.id -cnotmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { throw 'Select a valid installation ID.' }
     if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
-        ($request.operation -in 'review-configuration','policy','inventory' -or $request.verb -eq 'check')) {
+        ($request.operation -in 'review-configuration','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
         return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
     }
     $target = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $request.id
@@ -298,11 +299,16 @@ try {
     $mode = Get-VawGenerationContext $runtime
     $inspectionOnly = $legacy -or $mode.inspectionOnly
     if ($mode.inspectionOnly -and ($request.apply -or
-        $request.operation -cnotin 'list','catalog','catalog-detail','review-configuration','inventory','artifacts','policy','lifecycle' -or
+        $request.operation -cnotin 'list','catalog','catalog-detail','review-configuration','inventory','artifacts','policy','lifecycle','deployment-view' -or
         ($request.operation -ceq 'lifecycle' -and $request.verb -cne 'check'))) {
         throw 'The selected generation is available for inspection only.'
     }
     $result = switch -CaseSensitive ($request.operation) {
+        'deployment-view' {
+            $target = Resolve-Installation
+            Invoke-SetupDeployment -Request $request -Target $target -InspectionOnly $inspectionOnly
+        }
+        'deployment-action' { throw 'Deployment mutations are blocked by the owner hold.' }
         'list' {
             $version = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
             $filter = @{InfrastructureRoot=$runtime}

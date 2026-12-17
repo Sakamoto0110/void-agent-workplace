@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'worktree-release', 'worktree-links', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'deployment', 'worktree-release', 'worktree-links', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
     [Parameter(Position = 1)]
     [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'enable', 'disable', 'invoke', 'verify', 'propagate', 'run', 'cleanup-plan', 'requalify', 'cancel', 'resolve', 'plan', 'use', 'release-use', 'handoff', 'accept', 'reopen', 'close')]
     [string]$Action,
@@ -72,7 +72,8 @@ try {
         Runtime=$activitySource; Operation=("$Command $Action").Trim(); EventId=[Guid]::NewGuid().ToString('N')
         Target=$(if ($Id -cmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { $Id } elseif ($WorkspacePath) { $WorkspacePath } else { $RepositoryPath })
     }
-    Write-VawActivityEvent @activity -State 'Running'
+    if ($Command -eq 'deployment') { $activity = $null }
+    else { Write-VawActivityEvent @activity -State 'Running' }
 } catch { $activity = $null }
 $activityState = 'Failed'
 try {
@@ -110,6 +111,9 @@ try {
             $scriptName = 'plan-project-activation'
             @('Action', 'RepositoryPath', 'Capability', 'ProfileId', 'ProfileRevision', 'ProfilesPath', 'BindingsPath', 'RemoteName', 'Local')
         } else { @('Action', 'Name') }
+    }
+    elseif ($Command -eq 'deployment') {
+        @('Action','PolicyPath','RequestPath','RepositoryPath','DeploymentId')
     }
     elseif ($Command -eq 'deploy') {
         $scriptName = 'workspace-deployment'

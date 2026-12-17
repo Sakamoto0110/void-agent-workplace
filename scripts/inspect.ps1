@@ -181,6 +181,14 @@ try {
     $canResolve = $true
     $scripts = $PSScriptRoot
     $standalone = $null
+    $workspaceLocator = $false
+    if ($resolved -and $scope -eq 'workspace' -and !$resolved.installedSelection) {
+        # Registration alone does not select a generation. Do not send the
+        # workspace locator to installation.ps1 as a package inventory.
+        $locator = Read-Map $resolved.activationPath
+        $workspaceLocator = $locator['kind'] -ceq 'locator' -and $locator['type'] -ceq 'workspace' -and
+            $locator['id'] -ceq $resolved.id -and !$locator.Contains('packages') -and !$locator.Contains('platformVersion')
+    }
     $packageAgents = @{}
     if ($repo -and !$BindingsPath -and !$ProfilesPath) {
         $projectLocator = Join-Path (Get-VawProjectState $repo) 'activation.json'
@@ -232,6 +240,10 @@ try {
                 $checks.installation = @{state='broken';status='project_setup_invalid';message=$_.Exception.Message}
             }
         }
+    } elseif ($workspaceLocator) {
+        $context.activation = $resolved.activationPath
+        $checks.installation = @{ state = 'inactive'; status = 'workspace_registered' }
+        $canResolve = $false
     } elseif ($BindingsPath -or $ProfilesPath -or $WorkplacesPath) {
         $checks.installation = @{ state = 'not_checked'; status = 'explicit_context' }
     } else {

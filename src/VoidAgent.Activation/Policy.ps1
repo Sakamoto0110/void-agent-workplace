@@ -51,7 +51,7 @@ function Set-VoidAgentOwnerPolicy {
     Assert-VawWritableGeneration $root
     $allowed = @('readOnly','protectRemoval','protectPackages','blockCodex','blockClaude')
     $registry = Read-ActivationMap (Join-Path $root 'capabilities/registry.json')
-    $allowed += @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
+    $allowed += @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','deployment','worktree-closure') |
         ForEach-Object { "deny/$($_.id)" })
     foreach ($key in $Rules) {
         if ($key -cmatch '^hide/(codex|claude)/[a-z0-9][a-z0-9._-]{0,99}$' -and $key -cnotmatch '/project-binding$') { continue }

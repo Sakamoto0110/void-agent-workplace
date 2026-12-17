@@ -184,7 +184,7 @@ function Test-VoidAgentCapabilityFreeze {
         $root = [IO.Path]::GetFullPath($source)
     }
     # Both protections survive a missing marker. Disposable data never sets policy.
-    if ($Capability -in 'worktree-closure','workspace-deployment') { return $true }
+    if ($Capability -in 'worktree-closure','workspace-deployment','deployment') { return $true }
     return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability") -ErrorAction Stop)
 }
 
