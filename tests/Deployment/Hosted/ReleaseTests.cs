@@ -159,7 +159,7 @@ internal static class ReleaseTests
             }
             Prior = Open().CurrentRelease(Member)!;
         }
-        public GitHubReleases Open() => new(Api, Repo, store, Request, baseline, 42, nuget);
+        public GitHubReleases Open(string? notes = null) => new(Api, Repo, store, Request, baseline, 42, nuget, notes);
         public GitHubReleases WithoutTicket() => new(Api, Repo, new Store(Assert.Scratch("missing-ticket")),
             Request, baseline, 42, nuget);
         public Release Stage() => Open().Prepare(Member, Candidate);
@@ -170,6 +170,24 @@ internal static class ReleaseTests
 
     public static void Run()
     {
+        var annotated = new Runbook();
+        const string notes = "## Highlights\n\n- Improved rendering on Windows.";
+        Assert.Reject<InvalidDataException>(() => annotated.Open("<!-- vaw-release-invalid -->"));
+        Assert.Reject<InvalidDataException>(() => annotated.Open("Headline\r\n"));
+        Assert.Reject<InvalidDataException>(() => annotated.Open(new string('x', 32001)));
+        annotated.Open(notes).Prepare(Member, annotated.Candidate);
+        string approvedBody = annotated.Api.Body;
+        Assert.That(approvedBody.StartsWith(notes + "\n\n<!-- vaw-release-", StringComparison.Ordinal),
+            "Draft lacks the reviewed notes or ownership marker.");
+        Assert.Reject<InvalidDataException>(() => annotated.Open(notes + "!").Prepare(Member, annotated.Candidate));
+        Assert.Reject<InvalidDataException>(annotated.Promote);
+        annotated.Api.Body = approvedBody.Replace("Windows", "Linux");
+        Assert.Reject<InvalidDataException>(() => annotated.Open(notes).Publish(Member, annotated.Candidate));
+        Assert.That(annotated.Api.Created == 1 && annotated.Api.Promoted == 0, "Changed notes allowed a write.");
+        annotated.Api.Body = approvedBody;
+        annotated.Open(notes).Publish(Member, annotated.Candidate);
+        Assert.That(annotated.Open(notes).CurrentRelease(Member)?.Visibility == "published", "Lost notes after restart.");
+
         // Restart with fresh providers after each lost reply.
         var run = new Runbook();
         run.Recover();

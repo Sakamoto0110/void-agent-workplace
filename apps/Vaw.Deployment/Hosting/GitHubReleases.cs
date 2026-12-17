@@ -11,14 +11,31 @@ namespace Vaw.Deployment;
 // The local receipt is written BEFORE each ambiguous remote effect. A crash can
 // require operator reconciliation but must never cause a duplicate publication.
 internal sealed class GitHubReleases(IGitHubApi api, HostedRepository repo, Store store, Request request,
-    Package prior, long botUserId, INuGetPromotion? nuget = null) : IGitHubReleases
+    Package prior, long botUserId, INuGetPromotion? nuget = null, string? releaseNotes = null) : IGitHubReleases
 {
     sealed record Ticket(string Binding, string Nonce, Package Product, Release Previous, string? NuGetBinding,
         long? ReleaseId = null, string? Uploading = null, string Step = "draft")
     {
         [System.Text.Json.Serialization.JsonIgnore]
         public string Marker => $"<!-- vaw-release-{Nonce} -->";
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? NotesSha256 { get; init; }
     }
+
+    static string? NotesDigest(string? text)
+    {
+        if (text == null) return null;
+        Wire.Require(text.Length <= 32000 && !string.IsNullOrWhiteSpace(text) &&
+            !text.Contains("<!-- vaw-release-", StringComparison.OrdinalIgnoreCase) &&
+            !text.Any(c => char.IsControl(c) && c is not ('\n' or '\t')),
+            "Use approved LF release notes without reserved ownership markers.");
+        return Wire.Sha(new System.Text.UTF8Encoding(false, true).GetBytes(text));
+    }
+
+    // Keep the ticket path stable. A changed note must not start another draft.
+    readonly string? notesDigest = NotesDigest(releaseNotes);
+    string Body(Ticket ticket) => releaseNotes == null ? ticket.Marker : releaseNotes + "\n\n" + ticket.Marker;
 
     readonly string binding = Wire.Hash(new { Repository = repo.Id, repo.FullName, botUserId, Request = Wire.Hash(request), prior.Id });
     string Receipt => $"Recovery/deployment/releases/{binding}.json";
@@ -42,7 +59,8 @@ internal sealed class GitHubReleases(IGitHubApi api, HostedRepository repo, Stor
                 Wire.Commit(package.Commit) && package.Version != prior.Version, "Unbound release candidate.");
         if (!store.Exists(Receipt)) return null;
         var t = store.Read<Ticket>(Receipt);
-        Wire.Require(t.Binding == binding && t.NuGetBinding == nuget?.Binding && Wire.Digest(t.Nonce) && t.Product.Id == member.Id &&
+        Wire.Require(t.Binding == binding && t.NuGetBinding == nuget?.Binding && t.NotesSha256 == notesDigest &&
+            Wire.Digest(t.Nonce) && t.Product.Id == member.Id &&
             t.Product.Version == expected.Version && (package == null || Wire.Hash(t.Product) == Wire.Hash(package)),
             "Release receipt belongs to another attempt or package.");
         return t;
@@ -130,7 +148,7 @@ internal sealed class GitHubReleases(IGitHubApi api, HostedRepository repo, Stor
             "Unexpected release tag or channel.");
         if (ticket != null)
         {
-            Wire.Require(ticket.ReleaseId == id && Id(Field(row, "author")) == botUserId && Text(row, "body") == ticket.Marker &&
+            Wire.Require(ticket.ReleaseId == id && Id(Field(row, "author")) == botUserId && Text(row, "body") == Body(ticket) &&
                 Text(row, "target_commitish") == package.Commit, "Hosted release ownership changed.");
             if (!draft) Wire.Require(ticket.Step is "publishing" or "published" or "withdrawing",
                 "Unapproved publication detected.");
@@ -225,11 +243,11 @@ internal sealed class GitHubReleases(IGitHubApi api, HostedRepository repo, Stor
             var previous = Prior();
             FindRelease(member, package.Version);
             var nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            ticket = new Ticket(binding, nonce, package, previous, nuget?.Binding);
+            ticket = new Ticket(binding, nonce, package, previous, nuget?.Binding) { NotesSha256 = notesDigest };
             var row = api.SendWithIntent(repo, HttpMethod.Post, "releases", new
             {
                 tag_name = Tag(package.Version), target_commitish = package.Commit,
-                name = Tag(package.Version), body = ticket.Marker, draft = true, prerelease = false
+                name = Tag(package.Version), body = Body(ticket), draft = true, prerelease = false
             }, () => Save(ticket));
             ticket = Bind(ticket, row);
         }

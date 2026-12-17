@@ -52,6 +52,8 @@ Keep secrets out of workflow inputs and recipes. The installation supplies a hos
 
 ## Execution and identity
 
+The installation can supply reviewed release notes for each publishing member. Supply plain UTF-8 text with LF line endings and no reserved ownership marker. The ticket pins the notes by digest before the first draft request. Every subsequent inspection checks the full public text and the separate hidden ownership marker. Changes to either require reconciliation. Existing marker-only tickets retain their original representation.
+
 1. `DeploymentWorker.Open` composes the providers from trusted services. `Inspect` returns the last journal digest and attempt. A new attempt uses the empty digest. Every subsequent decision must name the exact revision it reviewed. The coordinator checks it under the writer lease.
 2. `RunAsync` belongs to the installation host. The worker releases the writer during waits and keeps the attempt reservation. Closing Setup stops only its local refresh. Canceling a worker wait leaves the attempt and hosted jobs intact. A replacement worker reopens the same inputs, reads the journal and resumes explicitly. PR review polling yields after 60 one-minute intervals. The [per-member CI policy](deployment.md#ci-wait-policy) governs queue, runtime, missing result and outage windows independently.
 3. Record the original remote base, source commits, source head and expected tree. The provider creates a dedicated topic without rewriting existing refs. It checks repository ID, protected base, merge settings, PR head, author and operation marker. A changed base blocks the operation. GitHub can race a base update during merge, so the result must also pass ancestry and tree validation.
