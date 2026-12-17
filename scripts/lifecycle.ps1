@@ -88,8 +88,8 @@ try {
         'uninstall' {
             $target = Resolve-VoidAgentInstallationTarget @scope
             $action = if ($IncludeGovernance) { 'purge' } else { 'delete' }
-            $result = Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $infrastructure -Id $target.id -Action $action -WhatIf:(!$Apply)
-            if (!$Apply) { $result['next'] = "Run again with -Apply to uninstall '$($target.id)'." }
+            $result = Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $infrastructure -Id $target.id -Action $action -Preview:(!$Apply)
+            if (!$Apply) { $result['next'] = 'Removal is suspended by the VAW stabilization hold.' }
             Send $result $(if ($result.status -eq 'cancelled') { 2 } else { 0 })
         }
         'update' {

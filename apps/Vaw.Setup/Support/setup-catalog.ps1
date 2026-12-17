@@ -127,6 +127,15 @@ function Get-SetupCatalog($Plan) {
     Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local
     $registry = Read-SetupCatalogJson (Join-Path $runtime 'capabilities/registry.json')
     $retired = Get-SetupRetirementCatalog
+    # The planner reports missing adapters separately. Only installed manifests
+    # contribute shared prerequisites and selectable skills to this catalog.
+    $manifests = [ordered]@{}
+    foreach ($agent in 'codex','claude') {
+        $path = Join-Path $runtime "adapters/$agent/manifest.json"
+        if (Test-Path -LiteralPath $path -ErrorAction Stop) {
+            $manifests[$agent] = Read-SetupCatalogJson $path
+        }
+    }
     $requirements = @(Get-VoidAgentRequiredProjectCapabilities)
     $foundation = Read-SetupCatalogJson (Join-Path $runtime 'profiles/local-project/composition.json')
     $restrictions = if ($Plan) { Get-VoidAgentActivationRestrictions -Path $Plan.repositoryRoot -RuntimeRoot $runtime }
@@ -163,8 +172,7 @@ function Get-SetupCatalog($Plan) {
     # Partial coverage of a native skill is invalid. Explain the dependency and
     # exclude the whole group when a prerequisite is unavailable.
     if ($Plan) {
-        foreach ($agent in 'codex','claude') {
-            $manifest = Read-SetupCatalogJson (Join-Path $runtime "adapters/$agent/manifest.json")
+        foreach ($manifest in $manifests.Values) {
             foreach ($skill in $manifest.skills) {
                 $group = @($skill.capabilities | ForEach-Object { $capabilityRows["$($_.id)/$($_.version)"] })
                 $missing = $group | Where-Object state -CNE 'available' | Select-Object -First 1
@@ -182,9 +190,9 @@ function Get-SetupCatalog($Plan) {
             id=$definition.id; version=$definition.version; state='retired'; required=$false; reason=$definition.reason
         }
     }
-    $skills = @(foreach ($agent in 'codex','claude') {
+    $skills = @(foreach ($agent in $manifests.Keys) {
         $adapterRoot = Join-Path $runtime "adapters/$agent"
-        $manifest = Read-SetupCatalogJson (Join-Path $adapterRoot 'manifest.json')
+        $manifest = $manifests[$agent]
         foreach ($entry in $manifest.skills) {
             New-SetupSkillRow $entry $agent 'platform' $adapterRoot $entry.capabilities 'platform' $Plan $restrictions $capabilityRows $resources
         }
@@ -211,7 +219,7 @@ function Get-SetupCatalog($Plan) {
             $dependencies = @($profileDefinitions | Where-Object {
                 @($_.contractIds | Where-Object { $_ -cin $contracts }).Count -gt 0
             } | ForEach-Object { @{id=$_.id; version=$_.version} })
-            foreach ($agent in 'codex','claude') {
+            foreach ($agent in $manifests.Keys) {
                 if (!$entry.adapters[$agent]) { continue }
                 $definition = @{
                     declaredName=$entry.adapters[$agent].declaredName; path=$entry.adapters[$agent].path;

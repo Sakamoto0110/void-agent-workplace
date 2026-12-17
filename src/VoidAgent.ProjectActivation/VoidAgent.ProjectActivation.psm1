@@ -136,7 +136,13 @@ function Get-VoidAgentProjectActivationPlan {
     $projectSkills = (Read-VoidAgentJsonFile -Path $registryPath).Value.skills
     $known = @()
     $adapters = @(foreach ($agent in 'codex','claude') {
-        $manifest = (Read-VoidAgentJsonFile -Path (Join-Path $platformRoot "adapters/$agent/manifest.json")).Value
+        $manifestPath = Join-Path $platformRoot "adapters/$agent/manifest.json"
+        if (!(Test-Path -LiteralPath $manifestPath -ErrorAction Stop)) {
+            [pscustomobject]@{id=$agent; capabilityIds=@(); excludedProjectSkills=@(); available=$false
+                reason="Missing adapter manifest at '$manifestPath'."; skills=@()}
+            continue
+        }
+        $manifest = (Read-VoidAgentJsonFile -Path $manifestPath).Value
         $omit = @(foreach ($skill in $manifest.skills) {
             $key = "$agent/$($skill.declaredName)"
             if ($skill.declaredName -ceq 'project-binding') { continue }
@@ -241,6 +247,9 @@ function Invoke-VoidAgentProjectActivationPlan {
         [switch]$Local,
         [string]$CodexDestination,
         [string]$ClaudeDestination,
+        [switch]$Register,
+        [string]$ActivationId,
+        [string]$WorkspaceOwnerId,
         [switch]$ReplaceAdapters
     )
     Assert-VawWritableGeneration $platformRoot
@@ -274,6 +283,19 @@ function Invoke-VoidAgentProjectActivationPlan {
         bindingKind=$plan.bindingKind; bindingsPath=$plan.bindingsPath; remoteName=$plan.remoteName; remoteIdentity=$plan.remoteIdentity
         capabilities=$plan.capabilities; excludedSkills=$plan.excludedSkills; adapters=[ordered]@{}; failure=$null
     }
+    if ($Register) {
+        # Resolve automatic remote selection before writing the durable identity.
+        # Built-in templates still materialize a definition under the project ID.
+        Assert-VoidAgentPackagePolicy -RuntimeRoot $platformRoot -Path $plan.repositoryRoot -Agents $agents -Capabilities $plan.capabilityIds -Replace:$ReplaceAdapters
+        $registration = @{Type='Project'; Root=$plan.repositoryRoot; InfrastructureRoot=$platformRoot}
+        if ($ActivationId) { $registration.Id = $ActivationId }
+        if ($WorkspaceOwnerId) { $registration.WorkspaceOwnerId = $WorkspaceOwnerId }
+        if ($ProfileId -or $plan.bindingKind -ceq 'remote') {
+            $registration.DefinitionId = $plan.profileId
+            $registration.DefinitionRoot = $plan.profilesPath
+        }
+        $registered = Register-VoidAgentLocalActivation @registration
+    }
     $activation = Get-VoidAgentProjectActivation -RepositoryRoot $plan.repositoryRoot
     if (!$activation -or $activation.infrastructureRoot -ne $platformRoot) {
         throw 'Register the project activation before applying its adapter plan.'
@@ -298,6 +320,16 @@ function Invoke-VoidAgentProjectActivationPlan {
             throw 'The project identity, profile, or availability changed during activation. Resolve a new plan.'
         }
         Assert-VoidAgentPackagePolicy -RuntimeRoot $platformRoot -Path $plan.repositoryRoot -Agents $agents -Capabilities $fresh.capabilityIds -Replace:$ReplaceAdapters
+        # A default selection can shrink when an adapter disappears. Never
+        # overwrite evidence of an installed package, including partial progress.
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+            $previous = (Read-VoidAgentJsonFile -Path $statePath).Text | ConvertFrom-Json -AsHashtable
+            foreach ($installed in $previous.adapters.Keys) {
+                if ($installed -cnotin $agents) {
+                    throw "Keep the installed '$installed' adapter selected to preserve its receipt. Restore the adapter if it is unavailable."
+                }
+            }
+        }
         $targets = @{}
         foreach ($agent in $agents) {
             $target = Get-VoidAgentProjectAdapterTarget -Plan $fresh -Agent $agent -Destination $overrides[$agent] -ReplaceAdapters:$ReplaceAdapters
@@ -361,6 +393,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         $result.failure = $_.Exception.Message
         Save-ProjectSetup
     } finally { $lease.Dispose() }
+    if ($Register) { return @{activation=$registered; setup=$result} }
     return $result
 }
 

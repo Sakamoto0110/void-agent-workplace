@@ -78,15 +78,23 @@ try {
             $registration.DefinitionId = $ProfileId
             if ($ProfilesPath) { $registration.DefinitionRoot = $ProfilesPath }
         }
-        $result.activation = Register-VoidAgentLocalActivation @registration
-        if ($Type -eq 'Project' -and !$RegisterOnly -and
-            $PSCmdlet.ShouldProcess($layout.root,'Bind, install and validate the selected project adapters')) {
+        $installProject = $Type -eq 'Project' -and !$RegisterOnly -and
+            $PSCmdlet.ShouldProcess($layout.root,'Bind, install and validate the selected project adapters')
+        # A moved locator must point at the new checkout before profile resolution.
+        if (!$installProject -or $Relocate) {
+            $result.activation = Register-VoidAgentLocalActivation @registration
+        }
+        if ($installProject) {
             Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
-            $install = @{RepositoryPath=$layout.root; Adapter=$Adapter; ReplaceAdapters=$ReplaceAdapters}
+            $install = @{RepositoryPath=$layout.root; Adapter=$Adapter; ReplaceAdapters=$ReplaceAdapters; Register=$true}
+            if ($ActivationId) { $install.ActivationId = $ActivationId }
+            if ($WorkspaceOwnerId) { $install.WorkspaceOwnerId = $WorkspaceOwnerId }
             foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local','CodexDestination','ClaudeDestination') {
                 if ($PSBoundParameters[$name]) { $install[$name] = $PSBoundParameters[$name] }
             }
-            $result.setup = Invoke-VoidAgentProjectActivationPlan @install
+            $applied = Invoke-VoidAgentProjectActivationPlan @install
+            $result.activation = $applied.activation
+            $result.setup = $applied.setup
             $result.status = $result.setup.status
         }
         $lookup = & (Join-Path $PSScriptRoot 'vaw.ps1') activation resolve $result.activation.id | ConvertFrom-Json

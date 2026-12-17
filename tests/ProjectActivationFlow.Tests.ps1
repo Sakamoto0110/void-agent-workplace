@@ -183,11 +183,19 @@ try {
     $partial = Invoke-JsonCli $activate $remoteArgs 1
     Assert ($partial.status -eq 'incomplete' -and $partial.setup.adapters.codex.status -eq 'validated' -and
         (Get-Content -LiteralPath $collision) -eq 'Unrelated data') 'Adapter failure overwrote another file or lost completed progress.'
+    $remoteIdentityPath = Join-Path $remote '.governance/profile.json'
+    $identity = Get-Content -LiteralPath $remoteIdentityPath -Raw | ConvertFrom-Json
+    $identityHash = (Get-FileHash -LiteralPath $remoteIdentityPath).Hash
+    Assert ($identity.id -ceq 'remote' -and $identity.profileId -ceq $remotePreview.profileId -and
+        $partial.setup.profileId -ceq $identity.profileId -and $partial.setup.profileRevision -ceq $remotePreview.profileRevision -and
+        !(Test-Path -LiteralPath (Join-Path $platform 'profiles/remote'))) 'Automatic selection registered a different profile from the package receipt.'
     $remoteManifest = Join-Path $partial.setup.adapters.codex.destinationRoot 'void-package.json'
     $remoteCodex = (Get-FileHash $remoteManifest).Hash
     [IO.File]::Delete($collision)
     [IO.Directory]::Delete($collisionRoot)
     $complete = Invoke-JsonCli $activate $remoteArgs
+    Assert ((Get-FileHash -LiteralPath $remoteIdentityPath).Hash -ceq $identityHash -and
+        $complete.setup.profileId -ceq $identity.profileId) 'Retry changed the remote project identity.'
     Assert ($complete.status -eq 'completed' -and $complete.setup.bindingKind -eq 'remote' -and
         $complete.setup.adapters.claude.status -eq 'validated' -and $remoteCodex -ceq (Get-FileHash $remoteManifest).Hash) 'Configured remote activation did not resume cleanly.'
     Assert ('workspace-deployment' -cnotin (Get-Content -LiteralPath $remoteManifest -Raw | ConvertFrom-Json).capabilities.id) 'The package included an unavailable capability.'
@@ -198,7 +206,29 @@ try {
 
     Invoke-FixtureGit $filtered @('init','--quiet','-b','main')
     Rename-Item -LiteralPath (Join-Path $platform 'adapters/claude/manifest.json') -NewName 'manifest.unavailable.json'
+    $remoteReceipt = Join-Path $remote '.governance/state/project-setup.json'
+    $receiptHash = (Get-FileHash -LiteralPath $remoteReceipt).Hash
+    $reduced = Invoke-JsonCli $activate $remoteArgs 1
+    Assert ($reduced.message -match "installed 'claude'.*receipt" -and
+        (Get-FileHash -LiteralPath $remoteReceipt).Hash -ceq $receiptHash) 'An unavailable adapter silently dropped an installed package from the receipt.'
     $filteredArgs = @('-Type','Project','-Root',$filtered,'-Capability','versioning','-BindingsPath',$bindings)
+    $registryHash = (Get-FileHash -LiteralPath $registry).Hash
+    $preview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$filtered,'-BindingsPath',$bindings)
+    $absent = $preview.adapters | Where-Object id -CEQ 'claude'
+    Assert (!$absent.available -and $absent.reason -match 'Missing adapter manifest' -and !$absent.skills.Count -and
+        ($preview.adapters | Where-Object id -CEQ 'codex').available) 'The preview lost adapter-specific availability.'
+    $forced = Invoke-JsonCli $activate ($filteredArgs + @('-Adapter','claude')) 1
+    Assert ($forced.message -match "Adapter 'claude' is unavailable" -and
+        !(Test-Path -LiteralPath (Join-Path $filtered '.governance/profile.json'))) 'An explicit unavailable adapter registered a project.'
+    $codexManifest = Join-Path $platform 'adapters/codex/manifest.json'
+    Rename-Item -LiteralPath $codexManifest -NewName 'manifest.unavailable.json'
+    try {
+        $empty = Invoke-JsonCli $activate $filteredArgs 1
+        Assert ($empty.message -match 'No project adapter is available' -and
+            (Get-FileHash -LiteralPath $registry).Hash -ceq $registryHash) 'An empty adapter set changed the registration index.'
+    } finally {
+        Rename-Item -LiteralPath (Join-Path $platform 'adapters/codex/manifest.unavailable.json') -NewName 'manifest.json'
+    }
     $filteredSetup = Invoke-JsonCli $activate $filteredArgs
     Assert ($filteredSetup.setup.adapters.Count -eq 1 -and $filteredSetup.setup.adapters.codex.status -eq 'validated') 'Default activation did not skip the unavailable adapter.'
     $filteredCatalog = Invoke-JsonCli $filteredSetup.setup.adapters.codex.commandPath @('skills','list','-RepositoryPath',$filtered,'-Json')
@@ -209,7 +239,8 @@ try {
     Set-Content -LiteralPath (Join-Path $unmanaged 'SKILL.md') 'User-managed content'
     foreach ($id in 'local','remote') {
         $preview = Invoke-JsonCli $command @('uninstall','-Id',$id)
-        Assert ($preview.status -eq 'preview') 'The stabilization hold must keep removal previews available.'
+        Assert ($preview.status -eq 'preview' -and $preview.next -match 'stabilization hold' -and
+            $preview.previewToken) 'Removal previews must report the hold and return a token as JSON.'
         $blocked = Invoke-JsonCli $command @('uninstall','-Id',$id,'-Apply') 1
         Assert ($blocked.message -match 'stabilization hold') 'Removal bypassed the stabilization hold.'
     }

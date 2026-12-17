@@ -139,6 +139,25 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
         print(output.strip(), flush=True)
 
 
+def check_single_adapter_catalogs(runtime, project, request):
+    for missing, available in (("claude", "codex"), ("codex", "claude")):
+        manifest = runtime / "adapters" / missing / "manifest.json"
+        parked = manifest.with_suffix(".unavailable")
+        manifest.rename(parked)
+        try:
+            catalog = request("catalog")
+            assert {row["agent"] for row in catalog["skills"]} == {available}
+            plan = request("discover", path=str(project), local=True)
+            assert plan["foundationAdapters"] == [available], plan
+            adapters = {row["id"]: row for row in plan["adapterCatalogs"]}
+            assert adapters[available]["available"] and not adapters[missing]["available"]
+            assert "Missing adapter manifest" in adapters[missing]["reason"]
+            assert {row["agent"] for row in plan["referenceCatalog"]["skills"]} == {available}
+            assert not (project / ".governance").exists()
+        finally:
+            parked.rename(manifest)
+
+
 def exercise(package, folder, fixture, native_fixture):
     runtime = folder / "vaw"
     shutil.copytree(package / "runtime", runtime)
@@ -198,6 +217,7 @@ def exercise(package, folder, fixture, native_fixture):
     assert run(["git", "-C", project, "rev-parse", "--verify", "HEAD"]).returncode != 0
     assert len(request("probe", path=str(workspace), type="Workspace")["members"]) == 2
 
+    check_single_adapter_catalogs(runtime, project, request)
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
