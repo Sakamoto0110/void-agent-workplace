@@ -54,7 +54,7 @@ def exercise(package, folder, source):
     assert set(before["capabilityIds"]) == set(old)
     skills = [x for x in before["referenceCatalog"]["skills"] if x["agent"] == "codex"]
     assert sum(x["state"] == "available" for x in skills) == 12
-    assert {x["state"] for x in skills} == {"available", "frozen", "retired"}
+    assert {x["state"] for x in skills} == {"available", "frozen"}
     print("PASS: project locator and existing selection preserved, 12 eligible skills per adapter", flush=True)
     workflow = next(x for x in skills if x["name"] == "void-workflow")
     disabled = sorted(set(before["disabledCapabilities"]) - set(workflow["capabilityIds"]))

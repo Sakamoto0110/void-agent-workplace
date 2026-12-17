@@ -194,16 +194,14 @@ def exercise(package, folder, fixture, native_fixture):
     global_catalog = request("catalog")
     catalog_entries = {(row["id"], row["version"]): row for row in global_catalog["capabilities"]}
     registered = json.loads((runtime / "capabilities" / "registry.json").read_text(encoding="utf-8"))["capabilities"]
-    assert {(row["id"], row["version"]) for row in registered} <= catalog_entries.keys()
+    assert {(row["id"], row["version"]) for row in registered} == catalog_entries.keys()
     assert {row["id"] for row in catalog_entries.values() if row["state"] == "available"} == {"project-binding", "skill-discovery"}
-    assert catalog_entries["worktree-closure", "1"]["state"] == "retired"
     assert catalog_entries["workspace-deployment", "1"]["state"] == "frozen"
     for agent in ("codex", "claude"):
         entries = {row["name"]: row for row in global_catalog["skills"] if row["agent"] == agent}
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
-        assert {row["declaredName"] for row in manifest["skills"]} <= entries.keys()
+        assert {row["declaredName"] for row in manifest["skills"]} == entries.keys()
         assert entries["project-binding"]["state"] == "available"
-        assert entries["void-worktree-closure"]["state"] == "retired"
         assert entries["void-workspace-deployment"]["state"] == "frozen"
         assert entries["void-versioning"]["state"] == "unavailable"
     # Use the same redirected UTF-8 pipes as the desktop host, including on OEM consoles.
@@ -221,7 +219,7 @@ def exercise(package, folder, fixture, native_fixture):
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
-    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment", "worktree-closure"}
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment"}
     planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
                for adapter in discovery["adapterCatalogs"]}
     for agent in options["agents"]:
@@ -333,7 +331,7 @@ def exercise(package, folder, fixture, native_fixture):
     assert saved["versioning", "2"]["selection"] == "Enabled"
     assert saved["validation-workspace", "1"]["selection"] == "Disabled"
     assert saved["workspace-deployment", "1"]["state"] == "frozen"
-    assert saved["worktree-closure", "1"]["state"] == "retired"
+    assert saved.keys() == catalog_entries.keys()
     assert any(skill["name"] == "void-versioning" and skill["selection"] == "Enabled" for skill in configuration["skills"])
     assert receipt.read_bytes() == receipt_before and activation_path.read_bytes() == activation_before
     assert request("lifecycle", **target, verb="check")["status"] == "working"

@@ -60,7 +60,7 @@ function New-SetupSkillRow($Entry, [string]$Agent, [string]$Origin, [string]$Roo
     $reason = ''
     $state = 'available'
     $requiredRows = @($Requirements | ForEach-Object { $Capabilities["$($_.id)/$($_.version)"] })
-    foreach ($severe in 'retired','frozen','blocked') {
+    foreach ($severe in 'frozen','blocked') {
         $affected = @($requiredRows | Where-Object state -CEQ $severe)
         if ($affected.Count) {
             $state = $severe
@@ -126,7 +126,7 @@ function Get-SetupCatalog($Plan) {
     Import-Module (Join-Path $runtime 'src/VoidAgent.Adapters/VoidAgent.Adapters.psm1')
     Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local
     $registry = Read-SetupCatalogJson (Join-Path $runtime 'capabilities/registry.json')
-    $retired = Get-SetupRetirementCatalog
+    # Retirement records guard selection. They do not contribute catalog rows.
     # The planner reports missing adapters separately. Only installed manifests
     # contribute shared prerequisites and selectable skills to this catalog.
     $manifests = [ordered]@{}
@@ -185,20 +185,11 @@ function Get-SetupCatalog($Plan) {
             }
         }
     }
-    foreach ($definition in $retired.capabilities) {
-        $capabilityRows["$($definition.id)/$($definition.version)"] = [ordered]@{
-            id=$definition.id; version=$definition.version; state='retired'; required=$false; reason=$definition.reason
-        }
-    }
     $skills = @(foreach ($agent in $manifests.Keys) {
         $adapterRoot = Join-Path $runtime "adapters/$agent"
         $manifest = $manifests[$agent]
         foreach ($entry in $manifest.skills) {
             New-SetupSkillRow $entry $agent 'platform' $adapterRoot $entry.capabilities 'platform' $Plan $restrictions $capabilityRows $resources
-        }
-        foreach ($entry in $retired.skills | Where-Object { $agent -cin $_.agents }) {
-            [ordered]@{key="$agent/$($entry.name)/retired"; agent=$agent; name=$entry.name; scope='retired'; description=$entry.description;
-                state='retired'; reason=$entry.reason; required=$false; capabilityIds=@($entry.capabilityIds); readContracts=@(); writeContracts=@()}
         }
     })
     if ($Plan) {
