@@ -9,7 +9,7 @@ function Get-SetupAdditions($Plan) {
     if (!(Test-Path -LiteralPath $managed -PathType Leaf)) { return }
     $names = @($Plan.capabilities | ForEach-Object id)
     Get-VoidAgentCapabilityAvailability -CompositionPath $managed -HasGit -RemoteIdentity $Plan.remoteIdentity |
-        Where-Object { $_.id -cnotin $names -and $_.id -cnotin 'workspace-deployment','worktree-closure' }
+        Where-Object { $_.id -cnotin $names -and $_.id -cnotin 'workspace-deployment','deployment','worktree-closure' }
 }
 
 function Get-SetupDefinitionHash([string]$Path) {

@@ -371,7 +371,7 @@ try {
                 })
             }
             $policy.inspectionOnly = $inspectionOnly
-            $policy.options = @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','worktree-closure') |
+            $policy.options = @($registry.capabilities | Where-Object id -CNotIn @('project-binding','skill-discovery','workspace-deployment','deployment','worktree-closure') |
                 ForEach-Object id | Sort-Object -Unique)
             $policy
         }
