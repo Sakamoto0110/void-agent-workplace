@@ -183,10 +183,9 @@ function Test-VoidAgentCapabilityFreeze {
         }
         $root = [IO.Path]::GetFullPath($source)
     }
-    # Retirement is permanent. The independent deployment hold survives a missing legacy folder.
+    # Both protections survive a missing marker. Disposable data never sets policy.
     if ($Capability -in 'worktree-closure','workspace-deployment') { return $true }
-    return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability")) -or
-        (Test-Path -LiteralPath (Join-Path $root ".local/frozen-capabilities/$Capability"))
+    return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability") -ErrorAction Stop)
 }
 
 Export-ModuleMember -Function @(

@@ -16,7 +16,7 @@ def verify(source, fixture, shell):
             raise ValueError("Linked fixture root")
     fixture.mkdir()
     for folder in ("operations", "installations/maintenance", "src/VoidAgent.Filesystem",
-                   ".local/frozen-capabilities", "policies/frozen-capabilities"):
+                   "policies/frozen-capabilities"):
         shutil.copytree(source / folder, fixture / folder)
     for name in (".gitignore", "version.json", "docs/upgrade-0.8.md"):
         if (source / name).is_file():

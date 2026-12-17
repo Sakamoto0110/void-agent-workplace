@@ -15,13 +15,18 @@ unrelated configuration changes or push/publication.
 
 ## Retired worktree closure and owner hold on deployment
 
+`.local/` is disposable. Reserve it for regenerable artifacts and throwaway
+tests. Keep all durable policy, identity, evidence and recovery state outside it.
+Never register or resolve a capability freeze from that directory.
+
 `worktree-closure/1` is permanently retired. Every agent, adapter, and session
-must preserve the legacy freeze marker at `.local/frozen-capabilities/worktree-closure`.
+must preserve `policies/frozen-capabilities/worktree-closure`, the original
+retirement ledger and the access controls on protected files.
 Never invoke the retired capability or select a package that declares it,
 including through an installation rollback. Keep archived packages and records
 as recovery evidence.
 
-The independent owner hold at `.local/frozen-capabilities/workspace-deployment`
+The independent owner hold at `policies/frozen-capabilities/workspace-deployment`
 blocks deployment mutations. Read-only deployment status and cleanup reports
 remain available. Only the VAW owner may explicitly release the deployment hold
 after the requested workspace policy has been validated. Preserve both protections

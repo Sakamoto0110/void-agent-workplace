@@ -212,7 +212,7 @@ try {
     $entryClaude = Join-Path $packages['engine/claude'] 'project-binding/vaw.ps1'
     $caller = $members.engine.root
     $argsPlan = @('deploy','cleanup-plan','-ActivationPath',$activationPath,'-DeploymentId','combined-release')
-    $legacyFreeze = Join-Path $fixture 'installation/.local/frozen-capabilities/worktree-closure'
+    $legacyFreeze = Join-Path $fixture 'installation/policies/frozen-capabilities/worktree-closure'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $legacyFreeze)) | Out-Null
     [IO.File]::WriteAllText($legacyFreeze,'Fixture freeze for the retired capability')
     $argsStatus = @('deploy','status','-ActivationPath',$activationPath)
@@ -307,7 +307,7 @@ try {
     }
     $again = Run $caller $entryClaude $argsRun
     Assert ($again.data.status -eq 'completed' -and (Get-VoidAgentBaseline @baseline).generation -eq 2) 'Replay advanced baseline a second time.'
-    $hold = Join-Path $fixture 'installation/.local/frozen-capabilities/workspace-deployment'
+    $hold = Join-Path $fixture 'installation/policies/frozen-capabilities/workspace-deployment'
     [IO.File]::WriteAllText($hold,'Fixture owner hold on deployment')
     $stateFile = Join-Path $deployRoot 'combined-release/state.json'
     $beforePlan = (Pin $stateFile).sha256

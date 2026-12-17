@@ -83,7 +83,7 @@ function Read-Layout([string]$Root, [bool]$Legacy) {
     }
     if (!$owner) { throw 'The selector has no registered owner.' }
     $holds = foreach ($name in 'workspace-deployment','worktree-closure','worktree-closure-legacy-acls.json') {
-        $file = Join-Path $Root ".local/frozen-capabilities/$name"
+        $file = Join-Path $Root "policies/frozen-capabilities/$name"
         Assert-PlainGenerationPath $file
         (Get-FileHash -LiteralPath $file).Hash
     }

@@ -129,6 +129,13 @@ Expect-Rejection { Invoke-VoidAgentRollback -InfrastructureRoot $root -Id group 
 Import-Module "$root/src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1"
 Require ((Test-VoidAgentCapabilityFreeze -Capability workspace-deployment -RuntimeRoot $root) -and
     (Test-VoidAgentCapabilityFreeze -Capability worktree-closure -RuntimeRoot $root)) 'independent hold and permanent retirement'
+$marker = Join-Path $root 'policies/frozen-capabilities/versioning'
+[IO.Directory]::CreateDirectory((Split-Path -Parent $marker)) | Out-Null
+Require (!(Test-VoidAgentCapabilityFreeze -Capability versioning -RuntimeRoot $root)) 'no implicit versioning freeze'
+[IO.File]::WriteAllText($marker,'Synthetic test restriction')
+Require (Test-VoidAgentCapabilityFreeze -Capability versioning -RuntimeRoot $root) 'policy marker freezes an optional capability'
+Remove-Item -LiteralPath $marker
+Require (!(Test-VoidAgentCapabilityFreeze -Capability versioning -RuntimeRoot $root)) 'optional capability follows its policy marker'
 $dual=Join-Path $fixture 'conflicting-root'
 New-Item -ItemType Directory -Path "$dual/.local","$dual/registry" | Out-Null
 foreach ($dir in '.local','registry') { Copy-Item $workspace.indexPath "$dual/$dir/activations.json" }

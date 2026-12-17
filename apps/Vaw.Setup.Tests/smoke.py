@@ -167,8 +167,9 @@ def exercise(package, folder, fixture, native_fixture):
     env = os.environ | {"PATH": str(shell.parent) + os.pathsep + os.environ["PATH"],
                         "LOCALAPPDATA": str(folder / "local-app-data")}
     env["VAW_SETUP_SETTINGS_DIR"] = str(folder / "settings")
-    assert (runtime / ".local/frozen-capabilities/worktree-closure").is_file()
-    assert (runtime / ".local/frozen-capabilities/workspace-deployment").is_file()
+    assert (runtime / "policies/frozen-capabilities/worktree-closure").is_file()
+    assert (runtime / "policies/frozen-capabilities/workspace-deployment").is_file()
+    assert not (runtime / ".local" / "frozen-capabilities").exists()
 
     def request(operation, **arguments):
         command = run(
@@ -244,7 +245,7 @@ def exercise(package, folder, fixture, native_fixture):
     assert version_skill["state"] == "available"
     assert request("catalog-detail", **options, key=version_skill["key"])["content"]
     assert not any(skill["state"] == "incompatible" for skill in legacy["referenceCatalog"]["skills"])
-    temporary_hold = runtime / ".local" / "frozen-capabilities" / "versioning"
+    temporary_hold = runtime / "policies" / "frozen-capabilities" / "versioning"
     temporary_hold.write_text("Synthetic hold", encoding="utf-8")
     frozen_plan = request("discover", **options)
     assert "versioning" not in frozen_plan["capabilityIds"]

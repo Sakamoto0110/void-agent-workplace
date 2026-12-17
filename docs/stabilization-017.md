@@ -15,13 +15,13 @@ The development checkout, selected runtime and installed adapter packages have i
 | `profiles/<id>/` | Private definition, composition and adapter registry with a common identity and revision | Restore all three documents and check the project pointer. Only the two generic templates are distributed |
 | `registry/` | Activation index, owner restrictions and local bindings | Check unique locators, member declarations, restrictions and Git remote identities |
 | `installations/` | Selection, pinned generations, maintenance state, exposure records and transition journals | Preserve inventory pins and original paths until separately qualified |
-| `policies/` | Additional durable freeze markers | Keep the original retirement ledger, ACLs and both legacy markers |
+| `policies/frozen-capabilities/` | Authoritative capability freezes | Preserve the original retirement ledger, access controls and both markers |
 | `recovery/` | Private receipts and references to independently stored backups | Validate an independent restore and retain any unreadable originals |
 | Consumer `.governance/profile.json` | Machine-local project ID, profile ID and absolute infrastructure root | Confirm that the named VAW profile exists and matches |
 | Consumer `.governance/state/` | Activation locator, private receipt, locks and default standalone adapter packages | Restore together with the corresponding registry and definitions |
-| `.local/` | Regenerable cache and disposable tests on new roots | Existing durable content remains protected until each family has been reconciled |
+| `.local/` | Regenerable cache and disposable tests only | No durable input, registration or freeze belongs here |
 
-Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Do not sweep historical roots. Existing `.local/frozen-capabilities/worktree-closure`, its retirement ledger and `.local/frozen-capabilities/workspace-deployment` must survive every transition. The retirement is permanent. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, uninstall, purge, relocation, package switching and rollback. Read-only planning remains available.
+Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Preserve the originals under `policies/frozen-capabilities/` across installation transitions. Worktree closure is permanently retired. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, uninstall, purge, relocation, package switching and rollback. Read-only planning remains available.
 
 ## Resolution and administration
 

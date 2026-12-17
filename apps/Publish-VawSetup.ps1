@@ -64,14 +64,14 @@ $templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
 foreach ($template in 'local-project','managed-project') {
     Copy-Item -LiteralPath (Join-Path $root "profiles/$template") -Destination $templates.FullName -Recurse
 }
-[IO.Directory]::CreateDirectory((Join-Path $runtime '.local/frozen-capabilities')) | Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $runtime 'policies/frozen-capabilities')) | Out-Null
 $protections = [ordered]@{
     'worktree-closure' = 'Permanently retired worktree-closure/1. Preserve this protection.'
     'workspace-deployment' = 'Workspace deployment mutations require explicit owner release.'
 }
 foreach ($marker in $protections.Keys) {
-    $activeMarker = Join-Path $root ".local/frozen-capabilities/$marker"
-    $targetMarker = Join-Path $runtime ".local/frozen-capabilities/$marker"
+    $activeMarker = Join-Path $root "policies/frozen-capabilities/$marker"
+    $targetMarker = Join-Path $runtime "policies/frozen-capabilities/$marker"
     if (Test-Path -LiteralPath $activeMarker -PathType Leaf) { Copy-Item -LiteralPath $activeMarker -Destination $targetMarker }
     else { [IO.File]::WriteAllText($targetMarker, $protections[$marker]) }
 }

@@ -113,6 +113,12 @@ $common=@{PolicyPath=$policyPath;LocationsPath=$locationsPath}
 
 try {
     Assert-Equal 'uninitialized' (Get-VoidAgentBaseline @common).status 'Empty authority status.'
+    $temporary = Join-Path $runRoot 'scratch/.local/evidence.json'
+    Write-Json $temporary @{fixture=$true}
+    $disposable = Copy-Value $candidate
+    $disposable.evidence[0].path = $temporary
+    Write-Json (Join-Path $runRoot 'disposable.json') $disposable
+    Assert-Rejected {New-VoidAgentBaselineSnapshot @common -CandidatePath (Join-Path $runRoot 'disposable.json')} 'disposable_input' 'A durable snapshot cannot reference disposable evidence.'
     Assert-True (-not(Test-Path -LiteralPath $locations.locations.store)) 'Status must not create the store.'
     $bad=Copy-Value $candidate
     $bad.unexpected=$true
@@ -125,11 +131,37 @@ try {
     Assert-True (-not(Test-Path -LiteralPath (Join-Path $sdkOne 'snapshots'))) 'Rejected overlap must not write inside SDK.'
     $first=New-VoidAgentBaselineSnapshot @common -CandidatePath $candidatePath
     Assert-Equal 'captured' $first.status 'Capture.'
+    Assert-Rejected {Approve-VoidAgentBaseline @common -SnapshotId $first.snapshotId -ApprovalReference $temporary} 'disposable_input' 'Approval must not rely on disposable storage.'
     Assert-Equal $first.snapshotId (New-VoidAgentBaselineSnapshot @common -CandidatePath $candidatePath).snapshotId 'Capture is content-idempotent.'
     Assert-Rejected {Set-VoidAgentBaseline @common -SnapshotId $first.snapshotId -ExpectedGeneration 0 -Reason 'No approval'} 'missing|exist' 'Unapproved activation.'
     Approve-VoidAgentBaseline @common -SnapshotId $first.snapshotId -ApprovalReference $ownerDecision|Out-Null
     $active=Set-VoidAgentBaseline @common -SnapshotId $first.snapshotId -ExpectedGeneration 0 -Reason 'Initial selection'
     Assert-Equal 1 $active.generation 'First generation.'
+    # The original immutable snapshot and approval can be verified after storage migration.
+    $retained = Join-Path $runRoot 'retained'
+    [IO.Directory]::CreateDirectory($retained) | Out-Null
+    foreach ($original in $proof,$ownerDecision) {
+        $copy = Join-Path $retained (Split-Path -Leaf $original)
+        $hash = (Get-FileHash -LiteralPath $original).Hash.ToLowerInvariant()
+        $material = [Text.Encoding]::UTF8.GetBytes($original + [char]0 + $hash)
+        $slot = 'pinned-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($material)).ToLowerInvariant()
+        $locations.locations[$slot] = $copy
+        Copy-Item -LiteralPath $original -Destination $copy
+    }
+    Write-Json $locationsPath $locations
+    [IO.File]::WriteAllText($copy,'Changed approval')
+    Assert-Rejected {Test-VoidAgentBaselineSnapshot @common -SnapshotId $first.snapshotId -RequireApproval} 'approval_reference_changed' 'A good original cannot mask a changed mapped approval.'
+    Copy-Item -LiteralPath $ownerDecision -Destination $copy -Force
+    $mappedProof = Join-Path $retained (Split-Path -Leaf $proof)
+    [IO.File]::WriteAllText($mappedProof,'Changed evidence')
+    Assert-Rejected {Test-VoidAgentBaselineSnapshot @common -SnapshotId $first.snapshotId -RequireApproval} 'evidence_changed' 'A good original cannot mask changed mapped evidence.'
+    Copy-Item -LiteralPath $proof -Destination $mappedProof -Force
+    foreach ($original in $proof,$ownerDecision) { Remove-Item -LiteralPath $original }
+    Assert-Equal 'verified' (Test-VoidAgentBaselineSnapshot @common -SnapshotId $first.snapshotId -RequireApproval).status 'Independent of both former paths.'
+    Copy-Item -LiteralPath $copy -Destination $ownerDecision
+    Copy-Item -LiteralPath $mappedProof -Destination $proof
+    foreach ($key in @($locations.locations.Keys)) { if ($key.StartsWith('pinned-')) { $locations.locations.Remove($key) } }
+    Write-Json $locationsPath $locations
     Assert-Rejected {Set-VoidAgentBaseline @common -SnapshotId $first.snapshotId -ExpectedGeneration 0 -Reason 'Stale writer'} 'generation_conflict' 'Stale promoter.'
     [IO.File]::WriteAllText((Join-Path $sdkOne 'extra.txt'),'extra')
     Assert-Rejected {Test-VoidAgentBaselineSnapshot @common -SnapshotId $first.snapshotId} 'artifact_changed' 'Full inventory must reject added payload.'

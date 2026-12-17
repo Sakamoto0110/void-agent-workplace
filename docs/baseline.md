@@ -76,6 +76,10 @@ Approval and activation require the complete evidence set declared by policy.
 Adding evidence requires capturing a new immutable snapshot; it does not modify
 the earlier candidate's identity or receipts.
 
+## Relocating historical evidence and approvals
+
+Keep durable inputs outside disposable directories. Preserve the exact bytes of a previously recorded file in private storage. In the machine's locations map, use a key consisting of `pinned-` followed by the lowercase SHA-256 of the UTF-8 recorded absolute path, one zero byte and the UTF-8 recorded SHA-256 string. The value is the full path of the retained file. This binds the move to a single path and digest pair. Verify each snapshot and its approval before removing the original. The mapped file must pass the original integrity check, even if the old file still exists. Snapshots, approvals and generation IDs stay unchanged.
+
 ## Execution workspaces and SDK tests
 
 Each checkout, worktree, clone, CI directory or validation attempt has a distinct

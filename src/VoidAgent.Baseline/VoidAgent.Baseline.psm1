@@ -350,6 +350,31 @@ function Get-BaselineSource {
     return @{head=$head.stdout.Trim();branch=$branch.stdout.Trim();remoteIdentity=$identity;dirty=$dirty;contentId=(Get-BaselineDigest @($files))}
 }
 
+function Assert-BaselineDurablePath {
+    param($Context,[string]$Path)
+    # A throwaway fixture may keep its entire authority under the same disposable root.
+    $cursor = [IO.Path]::GetFullPath($Path)
+    while ($cursor) {
+        if ([IO.Path]::GetFileName($cursor) -eq '.local' -and !(Test-BaselineContains $cursor $Context.Store)) {
+            throw "baseline_disposable_input: $Path"
+        }
+        $cursor = [IO.Path]::GetDirectoryName($cursor)
+    }
+}
+
+function Get-BaselinePinnedFile {
+    param($Context,$Pin)
+    # Relocate a particular immutable reference without rewriting its snapshot or approval.
+    # A missing or corrupt mapped file must fail verification even if the original still exists.
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Pin.path + [char]0 + $Pin.sha256)
+    $key = 'pinned-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    if ($Context.Locations.Contains($key)) {
+        Assert-BaselineDurablePath $Context $Context.Locations[$key]
+        return Get-BaselineFile $Context.Locations[$key]
+    }
+    return Get-BaselineFile $Pin.path
+}
+
 function Get-BaselineSnapshot {
     param($Context,[string]$SnapshotId,[switch]$Verify)
     if ($SnapshotId -cnotmatch '^[0-9a-f]{64}$') { throw 'baseline_snapshot_id_invalid' }
@@ -374,7 +399,7 @@ function Get-BaselineSnapshot {
             foreach ($id in $consumer.artifactIds) { if (-not $artifactIds.Contains($id)) { throw "baseline_required_artifact_missing: $id" } }
         }
         foreach ($evidence in $snapshot.evidence) {
-            if ((Get-BaselineFile $evidence.path).sha256 -cne $evidence.sha256) { throw "baseline_evidence_changed: $($evidence.id)" }
+            if ((Get-BaselinePinnedFile $Context $evidence).sha256 -cne $evidence.sha256) { throw "baseline_evidence_changed: $($evidence.id)" }
         }
     }
     return $snapshot
@@ -401,11 +426,13 @@ function New-VoidAgentBaselineSnapshot {
     $artifacts = foreach ($item in $candidate.artifacts) {
         if (-not $context.Locations.Contains($item.locationKey)) { throw "baseline_artifact_location_missing: $($item.id)" }
         $root = Get-BaselinePath $context.Locations[$item.locationKey] -MustExist
+        Assert-BaselineDurablePath $context $root
         Assert-BaselineSeparate $context.Store $root
         $inventory = Get-BaselineInventory $root @($item.files)
         $source = $item.source
         if ($source.Contains('locationKey')) {
             if (-not $context.Locations.Contains($source.locationKey)) { throw 'baseline_source_location_missing' }
+            Assert-BaselineDurablePath $context $context.Locations[$source.locationKey]
             $captured = Get-BaselineSource (Get-BaselinePath $context.Locations[$source.locationKey] -MustExist) $null
             if ($source.commit -and $source.commit -cne $captured.head) { throw 'baseline_producer_commit_mismatch' }
             if ($source.contentId -and $source.contentId -cne $captured.contentId) { throw 'baseline_producer_content_mismatch' }
@@ -416,6 +443,7 @@ function New-VoidAgentBaselineSnapshot {
     $evidenceIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $evidence = foreach ($item in $candidate.evidence) {
         if (-not $evidenceIds.Add($item.id)) { throw 'baseline_duplicate_evidence' }
+        Assert-BaselineDurablePath $context $item.path
         $file = Get-BaselineFile $item.path
         @{id=$item.id;path=$file.path;sha256=$file.sha256}
     }
@@ -452,6 +480,7 @@ function Approve-VoidAgentBaseline {
     try {
         $snapshot = Get-BaselineSnapshot $context $SnapshotId -Verify
         Assert-BaselineRequiredEvidence $context $snapshot
+        Assert-BaselineDurablePath $context $ApprovalReference
         $file = Get-BaselineFile $ApprovalReference
         $path = Join-Path $context.Store ('approvals/' + $SnapshotId + '.json')
         if (Test-Path -LiteralPath $path) {
@@ -481,7 +510,7 @@ function Assert-BaselineApproval {
     $path = Get-BaselinePath (Join-Path $Context.Store ('approvals/' + $SnapshotId + '.json')) -MustExist
     $record = Read-BaselineJson $path 'state'
     if ($record.recordType -cne 'approval' -or $record.scopeId -cne $Context.Policy.scopeId -or $record.payload.snapshotId -cne $SnapshotId -or $record.payload.policyHash -cne $Context.PolicyHash) { throw 'baseline_approval_invalid' }
-    if ((Get-BaselineFile $record.payload.reference.path).sha256 -cne $record.payload.reference.sha256) { throw 'baseline_approval_reference_changed' }
+    if ((Get-BaselinePinnedFile $Context $record.payload.reference).sha256 -cne $record.payload.reference.sha256) { throw 'baseline_approval_reference_changed' }
     return @{path=$path;sha256=(Get-VoidAgentFileHash $path)}
 }
 
@@ -599,6 +628,7 @@ function Register-VoidAgentBaselineWorkspace {
     $context = Get-BaselineContext $PolicyPath $LocationsPath
     $workspace = Read-BaselineJson (Get-BaselinePath $WorkspacePath -MustExist) 'workspace'
     $workspace.root = Get-BaselinePath $workspace.root -MustExist
+    Assert-BaselineDurablePath $context $workspace.root
     if (-not (Test-Path -LiteralPath $workspace.root -PathType Container)) { throw 'baseline_workspace_directory_required' }
     if (($workspace.purpose -ceq 'current') -ne ($null -eq $workspace.snapshotId)) { throw 'baseline_workspace_snapshot_context_invalid' }
     $consumer = Get-BaselineConsumer $context $workspace.consumerId

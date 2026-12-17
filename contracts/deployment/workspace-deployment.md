@@ -28,8 +28,8 @@ Use `-WaitSeconds` for a bounded wait while checks are pending. Use
 `deploy requalify` with the original request to refresh candidate evidence against
 advanced bases before cutover. `deploy cancel` releases the deployment slot
 before delivery intent while preserving its worktrees and evidence. The
-installation holds deployment mutations while the owner marker at
-`.local/frozen-capabilities/workspace-deployment` exists.
+installation holds deployment mutations under the owner policy recorded at
+`policies/frozen-capabilities/workspace-deployment`. A missing file cannot release the hold.
 
 The workspace-wide lease serializes deploy effects. A repository lease
 protects each local base synchronization. After candidate qualification, the coordinator
