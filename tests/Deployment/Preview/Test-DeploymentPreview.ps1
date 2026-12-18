@@ -108,6 +108,27 @@ foreach($mode in 'project','workspace') {
         $custom.policyFileSha256 -ceq $changed.policyHash) "$mode member-specific CI budget"
 }
 $policyOptions=@{PolicyPath='policy.json'}
+$p=New-PreviewPolicy workspace
+foreach ($index in 0,2) {
+    $p.members[$index].sourceBranch='main'
+    $p.members[$index].retainRelease=[ordered]@{id="stable-$index";tag='v1.2.3';version='1.2.3';commit='c'*40}
+}
+$q=New-PreviewRequest $p
+foreach ($index in 0,2) { $q.sources[$index].head=$q.sources[$index].base }
+[void](Write-PreviewDocument request.json $q)
+$preview=Get-Preview
+Assert-Preview ($preview.members[0].retainRelease.commit -ceq ('c'*40) -and
+    $preview.request.sources[0].head -ceq ('b'*40)) 'retain tagged bytes with newer CI base'
+$q.sources[0].head='a'*40
+[void](Write-PreviewDocument request.json $q)
+Assert-PreviewDenied 'changed retained source' {Get-Preview} 'unchanged source'
+$q.sources[0].head=$q.sources[0].base
+$q.sources[2].version='1.2.4'
+[void](Write-PreviewDocument request.json $q)
+Assert-PreviewDenied 'retained version drift' {Get-Preview} 'selected version'
+$p.members[0].Remove('retainRelease')
+[void](Write-PreviewDocument policy.json $p)
+Assert-PreviewDenied 'retaining a dependent across a rebuilt input' {Get-Preview plan $policyOptions} 'unchanged dependencies'
 $badWaits=[ordered]@{
     'null'={$p.members[0].ciWait=$null}
     'missing field'={$wait.Remove('queueSeconds')}

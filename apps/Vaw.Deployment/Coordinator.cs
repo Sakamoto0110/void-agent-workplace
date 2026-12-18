@@ -42,6 +42,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             "Stale deployment preview. Refresh before dispatch.");
         effects.Guard(policy, request, action);
         var order = Admission.Order(policy);
+        var publishing = order.Where(m => m.RetainRelease == null).ToArray();
+        var retained = order.Where(m => m.RetainRelease != null).ToArray();
         var state = book.Latest;
         if (state == null)
         {
@@ -142,22 +144,49 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             Save("confirmed/" + name);
         }
         Source Input(Target m) => request.Sources.Single(a => a.Id == m.Id);
+        Release VerifyRetention(Target m)
+        {
+            var pin = m.RetainRelease!;
+            var package = state.Prior.Snapshot.Packages[m.Id];
+            var current = effects.CurrentRelease(m) ?? throw new InvalidDataException("Missing release for " + m.Id);
+            var assets = package.Builds.SelectMany(b => b.Artifacts).ToArray();
+            Wire.Require(current.Visibility == "published" && current.Id == pin.Id && current.Tag == pin.Tag &&
+                current.Target == pin.Commit && package.Commit == pin.Commit &&
+                current.Version == pin.Version && package.Version == pin.Version && current.Digest == package.Digest &&
+                current.Assets.Count == assets.Length && assets.All(f =>
+                    current.Assets.GetValueOrDefault(Path.GetFileName(f.Path)) == f.Sha256) &&
+                Wire.Hash(current) == Wire.Hash(state.PreviousReleases[m.Id]),
+                "Retained release changed for " + m.Id);
+            return current;
+        }
         void SourceGuard(Target m)
         {
             Wire.Require(effects.Git(m).ResolveSource(m.SourceBranch) == Input(m).Head,
                 $"Selected branch moved for {m.Id}.");
+        }
+        void Qualify(Target m, Package package, bool integrated, Dictionary<string, Package> products)
+        {
+            var plan = state.Plans[m.Id];
+            var commit = integrated ? plan.IntegratedSha : plan.SourceSha;
+            var tree = plan.TreeSha;
+            if (m.RetainRelease != null)
+            {
+                // CI checks today's base. The selected package still belongs to its original tagged tree.
+                var prior = state.Prior.Snapshot.Packages[m.Id];
+                Wire.Require(Wire.Hash(package) == Wire.Hash(prior), "Retained package changed for " + m.Id);
+                commit = prior.Commit;
+                tree = prior.Tree;
+            }
+            Wire.Require(effects is not IStagedDelivery || m.DependsOn.Length == 0 ||
+                package.Builds.All(b => b.Resolved != null), "Missing effective dependency evidence for " + m.Id);
+            Admission.Qualify(m, package, commit, tree, Input(m).Version, products, files);
         }
         void CheckGraph(Dictionary<string, Package> products, bool integrated)
         {
             foreach (var m in order)
             {
                 SourceGuard(m);
-                var plan = state.Plans[m.Id];
-                Wire.Require(effects is not IStagedDelivery || m.DependsOn.Length == 0 ||
-                    products[m.Id].Builds.All(b => b.Resolved != null),
-                    "Missing effective dependency evidence for " + m.Id);
-                Admission.Qualify(m, products[m.Id], integrated ? plan.IntegratedSha : plan.SourceSha,
-                    plan.TreeSha, Input(m).Version, products, files);
+                Qualify(m, products[m.Id], integrated, products);
             }
         }
         void Build(bool integrated)
@@ -171,18 +200,18 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 Effect($"qualify-{phase}/{id}", () =>
                 {
                     SourceGuard(m);
-                    var pack = effects.Build(m, plan, integrated, products);
-                    Admission.Qualify(m, pack, integrated ? plan.IntegratedSha : plan.SourceSha, plan.TreeSha,
-                        Input(m).Version, products, files);
+                    var pack = m.RetainRelease == null ? effects.Build(m, plan, integrated, products)
+                        : state.Prior.Snapshot.Packages[id];
+                    Qualify(m, pack, integrated, products);
                     products[id] = pack;
                     return Wire.Hash(pack);
                 });
             }
             CheckGraph(products, integrated);
         }
-        void Checks(Target m, bool integrated)
+        CheckRun[] Checks(Target m, bool integrated, IReadOnlyDictionary<string, CheckRun[]> completed)
         {
-            if (m.Checks.Length == 0) return;
+            if (m.Checks.Length == 0) return [];
             var plan = state.Plans[m.Id];
             var prefix = integrated ? "post" : "pre";
             string scope = $"{prefix}/{m.Id}";
@@ -193,8 +222,11 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             try
             {
                 Fence("ci/" + key);
-                runs = effects.Checks(m, plan, state.Retries, integrated, call.Token, state.Pulls.GetValueOrDefault(m.Id),
-                    state.Checks.GetValueOrDefault($"{scope}/{state.Retries-1}"));
+                var pull = state.Pulls.GetValueOrDefault(m.Id);
+                var previous = state.Checks.GetValueOrDefault($"{scope}/{state.Retries-1}");
+                runs = effects is IPhaseChecks phased
+                    ? phased.ChecksWithDependencies(m, plan, state.Retries, integrated, call.Token, pull, previous, completed)
+                    : effects.Checks(m, plan, state.Retries, integrated, call.Token, pull, previous);
                 call.Token.ThrowIfCancellationRequested();
                 monitor.Clear(scope + "/provider");
             }
@@ -219,6 +251,11 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 var run = runs.SingleOrDefault(x => x.Name == expected.Name);
                 if (run == null)
                 {
+                    if (effects is IPhaseChecks gates && gates.Deferred(m, expected, runs))
+                    {
+                        monitor.Clear(waitKey);
+                        continue;
+                    }
                     issues.Add(monitor.Observe(m, waitKey, expected.Name, "missing"));
                     continue;
                 }
@@ -250,13 +287,24 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 }
             }
             CiMonitor.RequireGreen(issues);
+            return runs;
         }
-        void CheckAll(bool integrated)
+        void CheckAll(bool integrated, Target? through = null)
         {
             List<Waiting> pending = [];
+            Dictionary<string, CheckRun[]> completed = [];
+            HashSet<string> required = [];
+            if (through != null)
+            {
+                required.Add(through.Id);
+                foreach (var m in order.Reverse())
+                    if (required.Contains(m.Id)) required.UnionWith(m.DependsOn);
+            }
             foreach (var m in order)
             {
-                try { Checks(m, integrated); }
+                // Do not start a consumer clock or reuse yesterday's green observation for a missing producer.
+                if (through != null && !required.Contains(m.Id) || !m.DependsOn.All(completed.ContainsKey)) continue;
+                try { completed.Add(m.Id, Checks(m, integrated, completed)); }
                 catch (Waiting issue) { pending.Add(issue); }
             }
             CiMonitor.RequireGreen(pending);
@@ -372,6 +420,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 }
                 foreach (var m in order.Reverse())
                 {
+                    if (m.RetainRelease != null) continue;
                     if (state.Integrated.TryGetValue(m.Id, out var package))
                     {
                         Effect("recover/release/" + m.Id, () =>
@@ -426,7 +475,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 {
                     Wire.Require(Wire.Hash(effects.CurrentRelease(m)) == Wire.Hash(state.PreviousReleases[m.Id]),
                         "Release drift after recovery.");
-                    if (state.Integrated.TryGetValue(m.Id, out var candidate)) CheckRestoration(m, candidate);
+                    if (m.RetainRelease != null) VerifyRetention(m);
+                    else if (state.Integrated.TryGetValue(m.Id, out var candidate)) CheckRestoration(m, candidate);
                     if (state.Plans.TryGetValue(m.Id, out var plan))
                     {
                         var git = effects.Git(m);
@@ -456,12 +506,14 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
 
             Phase("PREFLIGHT");
             effects.CheckRecoverable(state.Prior);
+            foreach (var m in retained) VerifyRetention(m);
             foreach (var m in order)
             {
                 var input = Input(m);
                 SourceGuard(m);
                 if (state.Plans.ContainsKey(m.Id)) continue;
-                Wire.Require(effects.FindRelease(m, input.Version) == null, "Version collision.");
+                if (m.RetainRelease == null)
+                    Wire.Require(effects.FindRelease(m, input.Version) == null, "Version collision.");
                 var plan = effects.Git(m).Prepare(m.BaseBranch, input.Topic, input.Head, m.MergeMethod,
                     $"{policy.Scope}/{request.Key}/{m.Id}");
                 Wire.Require(plan.SourceSha == input.Head && plan.BaseSha == input.Base &&
@@ -509,10 +561,15 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             foreach (var m in order)
             {
                 var plan = state.Plans[m.Id];
+                if (m.RetainRelease != null)
+                {
+                    VerifyRef(m, true);
+                    continue;
+                }
                 Effect("merge/" + m.Id, () =>
                 {
                     CheckGraph(state.Candidates, false);
-                    Checks(m, false);
+                    CheckAll(false, m);
                     // A nested CI query has its own operation guard. Reacquire the
                     // enclosing effect's authority before proceeding past it.
                     Fence("merge/" + m.Id);
@@ -560,8 +617,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             }
             void VerifyPreparedSet()
             {
+                foreach (var m in retained) VerifyRetention(m);
                 if (effects is not IStagedDelivery staged) return;
-                foreach (var member in order)
+                foreach (var member in publishing)
                 {
                     var draft = state.Drafts![member.Id];
                     var observed = staged.VerifyPrepared(member, state.Integrated[member.Id]);
@@ -578,12 +636,13 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             {
                 Phase("PREPARE_RELEASES");
                 state.Drafts ??= [];
-                foreach (var m in order)
+                foreach (var m in publishing)
                 {
                     Effect("stage/" + m.Id, () =>
                     {
                         Permit();
                         VerifyRef(m, true);
+                        foreach (var prior in retained) VerifyRetention(prior);
                         CheckGraph(state.Integrated, true);
                         var draft = staging.Prepare(m, state.Integrated[m.Id]);
                         CheckAssets(m, draft);
@@ -599,6 +658,11 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             Phase("PUBLICATION");
             void ValidateRelease(Target m)
             {
+                if (m.RetainRelease != null)
+                {
+                    state.Releases[m.Id] = VerifyRetention(m);
+                    return;
+                }
                 var p = state.Integrated[m.Id];
                 var release = effects.FindRelease(m, p.Version) ?? throw new Uncertain("Release not visible.");
                 CheckAssets(m, release);
@@ -607,7 +671,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     Wire.Hash(effects.CurrentRelease(m)) == Wire.Hash(release), "Published contents differ.");
                 state.Releases[m.Id] = release;
             }
-            foreach (var m in order)
+            foreach (var m in publishing)
             {
                 Effect("publish/" + m.Id, () =>
                 {

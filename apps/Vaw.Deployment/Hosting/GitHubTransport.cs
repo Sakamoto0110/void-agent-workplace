@@ -259,7 +259,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     // after a 401. Mutations must always return to the coordinator for inspection.
     byte[] Request(HostedRepository repository, HttpMethod method, string url, string permission,
         CancellationToken cancel, HttpContent? content = null, bool allowMissing = false, string? gitMime = null,
-        Action? beforeWrite = null)
+        Action? beforeWrite = null, int? artifactLength = null)
     {
         bool write = method != HttpMethod.Get;
         if (!admitted.Contains(repository))
@@ -292,7 +292,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
                         Recheck();
                         beforeWrite();
                     }
-                    try { return Exchange(message, write, allowMissing, deadline.Token, gitMime); }
+                    try { return Exchange(message, write, allowMissing, deadline.Token, gitMime, artifactLength: artifactLength); }
                     catch (Expired)
                     {
                         cache.Remove(key);
@@ -309,7 +309,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     sealed class Expired : Exception;
 
     byte[] Exchange(HttpRequestMessage request, bool write, bool allowMissing, CancellationToken token,
-        string? gitMime = null, bool mint = false)
+        string? gitMime = null, bool mint = false, int? artifactLength = null)
     {
         // Check cached credentials too. A mint, wait or durable intent may outlive approval.
         Recheck();
@@ -338,6 +338,11 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
             {
                 if (write) throw new Uncertain(diagnostic + " Reconcile before retry.");
                 throw new RetryLater(diagnostic);
+            }
+            if (artifactLength is int length)
+            {
+                if (code != 302) throw new InvalidDataException("Expected an Actions archive redirect.");
+                return ReadArtifact(response, length, token);
             }
             if (!response.IsSuccessStatusCode || mint && code != 201)
                 throw new InvalidDataException(diagnostic);
@@ -373,6 +378,48 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         }
         catch (InvalidDataException) when (write)
         { throw new Uncertain("Unverified GitHub write response. Reconcile before retry."); }
+    }
+
+    public byte[] DownloadArtifact(HostedRepository repository, long artifactId, long expectedLength,
+        CancellationToken cancellationToken = default)
+    {
+        Wire.Require(artifactId > 0 && expectedLength is > 0 and <= WorkflowArtifacts.MaxArchive,
+            "Invalid Actions archive request.");
+        return Request(repository, HttpMethod.Get,
+            $"{Api}repos/{repository.FullName}/actions/artifacts/{artifactId}/zip", "actions", cancellationToken,
+            artifactLength: (int)expectedLength);
+    }
+
+    // Only the API GET carries credentials. Follow one short-lived, signed storage
+    // redirect with a new request. Never pass the URL or response body to diagnostics.
+    byte[] ReadArtifact(HttpResponseMessage redirect, int length, CancellationToken token)
+    {
+        if (!redirect.Headers.NonValidated.TryGetValues("Location", out var locations) || locations.Count != 1)
+            throw new InvalidDataException("Missing Actions archive location.");
+        var raw = locations.First();
+        if (raw.Length > 8192 || raw.Any(c => c is < '!' or > '~' or '\\' or '#') ||
+            !Uri.TryCreate(raw, UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttps ||
+            !target.IsDefaultPort || target.UserInfo != "" || !Regex.IsMatch(target.Query, @"[?&]sig=[^&]+") ||
+            !Regex.IsMatch(target.Host, @"\Aproductionresultssa[0-9]{1,4}\.blob\.core\.windows\.net\z") ||
+            !Regex.IsMatch(target.AbsolutePath, @"\A/actions-results/[a-zA-Z0-9._/-]+\z") ||
+            raw.Split('?', 2)[0] != target.GetLeftPart(UriPartial.Path))
+            throw new InvalidDataException("Untrusted Actions archive location.");
+
+        Recheck();
+        using var request = new HttpRequestMessage(HttpMethod.Get, target);
+        using var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+            .GetAwaiter().GetResult();
+        if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests ||
+            (int)response.StatusCode >= 500) throw new RetryLater("Actions archive storage unavailable.");
+        Wire.Require(response.StatusCode == HttpStatusCode.OK &&
+            (response.Content.Headers.ContentLength is not long size || size == length) &&
+            response.Content.Headers.ContentEncoding.Count == 0, "Unexpected Actions archive response.");
+        using var stream = response.Content.ReadAsStreamAsync(token).GetAwaiter().GetResult();
+        var bytes = new byte[length];
+        stream.ReadExactlyAsync(bytes, token).AsTask().GetAwaiter().GetResult();
+        Wire.Require(stream.ReadAsync(new byte[1].AsMemory(), token).AsTask().GetAwaiter().GetResult() == 0,
+            "Oversized Actions archive response.");
+        return bytes;
     }
 
     static string Grant(HttpMethod method, string path)

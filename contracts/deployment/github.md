@@ -52,6 +52,40 @@ The matching member uses `remote` equal to `example/sample`. Each required job n
 
 Keep secrets out of workflow inputs and recipes. The installation supplies a host-owned RSA signing handle. The transport limits [installation tokens](https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app) to a single repository and the permission needed for the request, checks the grant and refreshes before expiry. A read may renew once on authentication failure. A lost write response requires reconciliation. Journal entries contain deployment evidence, never access tokens or private keys.
 
+## Passing a public SDK to a dependent workflow
+
+Use a direct `dependsOn` edge from the consumer to the producer. The installation pins both workflow files and the exact producer job. Both workflows must support `workflow_dispatch` for both phases. The producer builds the candidate without publishing it. Pin any required non-publishing switches in its static inputs. Add the following optional `handoff` object to the consuming workflow in either GitHub binding.
+
+~~~json
+"handoff": {
+  "member": "engine",
+  "workflow": ".github/workflows/package.yml",
+  "check": "package",
+  "artifact": {
+    "name": "public-sdk",
+    "archive": "engine-sdk-1.2.3.zip",
+    "catalog": "sdk.json",
+    "receipt": "release.json",
+    "shippingProfile": "profiles/shipping/Release/profile.json"
+  },
+  "inputs": {
+    "repository": "sdk_repository",
+    "run": "sdk_run",
+    "artifact": "sdk_artifact",
+    "archiveSha256": "sdk_archive_sha256",
+    "catalogSha256": "sdk_catalog_sha256",
+    "receiptSha256": "sdk_receipt_sha256"
+  }
+}
+~~~
+
+The six values under `inputs` are destination field names. They must be unique and separate from both sets of static inputs. The outer Actions ZIP contains the receipt and the package archive. The catalog and shipping profile are inside the package archive. This mapping supports the version 1 public SDK receipt and catalog format. The archive limit is 96 MiB per compressed layer, with at most 4096 entries and 192 MiB of expanded data per layer.
+
+1. Observe independent members in dependency order. A consumer waits for fresh success on each direct dependency. Within a producer, finish ordinary checks first so a packaging workflow that reuses CI cannot cancel an automatic check. Deferred checks have no missing-result clock until eligible.
+2. Confirm the phase, workflow revision, repository, run, attempt, publisher, job, check ID, source and tree. Download exactly one unexpired artifact. Only the GitHub API request carries credentials. Verify the archive digest, receipt, source commit, version, catalog, public shipping build and file inventory without executing or extracting SDK code.
+3. Recheck the run and artifact after transfer. Bind the six actual input values, proof and request to the consumer dispatch intent in `Recovery/deployment/actions` before sending it. Save the returned run ID. Reopening the worker revalidates the remote metadata and pinned proof. A lost acknowledgement requires reconciliation.
+4. Repeat the process after integration with a distinct run and artifact. Any change to the upstream proof after the consumer dispatch blocks reuse of the earlier consumer result. A fresh attempt must qualify the new inputs.
+
 ## Execution and identity
 
 The installation can supply reviewed release notes for each publishing member. Supply plain UTF-8 text with LF line endings and no reserved ownership marker. The ticket pins the notes by digest before the first draft request. Every subsequent inspection checks the full public text and the separate hidden ownership marker. Changes to either require reconciliation. Existing marker-only tickets retain their original representation.

@@ -54,6 +54,9 @@ internal sealed class GitHubReleases(IGitHubApi api, HostedRepository repo, Stor
         Wire.Require(botUserId > 0 && member.Id == prior.Id && request.Sources.Count(s => s.Id == member.Id) == 1,
             "Release member binding changed.");
         var expected = request.Sources.Single(s => s.Id == member.Id);
+        if (member.RetainRelease != null)
+            Wire.Require(package == null && nuget == null && !store.Exists(Receipt),
+                "A retained release is read-only and cannot own a publication receipt.");
         if (package != null)
             Wire.Require(package.Id == member.Id && package.Version == expected.Version &&
                 Wire.Commit(package.Commit) && package.Version != prior.Version, "Unbound release candidate.");

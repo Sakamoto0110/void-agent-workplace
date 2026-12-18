@@ -2,8 +2,10 @@ namespace Vaw.Deployment;
 
 // Installation services own the baseline, the build environment and approval.
 // They cannot replace the hosted provider or grant authority from a policy field.
-internal sealed class GitHubEffects : IEffects, IStagedDelivery
+internal sealed class GitHubEffects : IEffects, IStagedDelivery, IPhaseChecks
 {
+    readonly Policy policy;
+    readonly GitHubBinding binding;
     readonly IDeploymentInstallation installation;
     readonly string requestHash;
     readonly GitHubTransport? transport;
@@ -16,6 +18,8 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
         Func<HostedMember, Target, IHostedRepository> git,
         Func<HostedMember, Target, Package, IGitHubReleases> publisher, string? cliGovernance = null)
     {
+        this.policy = policy;
+        this.binding = binding;
         this.installation = installation;
         transport = api as GitHubTransport;
         requestHash = Wire.Hash(request);
@@ -44,12 +48,21 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
     }
 
     public IRepository Git(Target member) => repositories[member.Id];
+    public bool Deferred(Target member, CheckPolicy check, CheckRun[] observed)
+        => new HandoffContext(policy, binding, new Dictionary<string, CheckRun[]>())
+            .Deferred(member, check.Workflow, observed);
     public Pull EnsurePull(Target member, GitPlan plan) => repositories[member.Id].EnsurePull(plan);
     public Pull? InspectPull(Target member, GitPlan plan) => repositories[member.Id].InspectPull(plan);
 
     public CheckRun[] Checks(Target member, GitPlan plan, int retry, bool integrated, CancellationToken cancellationToken,
         Pull? pull = null, CheckRun[]? previous = null)
         => actions[member.Id].Observe(member, plan, integrated, pull, retry, previous, cancellationToken);
+
+    public CheckRun[] ChecksWithDependencies(Target member, GitPlan plan, int retry, bool integrated,
+        CancellationToken cancellationToken, Pull? pull, CheckRun[]? previous,
+        IReadOnlyDictionary<string, CheckRun[]> completed)
+        => actions[member.Id].Observe(member, plan, integrated, pull, retry, previous, cancellationToken,
+            new(policy, binding, completed));
 
     public Package Build(Target member, GitPlan plan, bool integrated, IReadOnlyDictionary<string, Package> dependencies)
     {

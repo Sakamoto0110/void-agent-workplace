@@ -16,6 +16,8 @@ Build `tests/Deployment/Hosted/Hosted.csproj` with the offline .NET 10 SDK in an
 
 The suite checks token renewal and scope, repository and PR ownership, exact Git history, branch preservation, Actions run and job identity, failed-job retries, release drafts and immutable destinations. The four-member simulation restarts a worker during review and CI, loses merge and publication acknowledgments, changes a published release between steps, and injects stale dependency evidence. Inspect the separate [hosted qualification boundaries](../../contracts/deployment/github.md) before interpreting a passing run.
 
+The hosted worker also exercises a four-member workspace with two retained releases whose tags predate their CI branches. It checks fresh candidate and integrated runs, late tag drift, a changed dispatch ref, prior package adoption and rollback of only the publishing members. The artifact and handoff suites use offline HTTP responses and real nested ZIPs, including ZIP64. They test delayed producers, changed attempts, input substitution, download races, public shipping identity, archive integrity and loss of a dispatch acknowledgement. These tests do not grant access to any installation.
+
 ## Repeatable coordinator suite
 
 Build the two .NET 10 projects using the reviewed source and offline dependencies. Keep the campaign executable and its deployment library read-only for the duration of each run. Give each invocation a new session name. The executable verifies the AppContainer SID before loading a fixture.

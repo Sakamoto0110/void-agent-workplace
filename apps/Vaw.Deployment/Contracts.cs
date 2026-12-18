@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 namespace Vaw.Deployment;
 
 public sealed record CheckPolicy(string Name, string Publisher, string Workflow);
+public sealed record RetainedRelease(string Id, string Tag, string Version, string Commit);
 public sealed record Target(string Id, string Repository, string SourceBranch, string Remote,
     string BaseBranch, string MergeMethod, string Package, string[] DependsOn, CheckPolicy[] Checks,
     string[] Platforms, string[] Configurations, string[] Tests, string CiExemption = "")
@@ -15,6 +16,9 @@ public sealed record Target(string Id, string Repository, string SourceBranch, s
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [System.Diagnostics.CodeAnalysis.DisallowNull]
     public CiWaitPolicy? CiWait { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [System.Diagnostics.CodeAnalysis.DisallowNull]
+    public RetainedRelease? RetainRelease { get; init; }
 }
 public sealed record Consumer(string Id, string[] Products);
 public sealed record Recipe(string Path, string Sha256);
@@ -128,6 +132,7 @@ public static class Admission
         Wire.Require(Wire.Same(policy.AllowedEffects, RequiredEffects), "Missing or unknown effect authority.");
         var ids = Wire.Unique(policy.Members.Select(m => m.Id), "member");
         Wire.Require(ids.All(Wire.IsId) && Wire.Same(ids, policy.Membership), "Incomplete workspace.");
+        Wire.Require(policy.Members.Any(m => m.RetainRelease == null), "No publication in this deployment.");
         Wire.Unique(policy.Members.Select(m => m.Remote), "remote");
         Wire.Unique(policy.Members.Select(m => m.Repository), "repository");
         Wire.Unique(policy.Members.Select(m => m.Package), "package");
@@ -140,6 +145,16 @@ public static class Admission
         foreach (var target in policy.Members)
         {
             target.CiWait?.Validate();
+            if (target.RetainRelease is { } pin)
+            {
+                Wire.Require(policy.Mode == "workspace" && target.SourceBranch == target.BaseBranch &&
+                    target.Checks.Length > 0 && Wire.Commit(pin.Commit) &&
+                    Regex.IsMatch(pin.Id, @"\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}\z") &&
+                    Regex.IsMatch(pin.Version, @"\A[0-9]+(\.[0-9]+){1,3}(\+[a-zA-Z0-9.-]+)?\z") &&
+                    pin.Tag == "v" + pin.Version && target.DependsOn.All(d =>
+                        policy.Members.Any(m => m.Id == d && m.RetainRelease != null)),
+                    "Retention requires a pinned stable release, unchanged dependencies and fresh workspace CI.");
+            }
             Branch(target.BaseBranch);
             Branch(target.SourceBranch);
             Store.Relative(target.Repository);
@@ -196,6 +211,9 @@ public static class Admission
         {
             Branch(s.Topic);
             var member = order.Single(m => m.Id == s.Id);
+            if (member.RetainRelease is { } pin)
+                Wire.Require(s.Head == s.Base && s.Version == pin.Version,
+                    "Retained release requires an unchanged source and the selected version.");
             Wire.Require(Wire.Commit(s.Head) && Wire.Commit(s.Base) && s.Head.Length == s.Base.Length &&
                 !s.Topic.Equals(member.BaseBranch, StringComparison.OrdinalIgnoreCase) &&
                 Regex.IsMatch(s.Version, @"\A[0-9]+(\.[0-9]+){1,3}([-+][a-zA-Z0-9.-]+)?\z"),

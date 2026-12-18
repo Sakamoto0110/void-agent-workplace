@@ -39,6 +39,9 @@ internal interface IGitHubApi
         => throw new NotSupportedException("Git transport unavailable.");
     byte[] ReceivePack(HostedRepository repository, byte[] request, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Git transport unavailable.");
+    byte[] DownloadArtifact(HostedRepository repository, long artifactId, long expectedLength,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Actions artifact download unavailable.");
 }
 
 internal interface IHostedRepository : IRepository

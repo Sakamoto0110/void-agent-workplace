@@ -129,6 +129,10 @@ function Assert-DeploymentPolicyWire($Document) {
         foreach ($member in $p.members) {
             $fields='id,repository,sourceBranch,remote,baseBranch,mergeMethod,package,dependsOn,checks,platforms,configurations,tests,ciExemption'
             if ($member.Contains('ciWait')) { $fields+=',ciWait' }
+            if ($member.Contains('retainRelease')) {
+                $fields+=',retainRelease'
+                ($member.retainRelease.Keys -join ',') -ceq 'id,tag,version,commit'
+            }
             ($member.Keys -join ',') -ceq $fields
             foreach ($check in $member.checks) { ($check.Keys -join ',') -ceq 'name,publisher,workflow' }
         }
@@ -273,12 +277,22 @@ if ($Action -eq 'plan'){
     }
     # Resolve defaults separately so the original member bytes remain pinned.
     $result.ciWaitByMember=[ordered]@{}
+    $retained=@($p.members | Where-Object { $_.Contains('retainRelease') } | ForEach-Object id)
+    if ($retained.Count -eq $ids.Count) {throw 'No publication in this deployment.'}
     foreach ($m in $p.members) {
         Assert-DeploymentId $m.id
         $result.ciWaitByMember[$m.id]=Get-MemberCiWait $m
         Assert-DeploymentId $m.package
         Assert-DeploymentBranch $m.sourceBranch
         Assert-DeploymentBranch $m.baseBranch
+        if ($m.Contains('retainRelease')) {
+            $pin=$m.retainRelease
+            if ($p.mode -cne 'workspace' -or $m.sourceBranch -cne $m.baseBranch -or !$m.checks.Count -or
+                $pin.tag -cne ('v'+$pin.version) -or ($pin.Values -match '[\r\n]').Count -or
+                @($m.dependsOn | Where-Object { $_ -cnotin $retained }).Count) {
+                throw 'Retention requires a pinned stable release, unchanged dependencies and fresh workspace CI.'
+            }
+        }
         foreach ($path in $m.repository,$m.remote) { $null=Resolve-Input $path -Manifest }
         foreach ($field in 'tests','platforms','configurations','dependsOn') { Assert-DeploymentNames $m[$field] $field }
         Assert-DeploymentNames @($m.checks|ForEach-Object name) 'CI check'
@@ -329,6 +343,10 @@ if ($Action -eq 'plan'){
         foreach ($source in $r.sources) {
             $member=$p.members | Where-Object id -CEQ $source.id
             Assert-DeploymentBranch $source.topic
+            if ($member.Contains('retainRelease') -and
+                ($source.head -cne $source.base -or $source.version -cne $member.retainRelease.version)) {
+                throw 'Retained release requires an unchanged source and the selected version.'
+            }
             if ($source.head.Length -ne $source.base.Length -or $source.topic -ieq $member.baseBranch -or
                 $source.version -match '[\r\n]' -or $source.head -match '[\r\n]' -or $source.base -match '[\r\n]') {throw 'Invalid candidate identity.'}
         }

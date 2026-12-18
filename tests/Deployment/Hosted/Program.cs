@@ -8,6 +8,8 @@ var suites = new (string Name, Action Run)[]
     ("Git and pull requests", RepositoryTests.Run),
     ("Drafts, exact publication and recovery", ReleaseTests.Run),
     ("Actions and targeted reruns", ActionTests.Run),
+    ("Workflow artifact identity and contents", ArtifactTests.Run),
+    ("Dependent workflow dispatch and recovery", HandoffTests.Run),
     ("Hosted worker and release graph", WorkerTests.Run)
 };
 var failures = 0;

@@ -26,16 +26,21 @@ internal static class WorkerTests
         const string Workflow = ".github/workflows/build.yml";
         public readonly List<string> Dispatched = [];
         public bool CandidatePassed;
+        public readonly List<(string Member, bool Post, int Run)> GateRuns = [];
+        public int Publishing => Policy.Members.Count(m => m.RetainRelease == null);
 
-        public Lab(string fault = "", bool cli = false)
+        public Lab(string fault = "", bool cli = false, bool retain = false)
         {
             Fault = fault;
             Target[] targets = [Fixture.Member("engine"), Fixture.Member("lib"),
                 Fixture.Member("inspector","lib"), Fixture.Member("editor","engine","inspector","lib")];
             targets = targets.Select(t => t with
             {
-                Checks = fault == "ci" && t.Id == "engine" ? [new("build", "61", Workflow)] : [],
-                CiExemption = fault == "ci" && t.Id == "engine" ? "" : "Independent Actions protocol suite",
+                Checks = retain || fault == "ci" && t.Id == "engine" ? [new("build", "61", Workflow)] : [],
+                CiExemption = retain || fault == "ci" && t.Id == "engine" ? "" : "Independent Actions protocol suite",
+                SourceBranch = retain && t.Id is "lib" or "inspector" ? "main" : t.SourceBranch,
+                RetainRelease = retain && t.Id is "lib" or "inspector"
+                    ? new(t.Id + "-1.0", "v1.0", "1.0", Sha("tag/" + t.Id)) : null!,
                 Remote = "sample/" + t.Id
             }).ToArray();
             Binding = new("deployment/github/1", "suite", "abc", 123, 42,
@@ -61,10 +66,15 @@ internal static class WorkerTests
                 var id = target.Id;
                 Directory.CreateDirectory(Path.Combine(Files.Resolve(target.Repository), ".git"));
                 var basis = Sha("base/" + id);
-                var head = Sha("head/" + id);
-                sources.Add(new(id, head, basis, "2.0", "delivery/test"));
-                packages[id] = Fixture.Pack(Files, target, basis, Sha("old-tree/" + id), "1.0",
+                var pin = target.RetainRelease;
+                var head = pin == null ? Sha("head/" + id) : basis;
+                sources.Add(new(id, head, basis, pin?.Version ?? "2.0", "delivery/test"));
+                var old = Fixture.Pack(Files, target, pin?.Commit ?? basis, Sha("old-tree/" + id), "1.0",
                     target.DependsOn.ToDictionary(d => d, d => packages[d].Digest), target.Tests, "prior");
+                var proof = old.Builds.Single();
+                var resolved = target.DependsOn.ToDictionary(d => d, d => new DependencyUse(
+                    packages[d].Version, packages[d].Commit, packages[d].Builds.Single().Artifacts, proof.Evidence));
+                packages[id] = old with { Builds = [proof with { Resolved = resolved }] };
                 Repos.Add(id, new(this, id, basis, head));
             }
             Prior = new(4, new(Policy.Scope, Wire.Hash(Policy), packages));
@@ -90,10 +100,12 @@ internal static class WorkerTests
 
         public Package Build(Target target, GitPlan git, bool integrated, IReadOnlyDictionary<string,Package> dependencies)
         {
+            Assert.That(target.RetainRelease == null, "Rebuilt retained package.");
             var product = Installation.Build(target, git, integrated, dependencies);
             if (Fault == "missing") return product;
             foreach (var d in target.DependsOn)
-                Assert.That(dependencies[d].Commit == (integrated ? Repos[d].Result : Repos[d].Head),
+                Assert.That(dependencies[d].Commit == (Policy.Members.Single(m => m.Id == d).RetainRelease?.Commit ??
+                    (integrated ? Repos[d].Result : Repos[d].Head)),
                     "Build must consume its phase's exact commit.");
             var proof = product.Builds.Single();
             var observed = target.DependsOn.ToDictionary(id => id, id =>
@@ -113,7 +125,7 @@ internal static class WorkerTests
         public void Select(long expected, Snapshot next)
         {
             if (next.Identity != Prior.Snapshot.Identity)
-                Assert.That(Published.Count == 4 && !PublishedEarly, "Activation before full publication.");
+                Assert.That(Published.Count == Publishing && !PublishedEarly, "Activation before full publication.");
             Installation.Select(expected, next);
         }
         public void SetBarrier(bool closed) => Installation.SetBarrier(closed);
@@ -125,34 +137,41 @@ internal static class WorkerTests
             CancellationToken cancellationToken = default, bool allowMissing = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Fault != "ci" || r != new HostedRepository(10, "sample", "engine"))
+            if (Publishing == 4 && (Fault != "ci" || r != new HostedRepository(10, "sample", "engine")))
                 throw new Exception("Unexpected CI repository.");
-            var engine = Repos["engine"];
+            var id = Binding.Members.Single(m => m.Repository == r).Member;
+            var git = Repos[id];
+            bool unchanged = Policy.Members.Single(m => m.Id == id).RetainRelease != null;
             if (method == HttpMethod.Post && path == "actions/workflows/51/dispatches")
             {
                 var payload = JsonSerializer.SerializeToElement(body);
                 string branch = payload.GetProperty("ref").GetString()!;
-                bool post = branch == "main";
-                Assert.That((post || branch == "delivery/test") && !Dispatched.Contains(branch) &&
-                    payload.GetProperty("inputs").GetProperty("stage").GetString() == (post ? "integrated" : "candidate")
-                    && engine.Pushed && engine.Merges == (post ? 1 : 0), "Wrong stage or duplicate workflow dispatch.");
+                bool post = payload.GetProperty("inputs").GetProperty("stage").GetString() == "integrated";
+                Assert.That(branch == (unchanged || post ? "main" : "delivery/test") &&
+                    !GateRuns.Any(x => x.Member == id && x.Post == post) &&
+                    git.Pushed == !unchanged && git.Merges == (post && !unchanged ? 1 : 0),
+                    "Wrong stage or duplicate workflow dispatch.");
                 Dispatched.Add(branch);
-                return JsonSerializer.SerializeToElement(new { workflow_run_id = post ? 72 : 71 });
+                int assigned = 71 + GateRuns.Count;
+                GateRuns.Add((id, post, assigned));
+                return JsonSerializer.SerializeToElement(new { workflow_run_id = assigned });
             }
             if (method != HttpMethod.Get) throw new Exception("Unexpected CI mutation.");
+            if (unchanged && path == "git/ref/heads/main")
+                return JsonSerializer.SerializeToElement(new { @ref = "refs/heads/main",
+                    @object = new { type = "commit", sha = Fault == "moved-base" ? Sha("late") : git.Head } });
             if (path == "actions/workflows/51")
                 return JsonSerializer.SerializeToElement(new { id = 51, path = Workflow, state = "active" });
-            if (path == $"contents/{Workflow}?ref={engine.Head}" || path == $"contents/{Workflow}?ref={engine.Result}")
+            if (path == $"contents/{Workflow}?ref={git.Head}" || path == $"contents/{Workflow}?ref={git.Result}")
                 return JsonSerializer.SerializeToElement(new { sha = Sha(Workflow) });
 
             // The source run stays addressable even after the simulated merge.
-            foreach (var branch in Dispatched)
+            foreach (var (_, post, run) in GateRuns.Where(g => g.Member == id))
             {
-                bool post = branch == "main";
-                int run = post ? 72 : 71;
-                string sha = post ? engine.Result : engine.Head;
-                string status = post || CandidatePassed ? "completed" : "in_progress";
-                string? conclusion = status == "completed" ? "success" : null;
+                string branch = unchanged || post ? "main" : "delivery/test";
+                string sha = post ? git.Result : git.Head;
+                string status = post || CandidatePassed || id != "engine" ? "completed" : "in_progress";
+                string? conclusion = status != "completed" ? null : Fault == "red" && id == "lib" ? "failure" : "success";
                 if (path == $"actions/runs/{run}")
                     return JsonSerializer.SerializeToElement(new
                     {
@@ -183,7 +202,7 @@ internal static class WorkerTests
     sealed class RemoteGit(Lab lab, string id, string basis, string head) : IHostedRepository
     {
         public readonly string Head = head;
-        public readonly string Result = Sha("real/" + id);
+        public readonly string Result = basis == head ? basis : Sha("real/" + id);
         public int Merges;
         public bool Pushed;
         public string? Undo;
@@ -193,7 +212,8 @@ internal static class WorkerTests
             => new(branch, topic, strategy, operation, basis, Head, [Head], [], Head, Sha("tree/" + id));
         public string Push(GitPlan p) { Pushed = true; return Head; }
         public GitObservation Observe(GitPlan p)
-            => new(Undo ?? (Merges == 0 ? basis : Result), Pushed ? Head : null, Pushed, Merges > 0, Undo != null, Undo);
+            => new(Undo ?? (Merges == 0 ? basis : Result), Pushed ? Head : null, Pushed, basis == Head || Merges > 0,
+                Undo != null, Undo);
         public Pull EnsurePull(GitPlan p) => pull = new("1", Head, basis, lab.Pending ? "pending" : "ready");
         public Pull? InspectPull(GitPlan p) => pull?.State == "pending" && !lab.Pending ? pull with { State = "ready" } : pull;
         public void CloseUnmerged(GitPlan p, Pull? expected)
@@ -223,9 +243,19 @@ internal static class WorkerTests
 
     sealed class Publisher(Lab lab) : IGitHubReleases
     {
-        public Release? CurrentRelease(Target m) => lab.Fault == "moved" && lab.Published.Contains(m.Id)
-            ? null : lab.Installation.CurrentRelease(m);
-        public Release? FindRelease(Target m, string version) => lab.Installation.FindRelease(m, version);
+        public Release? CurrentRelease(Target m)
+        {
+            var current = lab.Installation.CurrentRelease(m);
+            if (m.Id == "lib" && lab.Fault == "changed-tag" && lab.Published.Count > 0)
+                return current! with { Target = Sha("foreign") };
+            if (m.Id == "lib" && lab.Fault == "swapped") return current! with { Id = "another" };
+            return lab.Fault == "moved" && lab.Published.Contains(m.Id) ? null : current;
+        }
+        public Release? FindRelease(Target m, string version)
+        {
+            Assert.That(m.RetainRelease == null, "Retained member entered publication or compensation.");
+            return lab.Installation.FindRelease(m, version);
+        }
         public Release Prepare(Target m, Package p)
         {
             Assert.That(p.Commit == lab.Repos[m.Id].Result && lab.Published.Count == 0,
@@ -239,14 +269,18 @@ internal static class WorkerTests
         }
         public void Publish(Target m, Package p)
         {
-            if (lab.Prepared.Count != 4) lab.PublishedEarly = true;
+            if (lab.Prepared.Count != lab.Publishing) lab.PublishedEarly = true;
             if (lab.Published.Contains(m.Id)) return;
             if (lab.Fault == "second" && lab.Published.Count == 1) throw new RetryLater("Transport interruption.");
             lab.Installation.Publish(m,p);
             lab.Published.Add(m.Id);
             if (lab.Fault == "lost-publication") throw new RetryLater("Lost publication reply.");
         }
-        public void RestoreRelease(Target m, Package p, Release? prior) => lab.Installation.RestoreRelease(m, p, prior);
+        public void RestoreRelease(Target m, Package p, Release? prior)
+        {
+            Assert.That(m.RetainRelease == null, "Attempted to withdraw an existing release.");
+            lab.Installation.RestoreRelease(m, p, prior);
+        }
         public void VerifyRecovered(Target m, Package p, Release? prior, bool ticketRequired)
         {
             Wire.Require(!ticketRequired || lab.Prepared.ContainsKey(m.Id), "Missing publication receipt.");
@@ -464,8 +498,81 @@ internal static class WorkerTests
             "CLI workspace simulation must restore the exact approved snapshot.");
     }
 
+    static void RetainedReleases()
+    {
+        var lab = new Lab(cli: true, retain: true);
+        var lib = lab.Policy.Members.Single(m => m.Id == "lib");
+        var src = lab.Request.Sources.Single(s => s.Id == lib.Id);
+        foreach (var bad in new[] { src with { Head = Sha("moved") }, src with { Version = "2.0" } })
+        {
+            var request = lab.Request with { Sources = lab.Request.Sources.Select(s => s == src ? bad : s).ToArray() };
+            Assert.Reject<InvalidDataException>(() => Admission.Validate(lab.Policy, request, lab.Files));
+        }
+        foreach (var invalid in new[] { lib with { Checks = [], CiExemption = "skip" },
+            lib with { DependsOn = ["engine"] }, lib with { SourceBranch = "topic" },
+            lib with { RetainRelease = lib.RetainRelease! with { Tag = "v2.0" } } })
+            Assert.Reject<InvalidDataException>(() => Admission.Order(lab.Policy with
+            {
+                Members = lab.Policy.Members.Select(m => m.Id == lib.Id ? invalid : m).ToArray()
+            }));
+
+        using (var worker = lab.Start())
+        {
+            using var stop = new CancellationTokenSource();
+            Assert.Reject<OperationCanceledException>(() => worker.RunAsync("run", worker.Inspect().Digest,
+                stop.Token, new StopWhenWaiting(stop, "CI_PENDING")).GetAwaiter().GetResult());
+            var paused = worker.Inspect().Attempt!;
+            Assert.That(lab.GateRuns.Select(r => r.Member).SequenceEqual(["engine", "lib", "inspector"]) &&
+                paused.CiWaits!.Values.All(w => w.Member == "engine") && lab.Published.Count == 0,
+                "A pending producer must defer only its consumers and their clocks.");
+        }
+        lab.CandidatePassed = true;
+        var result = lab.Execute("resume");
+        Assert.That(result.Status == "COMPLETED", result.Status + " " + result.Error);
+        Assert.That(result.Integrated.Count == 4 && result.Releases.Count == 4 &&
+            result.Drafts?.Count == 2 && lab.Published.SequenceEqual(["engine", "editor"]) &&
+            lab.GateRuns.Count == 8, "Expected two publications and eight distinct workflow dispatches.");
+        foreach (var id in new[] { "lib", "inspector" })
+        {
+            var prior = lab.Prior.Snapshot.Packages[id];
+            var git = lab.Repos[id];
+            Assert.That(!git.Pushed && git.Merges == 0 && git.Head != prior.Commit &&
+                result.Checks["pre/" + id + "/0"].Single().Head == git.Head &&
+                result.Checks["post/" + id + "/0"].Single().Head == git.Head &&
+                Wire.Hash(result.Candidates[id]) == Wire.Hash(prior) &&
+                Wire.Hash(lab.Selected().Snapshot.Packages[id]) == Wire.Hash(prior) &&
+                Wire.Hash(result.Releases[id]) == Wire.Hash(result.PreviousReleases[id]),
+                "The selected tagged package must survive both CI gates unchanged.");
+        }
+        var undone = lab.Execute("rollback");
+        Assert.That(undone.Status == "ROLLED_BACK" && !lab.BarrierClosed() &&
+            lab.Selected().Snapshot.Identity == lab.Prior.Snapshot.Identity &&
+            lab.Repos["lib"].Undo == null && lab.Repos["inspector"].Undo == null &&
+            lab.Repos["engine"].Undo != null && lab.Repos["editor"].Undo != null,
+            "Rollback must only compensate changed members. " + undone.Error);
+
+        var swapped = new Lab("swapped", retain: true) { CandidatePassed = true };
+        Assert.That(swapped.Execute("run").Status == "BLOCKED" && swapped.Repos.Values.All(g => !g.Pushed),
+            "Release ID substitution must block before any push.");
+        var red = new Lab("red", retain: true) { CandidatePassed = true };
+        Assert.That(red.Execute("run").Status == "CI_FAILED" && red.GateRuns.Count == 2 &&
+            red.Repos.Values.All(g => g.Merges == 0), "Failed retained CI cannot admit dependents.");
+        var moved = new Lab("moved-base", retain: true) { CandidatePassed = true };
+        Assert.That(moved.Execute("run").Status == "BLOCKED" && moved.GateRuns.All(g => g.Member == "engine"),
+            "A changed retained ref must not dispatch a different revision.");
+        var changed = new Lab("changed-tag", retain: true) { CandidatePassed = true };
+        Assert.That(changed.Execute("run").Status == "RECOVERY_REQUIRED" && changed.Published.Count == 1,
+            "Tag drift after the first publication must stop the second.");
+        Assert.That(changed.Execute("rollback").Status == "RECOVERY_REQUIRED" && changed.BarrierClosed(),
+            "External tag drift must keep admission closed after compensation.");
+        changed.Fault = "";
+        Assert.That(changed.Execute("resume").Status == "ROLLED_BACK" && !changed.BarrierClosed(),
+            "Recheck existing releases before completing recovery.");
+    }
+
     public static void Run()
     {
+        RetainedReleases();
         var lab = new Lab();
         using var rsa = RSA.Create(2048);
         CheckAuthority(lab, rsa);

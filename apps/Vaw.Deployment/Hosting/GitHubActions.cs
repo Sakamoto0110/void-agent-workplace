@@ -1,14 +1,33 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Vaw.Deployment;
 
 // Persist run identity, not access tokens. Losing an acknowledgment must never
 // cause a second workflow dispatch or silently substitute another green run.
-internal sealed class GitHubActions(IGitHubApi api, HostedMember binding, long actorId, Store files, Request request)
+internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding, long actorId, Store files, Request request)
 {
     sealed record RunPin(string Key, long? Run, string? Preview, int Retry = 0, int MinimumAttempt = 1,
-        CheckRun[]? Retained = null);
+        CheckRun[]? Retained = null)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? HandoffSha256 { get; init; }
+    }
+
+    // Keep the exact field names and order of existing dispatch keys.
+    string PinKey(HostedWorkflow wf, bool integrated, string sha, string branch, string baseSha)
+        => Wire.Hash(new { request, binding.Repository, wf.Id, integrated, sha, branch, BaseSha = baseSha });
+
+    static string PinPath(string key) => $"Recovery/deployment/actions/{key}.json";
+
+    void CheckRevision(HostedWorkflow wf, string sha, CancellationToken ct)
+    {
+        var workflow = Get($"actions/workflows/{wf.Id}", ct);
+        Wire.Require(Id(workflow) == wf.Id && Text(workflow, "state") == "active" &&
+            Text(workflow, "path") == wf.Path &&
+            Text(Get($"contents/{wf.Path}?ref={sha}", ct), "sha") == wf.Blob, "Workflow revision changed.");
+    }
 
     static JsonElement Field(JsonElement item, string name)
         => item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var field)
@@ -90,24 +109,22 @@ internal sealed class GitHubActions(IGitHubApi api, HostedMember binding, long a
     }
 
     public CheckRun[] Observe(Target member, GitPlan plan, bool integrated, Pull? pull, int retry,
-        CheckRun[]? previous, CancellationToken ct)
+        CheckRun[]? previous, CancellationToken ct, HandoffContext? context = null)
     {
         Wire.Require(member.Id == binding.Member, "CI binding mismatch.");
+        Wire.Require(context != null || binding.Workflows.All(w => w.Handoff == null),
+            "A dependent dispatch requires completed checks from this phase.");
         List<CheckRun> checks = [];
-        foreach (var wf in binding.Workflows)
+        foreach (var wf in binding.Workflows.OrderBy(w => context?.Supplies(member.Id, w.Path) == true))
         {
             ct.ThrowIfCancellationRequested();
+            if (context?.Deferred(member, wf.Path, checks) == true) continue;
             var trigger = integrated ? wf.IntegratedEvent : wf.CandidateEvent;
             var sha = integrated ? plan.IntegratedSha : plan.SourceSha;
             var branch = integrated || plan.BaseSha == plan.SourceSha ? plan.BaseBranch : plan.TopicBranch;
-            var workflow = Get($"actions/workflows/{wf.Id}", ct);
-            Wire.Require(Id(workflow) == wf.Id && Text(workflow, "state") == "active" &&
-                Text(workflow, "path") == wf.Path &&
-                Text(Get($"contents/{wf.Path}?ref={sha}", ct), "sha") == wf.Blob, "Workflow revision changed.");
-            string PinKey(bool integrated) => Wire.Hash(new { request, binding.Repository, wf.Id, integrated,
-                sha, branch, plan.BaseSha });
-            string key = PinKey(integrated);
-            string path = $"Recovery/deployment/actions/{key}.json";
+            CheckRevision(wf, sha, ct);
+            string key = PinKey(wf, integrated, sha, branch, plan.BaseSha);
+            string path = PinPath(key);
             var pin = files.Exists(path) ? files.Read<RunPin>(path) : null;
             if (pin != null)
             {
@@ -122,23 +139,34 @@ internal sealed class GitHubActions(IGitHubApi api, HostedMember binding, long a
             }
             if (trigger == "workflow_dispatch")
             {
+                bool linked = wf.Handoff != null || context?.Supplies(member.Id, wf.Path) == true;
+                var candidate = integrated && (linked || plan.BaseSha == plan.SourceSha)
+                    ? CandidatePin(wf, plan) : null;
+                var handoff = wf.Handoff == null ? null : ResolveHandoff(context!, member, plan, wf, integrated,
+                    retry, pin, candidate, key, ct);
+                Wire.Require(handoff != null || pin?.HandoffSha256 == null, "Missing dispatch input binding.");
                 if (pin == null)
                 {
-                    var inputs = integrated ? wf.IntegratedInputs : wf.CandidateInputs;
+                    if (linked || member.RetainRelease != null) CheckDispatchRef(branch, sha, ct);
+                    var inputs = handoff?.Inputs ?? (integrated ? wf.IntegratedInputs : wf.CandidateInputs);
+                    var intent = new RunPin(key, null, null)
+                    {
+                        HandoffSha256 = Seal(handoff, null)
+                    };
                     var reply = api.SendWithIntent(binding.Repository, HttpMethod.Post,
                         $"actions/workflows/{wf.Id}/dispatches", new { @ref = branch, inputs },
-                        () => files.Put(path, new RunPin(key, null, null)), ct);
+                        () =>
+                        {
+                            if (handoff != null) files.Put(HandoffPath(wf, integrated), handoff);
+                            files.Put(path, intent);
+                        }, ct);
                     if (reply.ValueKind != JsonValueKind.Object) throw new Uncertain("No dispatch receipt.");
-                    pin = new(key, Id(reply, "workflow_run_id"), null);
+                    long runId = Id(reply, "workflow_run_id");
+                    pin = intent with { Run = runId, HandoffSha256 = Seal(handoff, runId) };
                     files.Put(path, pin, true);
                 }
-                if (integrated && plan.BaseSha == plan.SourceSha)
-                {
-                    var candidateKey = PinKey(false);
-                    var candidate = files.Read<RunPin>($"Recovery/deployment/actions/{candidateKey}.json");
-                    Wire.Require(candidate.Key == candidateKey && candidate.Run != null && candidate.Run != pin.Run,
-                        "The integrated gate needs a separate workflow dispatch.");
-                }
+                Wire.Require(candidate == null || candidate.Run != pin.Run,
+                    "The integrated gate needs a separate workflow dispatch.");
             }
             else
             {
@@ -187,63 +215,71 @@ internal sealed class GitHubActions(IGitHubApi api, HostedMember binding, long a
             }
             if (attempt > pin.MinimumAttempt || retry > pin.Retry)
                 files.Put(path, pin with { MinimumAttempt = attempt, Retry = retry }, true);
-            var jobs = List($"actions/runs/{pin.Run}/jobs?filter=latest", "jobs", ct).ToArray();
-            JsonElement[]? history = null;
-            foreach (var required in member.Checks.Where(c => c.Workflow == wf.Path))
-            {
-                var matches = jobs.Where(j => Text(j, "name") == required.Name).ToArray();
-                var priorRun = (previous ?? []).Concat(pin.Retained ?? []).FirstOrDefault(r =>
-                    r.Workflow == wf.Path && r.Name == required.Name &&
-                    r.Run == pin.Run!.Value.ToString(CultureInfo.InvariantCulture));
-                var prior = priorRun?.Hosted;
-                if (matches.Length == 0 && prior is { JobState: "success" } && priorRun!.Attempt < attempt)
-                {
-                    history ??= List($"actions/runs/{pin.Run}/jobs?filter=all", "jobs", ct).ToArray();
-                    matches = history.Any(j => Text(j, "name") == required.Name &&
-                        Field(j, "run_attempt").GetInt32() >= priorRun.Attempt && Id(j) != prior.JobId)
-                        ? [] : history.Where(j => Id(j) == prior.JobId).ToArray();
-                }
-                if (matches.Length == 0) continue;
-                Wire.Require(matches.Length == 1, "Ambiguous Actions job name.");
-                var job = matches[0];
-                var url = Text(job, "check_run_url");
-                var prefix = $"https://api.github.com/repos/{binding.Repository.FullName}/check-runs/";
-                if (!url.StartsWith(prefix, StringComparison.Ordinal) ||
-                    !long.TryParse(url[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out long checkId)
-                    || checkId < 1) throw new InvalidDataException("Untrusted Actions check URL.");
-                var check = Get($"check-runs/{checkId}", ct);
-                string checkedSha = Text(check, "head_sha");
-                var jobAttempt = Field(job, "run_attempt").GetInt32();
-                if (jobAttempt < attempt && !(prior is { JobState: "success" } &&
-                    prior.JobId == Id(job) && prior.CheckId == checkId)) continue;
-                Wire.Require(Id(job, "run_id") == pin.Run && Text(job, "head_sha") == sha &&
-                    jobAttempt > 0 && jobAttempt <= attempt && Id(check) == checkId &&
-                    Id(Field(check, "app")) == wf.PublisherId && Text(check, "name") == required.Name &&
-                    Id(Field(check, "check_suite")) == Id(run, "check_suite_id") &&
-                    (checkedSha == sha || checkedSha == preview), "Untrusted GitHub Actions job.");
-                var status = Text(job, "status");
-                var workflowStatus = Text(run, "status") == "completed" ? Text(run, "conclusion") : "running";
-                string jobStatus = status;
-                if (Text(check, "status") != status) continue;
-                if (status == "completed")
-                {
-                    status = jobStatus = Text(job, "conclusion");
-                    if (status != Text(check, "conclusion")) continue;
-                    if (status == "success") status = workflowStatus;
-                }
-                else if (status is not ("pending" or "queued" or "waiting" or "requested" or "in_progress"))
-                    throw new InvalidDataException("Unknown Actions job state.");
-                checks.Add(new(required.Name, required.Publisher, required.Workflow,
-                    pin.Run!.Value.ToString(CultureInfo.InvariantCulture), jobAttempt, sha, plan.BaseSha, status, url)
-                {
-                    QueuedAt = Timestamp(job, "created_at") ?? Timestamp(run, attempt == 1 ? "created_at" : "run_started_at"),
-                    StartedAt = jobStatus == "success" && status == "running" ?
-                        Timestamp(run, "run_started_at") : Timestamp(job, "started_at"),
-                    Hosted = new(binding.Repository.Id, wf.Id, Id(job), checkId, trigger, sha,
-                        checkedSha, preview, plan.TreeSha, attempt, workflowStatus, jobStatus)
-                });
-            }
+            checks.AddRange(ReadJobs(member.Checks.Where(c => c.Workflow == wf.Path), wf, pin, run, attempt,
+                sha, plan.BaseSha, plan.TreeSha, trigger, preview, previous, ct));
         }
         return checks.ToArray();
+    }
+
+    IEnumerable<CheckRun> ReadJobs(IEnumerable<CheckPolicy> expected, HostedWorkflow wf, RunPin pin, JsonElement run,
+        int attempt, string sha, string baseSha, string tree, string trigger, string? preview, CheckRun[]? previous,
+        CancellationToken ct)
+    {
+        var jobs = List($"actions/runs/{pin.Run}/jobs?filter=latest", "jobs", ct).ToArray();
+        JsonElement[]? history = null;
+        foreach (var required in expected)
+        {
+            var matches = jobs.Where(j => Text(j, "name") == required.Name).ToArray();
+            var priorRun = (previous ?? []).Concat(pin.Retained ?? []).FirstOrDefault(r =>
+                r.Workflow == wf.Path && r.Name == required.Name &&
+                r.Run == pin.Run!.Value.ToString(CultureInfo.InvariantCulture));
+            var prior = priorRun?.Hosted;
+            if (matches.Length == 0 && prior is { JobState: "success" } && priorRun!.Attempt < attempt)
+            {
+                history ??= List($"actions/runs/{pin.Run}/jobs?filter=all", "jobs", ct).ToArray();
+                matches = history.Any(j => Text(j, "name") == required.Name &&
+                    Field(j, "run_attempt").GetInt32() >= priorRun.Attempt && Id(j) != prior.JobId)
+                    ? [] : history.Where(j => Id(j) == prior.JobId).ToArray();
+            }
+            if (matches.Length == 0) continue;
+            Wire.Require(matches.Length == 1, "Ambiguous Actions job name.");
+            var job = matches[0];
+            var url = Text(job, "check_run_url");
+            var prefix = $"https://api.github.com/repos/{binding.Repository.FullName}/check-runs/";
+            if (!url.StartsWith(prefix, StringComparison.Ordinal) ||
+                !long.TryParse(url[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out long checkId)
+                || checkId < 1) throw new InvalidDataException("Untrusted Actions check URL.");
+            var check = Get($"check-runs/{checkId}", ct);
+            string checkedSha = Text(check, "head_sha");
+            var jobAttempt = Field(job, "run_attempt").GetInt32();
+            if (jobAttempt < attempt && !(prior is { JobState: "success" } &&
+                prior.JobId == Id(job) && prior.CheckId == checkId)) continue;
+            Wire.Require(Id(job, "run_id") == pin.Run && Text(job, "head_sha") == sha &&
+                jobAttempt > 0 && jobAttempt <= attempt && Id(check) == checkId &&
+                Id(Field(check, "app")) == wf.PublisherId && Text(check, "name") == required.Name &&
+                Id(Field(check, "check_suite")) == Id(run, "check_suite_id") &&
+                (checkedSha == sha || checkedSha == preview), "Untrusted GitHub Actions job.");
+            var status = Text(job, "status");
+            var workflowStatus = Text(run, "status") == "completed" ? Text(run, "conclusion") : "running";
+            string jobStatus = status;
+            if (Text(check, "status") != status) continue;
+            if (status == "completed")
+            {
+                status = jobStatus = Text(job, "conclusion");
+                if (status != Text(check, "conclusion")) continue;
+                if (status == "success") status = workflowStatus;
+            }
+            else if (status is not ("pending" or "queued" or "waiting" or "requested" or "in_progress"))
+                throw new InvalidDataException("Unknown Actions job state.");
+            yield return new(required.Name, required.Publisher, required.Workflow,
+                pin.Run!.Value.ToString(CultureInfo.InvariantCulture), jobAttempt, sha, baseSha, status, url)
+            {
+                QueuedAt = Timestamp(job, "created_at") ?? Timestamp(run, attempt == 1 ? "created_at" : "run_started_at"),
+                StartedAt = jobStatus == "success" && status == "running" ?
+                    Timestamp(run, "run_started_at") : Timestamp(job, "started_at"),
+                Hosted = new(binding.Repository.Id, wf.Id, Id(job), checkId, trigger, sha,
+                    checkedSha, preview, tree, attempt, workflowStatus, jobStatus)
+            };
+        }
     }
 }

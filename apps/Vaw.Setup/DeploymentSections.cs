@@ -109,8 +109,11 @@ internal sealed partial class DeploymentPanel
         return new[] { "Failed", "Timed out", "Cancelled", "Running", "Queued", "Pending", "Passed" }.First(results.Contains);
     }
 
-    private static string VisibilityLabel(JsonObject state, string id)
+    private static string VisibilityLabel(JsonObject state, JsonNode member)
     {
+        string id = member.Str("id");
+        if (member["retainRelease"] != null)
+            return state.Str("status") is "COMPLETED" or "ROLLED_BACK" ? "Retained" : "Keep existing";
         if (state.Str("status") == "ROLLED_BACK") return "Rolled back";
         return Value(state["releases"]?[id], "visibility", state["drafts"]?[id] != null ? "Draft" : "Unpublished");
     }
@@ -154,7 +157,7 @@ internal sealed partial class DeploymentPanel
                 Text(id, "Ink", 14, true),
                 Text(member.Strings("dependsOn").Length > 0 ? "←  " + Join(member, "dependsOn") : "Independent", "Muted", 13),
                 Text("CI   " + ci, "Ink", 13, true),
-                Text(VisibilityLabel(state, id), "Muted", 13)
+                Text(VisibilityLabel(state, member), "Muted", 13)
             };
             fields[2].Foreground = StatusBrush(ci);
             for (int i = 0; i < fields.Length; i++)
@@ -277,10 +280,16 @@ internal sealed partial class DeploymentPanel
         var release = state["releases"]?[id];
         var draft = state["drafts"]?[id];
         var prior = state["previousReleases"]?[id];
-        var body = Card(Releases, Value(member, "package", id), VisibilityLabel(state, id));
+        var body = Card(Releases, Value(member, "package", id), VisibilityLabel(state, member));
         Line(body, "Project", id);
         Line(body, "Previous version", Value(prior, "version", "No prior release"));
-        Line(body, "Candidate version", Value(state["candidates"]?[id], "version"));
+        if (member["retainRelease"] is { } pin)
+        {
+            Line(body, "Keep release", $"{Value(pin, "tag")}   ·   {Value(pin, "id")}");
+            Line(body, "Tagged commit", Value(pin, "commit"), true);
+            Line(body, "CI commit", Value(state["plans"]?[id], "sourceSha"), true);
+        }
+        else Line(body, "Candidate version", Value(state["candidates"]?[id], "version"));
         if (draft != null) Receipt("Draft receipt", draft);
         if (release != null) Receipt("Release receipt", release);
         void Receipt(string label, JsonNode proof)

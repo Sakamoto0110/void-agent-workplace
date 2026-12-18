@@ -24,6 +24,23 @@ In project mode one independent member is required. In workspace mode include al
 
 The installation supplies the provider and a shared durable store. The caller cannot inject providers in the CLI. A single writer and persistent reservations cover overlapping scopes. The append-only history records the full policy, membership, expected generation, source and integration plans, prior releases, check attempts, effect intents and confirmations. Reconcile a lost response by observing its destination. After a restart use the same attempt and verify its revision under the lease. Keep user checkouts, topic branches and later commits. Recover through scoped compensating commits, verified prior releases and another monotonic generation of the prior approved snapshot. Gate consumer access throughout partial activation. Uncertain effects, conflicts and revoked authority require explicit reconciliation. Never describe a withdrawal as revoking a download.
 
+### Keep a selected stable release in a workspace
+
+A workspace can validate every member while publishing only the changed packages. Append `retainRelease` after `ciWait` when present, otherwise after `ciExemption`. The field is optional. Omitting it preserves the previous wire format and all publication checks, even when source and base match.
+
+~~~json
+"retainRelease": {
+  "id": "1234567",
+  "tag": "v1.2.3",
+  "version": "1.2.3",
+  "commit": "0123456789abcdef0123456789abcdef01234567"
+}
+~~~
+
+The policy pins the published release ID, stable tag, version and tag commit. The request pins the entire prior snapshot, including the original tree, build proofs, resolved dependencies and asset digests. Use the selected version as the source version. Set the source and base branches to the same branch and the head and base SHA to its current tip. This tip can be ahead of the tag. Both CI phases must use that tip. The package keeps the original tagged commit and all of its verified bytes.
+
+At least one member must publish. A retained member needs explicit CI checks, can depend only on other retained packages and cannot supply a new artifact to a dependent workflow. The coordinator validates its prior proofs, includes it in both graphs and verifies the live release throughout promotion and recovery. It never rebuilds that package, writes Git refs, creates drafts, publishes, submits to a feed or withdraws its release. If an external actor changes a retained release during recovery, consumption stays closed until the original release is verified again.
+
 ## CI wait policy
 
 Every required check must pass on the exact candidate and again on the integrated commit. A member may append a complete `ciWait` object after `ciExemption`. Omission preserves existing policy bytes and selects these defaults, expressed in seconds.

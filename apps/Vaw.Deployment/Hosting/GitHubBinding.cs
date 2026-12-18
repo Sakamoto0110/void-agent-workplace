@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Vaw.Deployment;
@@ -9,6 +10,10 @@ internal sealed record HostedWorkflow(long Id, string Path, string Blob, long Pu
     string CandidateEvent, string IntegratedEvent, Dictionary<string,string> CandidateInputs,
     Dictionary<string,string> IntegratedInputs)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [System.Diagnostics.CodeAnalysis.DisallowNull]
+    public WorkflowHandoff? Handoff { get; init; }
+
     internal void Validate()
     {
         Wire.Require(Id > 0 && PublisherId > 0 &&
@@ -17,12 +22,17 @@ internal sealed record HostedWorkflow(long Id, string Path, string Blob, long Pu
             CandidateEvent is "pull_request" or "push" or "workflow_dispatch" &&
             IntegratedEvent is "push" or "workflow_dispatch", "Invalid workflow binding.");
         foreach (var (trigger, values) in new[] { (CandidateEvent, CandidateInputs), (IntegratedEvent, IntegratedInputs) })
-            Wire.Require((values.Count == 0 || trigger == "workflow_dispatch") && values.Count <= 25 &&
-                Wire.Bytes(values).Length <= 65535 &&
-                values.All(v => Regex.IsMatch(v.Key, @"\A[A-Za-z0-9_-]{1,80}\z") && v.Value != null &&
-                    v.Value.Length <= 4096 && !v.Value.Any(char.IsControl)),
-                "Invalid workflow inputs.");
+        {
+            Wire.Require(values.Count == 0 || trigger == "workflow_dispatch", "Invalid workflow inputs.");
+            ValidateInputs(values);
+        }
+        Handoff?.Validate(this);
     }
+
+    internal static void ValidateInputs(Dictionary<string,string> values) =>
+        Wire.Require(values.Count <= 25 && Wire.Bytes(values).Length <= 65535 &&
+            values.All(v => Regex.IsMatch(v.Key, @"\A[A-Za-z0-9_-]{1,80}\z") && v.Value != null &&
+                v.Value.Length <= 4096 && !v.Value.Any(char.IsControl)), "Invalid workflow inputs.");
 }
 
 internal sealed record HostedMember(string Member, HostedRepository Repository, HostedWorkflow[] Workflows,
@@ -69,6 +79,8 @@ internal sealed record GitHubBinding(string Contract, string Scope, string Clien
         {
             member.Repository.Validate();
             var target = policy.Members.Single(m => m.Id == member.Member);
+            Wire.Require(target.RetainRelease == null || member.FeedIdentity == null,
+                "Retained releases cannot publish to a feed.");
             Wire.Require(target.Remote == member.Repository.FullName &&
                 (member.FeedIdentity == null ? member.NuGetPackages.Count == 0 :
                     !string.IsNullOrWhiteSpace(member.FeedIdentity) && member.NuGetPackages.Count > 0),
@@ -80,6 +92,7 @@ internal sealed record GitHubBinding(string Contract, string Scope, string Clien
             foreach (var workflow in member.Workflows)
             {
                 workflow.Validate();
+                workflow.Handoff?.Producer(binding, policy, target);
                 Wire.Require(target.Checks.Where(c => c.Workflow == workflow.Path)
                     .All(c => c.Publisher == workflow.PublisherId.ToString(CultureInfo.InvariantCulture)),
                     "Untrusted hosted check publisher.");
