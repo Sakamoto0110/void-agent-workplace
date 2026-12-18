@@ -147,6 +147,16 @@ internal sealed class GitHubRepository : IHostedRepository
         return plan;
     }
 
+    // Reconcile a previously attempted create using independent reads. A PR on
+    // this fresh topic before the push is confirmed would have unknown ownership.
+    bool ReconcileTopic(GitPlan plan)
+    {
+        if (Topic(plan.TopicBranch) != plan.SourceSha || ReadCommit(plan.SourceSha).Tree != plan.TreeSha ||
+            FindPull(plan) != null) return false;
+        GitHubPacket.VerifyAdvertisement(plan, api.AdvertiseRefs(repository), expectTopic: true);
+        return true;
+    }
+
     public string Push(GitPlan plan)
     {
         Wire.Require(Base(plan) == plan.BaseSha &&
@@ -154,14 +164,17 @@ internal sealed class GitHubRepository : IHostedRepository
             plan.BaseSha != plan.SourceSha, "Hosted base or topic changed.");
         if (Topic(plan.TopicBranch) is { } tip)
         {
-            Wire.Require(tip == plan.SourceSha, "Another commit owns this topic.");
-            return tip;
+            Wire.Require(tip == plan.SourceSha && ReconcileTopic(plan), "Unverified existing deployment topic.");
         }
-        Wire.Require(source.Tree(plan.SourceSha) == plan.TreeSha &&
-            source.Commits(plan.BaseSha, plan.SourceSha, plan.Strategy == "rebase").SequenceEqual(plan.Commits),
-            "Source no longer matches the approved Git range.");
-        var request = GitHubPacket.Create(plan, api.AdvertiseRefs(repository), source.Pack(plan.BaseSha, plan.SourceSha));
-        GitHubPacket.Check(plan.TopicBranch, api.ReceivePack(repository, request));
+        else
+        {
+            Wire.Require(source.Tree(plan.SourceSha) == plan.TreeSha &&
+                source.Commits(plan.BaseSha, plan.SourceSha, plan.Strategy == "rebase").SequenceEqual(plan.Commits),
+                "Source no longer matches the approved Git range.");
+            var request = GitHubPacket.Create(plan, api.AdvertiseRefs(repository), source.Pack(plan.BaseSha, plan.SourceSha));
+            var response = api.ReceivePack(repository, request);
+            GitHubPacket.Check(plan.TopicBranch, response, () => ReconcileTopic(plan));
+        }
         Wire.Require(Topic(plan.TopicBranch) == plan.SourceSha && Base(plan) == plan.BaseSha,
             "GitHub topic push could not be verified.");
         return plan.SourceSha;

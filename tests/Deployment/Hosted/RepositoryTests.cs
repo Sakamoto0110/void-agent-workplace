@@ -37,6 +37,9 @@ internal static class RepositoryTests
         public bool WrongActor, WrongTree, WrongParent, Blocked, WrongIdentity, RemoveTopics, DriftOnRead, DriftAtPullLookup;
         public string Drop = "";
         public int Pushes, Merges, Pulls, Closes;
+        public int Advertisements, CommitReads;
+        public string? Report, TopicName;
+        public Action<Hub>? AfterCreate;
         public Dictionary<string, string> Topics = new();
         readonly Dictionary<string, (long Id, string Stamp)> requests = new();
         readonly Dictionary<string, string> merged = new();
@@ -55,9 +58,13 @@ internal static class RepositoryTests
             throw new Uncertain("Injected lost response");
         }
 
-        public byte[] AdvertiseRefs(HostedRepository repository, CancellationToken cancellationToken = default) =>
-            Bytes(Line("# service=git-receive-pack\n") + "0000" +
-                Line(Tip + " refs/heads/main\0report-status object-format=sha1\n") + "0000");
+        public byte[] AdvertiseRefs(HostedRepository repository, CancellationToken cancellationToken = default)
+        {
+            Advertisements++;
+            return Bytes(Line("# service=git-receive-pack\n") + "0000" +
+                Line(Tip + " refs/heads/main\0report-status object-format=sha1\n") +
+                string.Concat(Topics.Select(t => Line($"{t.Value} refs/heads/{t.Key}\n"))) + "0000");
+        }
 
         public byte[] ReceivePack(HostedRepository repository, byte[] request, CancellationToken cancellationToken = default)
         {
@@ -67,8 +74,12 @@ internal static class RepositoryTests
             Topics.Add(Branch, SourceSha);
             Pushes++;
             Lost("push");
-            return Bytes(Line("unpack ok\n") + Line("ok refs/heads/" + Branch + "\n") + "0000");
+            AfterCreate?.Invoke(this);
+            return Bytes(Report ?? Line("unpack ok\n") + Line("ok refs/heads/" + Branch + "\n") + "0000");
         }
+
+        public void ChangeSourceTree() => commits[SourceSha] = Commit(SourceSha, MiddleTree, [Middle]);
+        public void AddUnexpectedPull() => requests.Add(Branch, (1, "another operation"));
 
         public JsonElement Upload(HostedRepository repository, long releaseId, string name, Stream content,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -88,10 +99,11 @@ internal static class RepositoryTests
                 {
                     string branch = path["git/ref/heads/".Length..];
                     return Topics.TryGetValue(branch, out var sha)
-                        ? Json(new { @ref = "refs/heads/" + branch, @object = new { type = "commit", sha } }) : default;
+                        ? Json(new { @ref = "refs/heads/" + (TopicName ?? branch), @object = new { type = "commit", sha } }) : default;
                 }
                 if (path.StartsWith("git/commits/"))
                 {
+                    CommitReads++;
                     if (DriftOnRead) Tip = new('f', 40);
                     return commits[path["git/commits/".Length..]];
                 }
@@ -286,10 +298,71 @@ internal static class RepositoryTests
         Assert.Reject<InvalidDataException>(() => Open(approval).VerifyRecovered(confirmed));
     }
 
+    static void VerifyPushReports()
+    {
+        static string Push(Hub hub)
+        {
+            var repository = new GitHubRepository(hub, Repo, new Source(), 51);
+            var plan = repository.Prepare("main", Branch, SourceSha, "merge", "scope/delivery-1/project");
+            return repository.Push(plan);
+        }
+        var unpack = Line("unpack ok\n");
+        var ok = Line("ok refs/heads/" + Branch + "\n");
+        var rejected = Line("ng refs/heads/" + Branch + " private-server-message\n");
+        var normal = new Hub();
+        Assert.That(Push(normal) == SourceSha && normal.Pushes == 1 && normal.Advertisements == 1 &&
+            normal.CommitReads == 0, "Expected the ordinary receipt path.");
+
+        foreach (var report in new[] { "0000", unpack + "0000", unpack + ok + "00000000" })
+        {
+            var hub = new Hub { Report = report };
+            Assert.That(Push(hub) == SourceSha && hub.Pushes == 1 && hub.Advertisements == 2 &&
+                hub.CommitReads == 1 && hub.Pulls == 0, "A partial report requires independent proof and no second write.");
+        }
+        // The fixture creates the expected ref even for a negative or contradictory
+        // report. Its presence cannot turn an explicit refusal into a success.
+        foreach (var report in new[]
+        {
+            unpack + rejected + "0000", Line("unpack failed\n") + ok + "0000",
+            unpack + Line("ok refs/heads/other\n") + "0000", unpack + ok + rejected + "0000",
+            unpack + ok + ok + "0000", ok + unpack + "0000", unpack + ok,
+            unpack + "0000" + rejected + "0000", Line("unpack ok\n\n") + ok + "0000",
+            Line("unknown\n") + "0000", "00000000", "00000000000000000000"
+        })
+        {
+            var hub = new Hub { Report = report };
+            var error = Assert.Reject<Uncertain>(() => Push(hub));
+            Assert.That(!error.Message.Contains("private-server-message") && hub.Pushes == 1 &&
+                hub.CommitReads == 0 && hub.Advertisements == 1, "Unexpected report was exposed or reconciled.");
+        }
+        foreach (var report in new[] { "000", "000\0", "zzzz", "0002", unpack + "0000" + "0009bad", new string('0', 4097) })
+        {
+            var hub = new Hub { Report = report };
+            Assert.Reject<InvalidDataException>(() => Push(hub));
+            Assert.That(hub.Pushes == 1 && hub.CommitReads == 0, "Malformed response reached reconciliation.");
+        }
+        foreach (var fault in new Action<Hub>[] { h => h.Topics.Clear(), h => h.Topics[Branch] = Middle,
+            h => h.ChangeSourceTree() })
+        {
+            var hub = new Hub { Report = unpack + "0000", AfterCreate = fault };
+            Assert.Reject<Uncertain>(() => Push(hub));
+            Assert.That(hub.Pushes == 1 && hub.Pulls == 0, "Unconfirmed remote triggered another write.");
+        }
+        foreach (var fault in new Action<Hub>[] { h => h.TopicName = "other", h => h.WrongIdentity = true,
+            h => h.Protected = false, h => h.DriftAtPullLookup = true, h => h.AddUnexpectedPull(),
+            h => h.Topics.Add(Branch.ToUpperInvariant(), SourceSha), h => h.Topics.Add("MAIN", Original) })
+        {
+            var hub = new Hub { Report = unpack + "0000", AfterCreate = fault };
+            Assert.Reject<InvalidDataException>(() => Push(hub));
+            Assert.That(hub.Pushes == 1 && hub.Pulls == 0, "Unsafe reconciliation after a changed GitHub observation.");
+        }
+    }
+
     public static void Run()
     {
         VerifySource();
         VerifyUnprotectedBaseApproval();
+        VerifyPushReports();
         static GitHubRepository Open(Hub h) => new(h, Repo, new Source(), 51);
         static GitPlan Plan(Hub h, string strategy = "merge") =>
             Open(h).Prepare("main", Branch, SourceSha, strategy, "scope/delivery-1/project");
@@ -303,6 +376,7 @@ internal static class RepositoryTests
             {
                 hub.Drop = "push";
                 Assert.Reject<Uncertain>(() => Open(hub).Push(plan));
+                Assert.That(hub.Advertisements == 1 && hub.CommitReads == 0, "A lost transport response must remain uncertain.");
             }
             Assert.That(Open(hub).Push(plan) == SourceSha && hub.Pushes == 1, "Duplicate topic");
             hub.Drop = "pull";

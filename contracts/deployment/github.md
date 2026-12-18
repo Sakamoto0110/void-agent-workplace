@@ -99,6 +99,15 @@ The installation can supply reviewed release notes for each publishing member. S
 
 ## Recovery limits
 
+After a create-only push, a partial positive report with valid packet framing
+can trigger one read-only reconciliation. The remote topic and commit tree
+must match the approved plan. The Git advertisement must confirm the same
+topic and base without conflicting names. The host rechecks the repository,
+base and topic and rejects unexpected pull requests. A negative status, a
+different ref, an unknown record or invalid packet framing stops execution.
+Losing the transport response still requires a reviewed resume. Reconciliation
+never sends another pack.
+
 | Observation | Required response |
 | --- | --- |
 | Pending owned PR | Close only the recorded unmerged PR and verify its final state. Preserve topics, source branches and checkouts. |

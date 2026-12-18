@@ -152,17 +152,20 @@ internal static class GitHubPacket
         {
             Wire.Require(input.Length - pos >= 4, "Truncated Git response.");
             var hex = Encoding.ASCII.GetString(input, pos, 4);
-            Wire.Require(int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int size),
-                "Invalid Git packet length.");
+            // Numeric parsing alone also accepts trailing NULs, including a fake flush.
+            if (!hex.All(char.IsAsciiHexDigit) ||
+                !int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int size))
+                throw new InvalidDataException("Invalid Git packet length.");
             pos += 4;
             if (size == 0) { yield return null; continue; }
             Wire.Require(size is >= 4 and <= 65520 && size - 4 <= input.Length - pos, "Invalid Git packet.");
-            yield return Encoding.UTF8.GetString(input, pos, size - 4).TrimEnd('\n');
+            var line = Encoding.UTF8.GetString(input, pos, size - 4);
+            yield return line.EndsWith('\n') ? line[..^1] : line;
             pos += size - 4;
         }
     }
 
-    public static byte[] Create(GitPlan p, byte[] advertisement, byte[] pack)
+    public static void VerifyAdvertisement(GitPlan p, byte[] advertisement, bool expectTopic)
     {
         string topic = "refs/heads/" + Branch(p.TopicBranch);
         string target = "refs/heads/" + Branch(p.BaseBranch);
@@ -171,7 +174,7 @@ internal static class GitHubPacket
         {
             Wire.Require(lines.MoveNext() && lines.Current == "# service=git-receive-pack" &&
                 lines.MoveNext() && lines.Current == null, "Missing Git service declaration.");
-            bool first = true, sawBase = false, ended = false;
+            bool first = true, sawBase = false, sawTopic = false, ended = false;
             while (lines.MoveNext())
             {
                 if (lines.Current is not { } line) { ended = true; break; }
@@ -186,14 +189,25 @@ internal static class GitHubPacket
                     first = false;
                 }
                 var fields = pieces[0].Split(' ');
-                Wire.Require(fields.Length == 2 && !fields[1].Equals(topic, StringComparison.OrdinalIgnoreCase),
-                    "Deployment topic is no longer fresh.");
-                if (fields[1] != target) continue;
-                Wire.Require(!sawBase && fields[0] == Sha(p.BaseSha), "Git advertised another base.");
+                Wire.Require(fields.Length == 2, "Invalid Git ref.");
+                if (fields[1].Equals(topic, StringComparison.OrdinalIgnoreCase))
+                {
+                    Wire.Require(expectTopic && !sawTopic && fields[1] == topic && fields[0] == Sha(p.SourceSha),
+                        "Unexpected or ambiguous deployment topic.");
+                    sawTopic = true;
+                }
+                if (!fields[1].Equals(target, StringComparison.OrdinalIgnoreCase)) continue;
+                Wire.Require(!sawBase && fields[1] == target && fields[0] == Sha(p.BaseSha), "Git advertised another base.");
                 sawBase = true;
             }
-            Wire.Require(sawBase && ended && !lines.MoveNext(), "Incomplete Git advertisement.");
+            Wire.Require(sawBase && sawTopic == expectTopic && ended && !lines.MoveNext(), "Incomplete Git advertisement.");
         }
+    }
+
+    public static byte[] Create(GitPlan p, byte[] advertisement, byte[] pack)
+    {
+        VerifyAdvertisement(p, advertisement, expectTopic: false);
+        string topic = "refs/heads/" + Branch(p.TopicBranch);
         // Git SHA-1 pack checksum is a protocol integrity check, independent of the artifact digest.
         Wire.Require(pack.Length >= 32 && pack.AsSpan(0, 4).SequenceEqual("PACK"u8) &&
             SHA1.HashData(pack.AsSpan(0, pack.Length - 20)).AsSpan().SequenceEqual(pack.AsSpan(pack.Length - 20)),
@@ -206,9 +220,18 @@ internal static class GitHubPacket
         return result;
     }
 
-    public static void Check(string branch, byte[] response)
+    public static void Check(string branch, byte[] response, Func<bool>? reconcile = null)
     {
-        if (!Parse(response).SequenceEqual(["unpack ok", "ok refs/heads/" + Branch(branch), null]))
-            throw new Uncertain("GitHub receive-pack did not confirm this topic. Reconcile the remote ref.");
+        string expected = "ok refs/heads/" + Branch(branch);
+        // A successful HTTP exchange can have an incomplete report. Only a complete
+        // pkt-line stream with a prefix of our one positive status is reconcilable.
+        // Never discard an ng, another ref, an unknown record or a framing error.
+        Wire.Require(response.Length <= 4096, "Oversized Git receive-pack report.");
+        var lines = Parse(response).Take(5).ToArray();
+        if (lines is ["unpack ok", var topic, null] && topic == expected) return;
+        bool incomplete = lines is [null] or ["unpack ok", null];
+        bool extraFlush = lines is ["unpack ok", var reported, null, null] && reported == expected;
+        if ((incomplete || extraFlush) && reconcile?.Invoke() == true) return;
+        throw new Uncertain($"Unconfirmed Git receive-pack report ({response.Length} bytes). Reconcile the remote ref.");
     }
 }
