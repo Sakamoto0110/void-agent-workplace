@@ -278,6 +278,24 @@
       <Setter Property="Background" Value="{StaticResource Surface}"/>
       <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
       <Setter Property="Padding" Value="5"/>
+      <!-- The Windows template replaces the list background when an ancestor is disabled. -->
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+              <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}">
+                <ItemsPresenter/>
+              </ScrollViewer>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Opacity" Value=".8"/>
+        </Trigger>
+      </Style.Triggers>
     </Style>
     <Style TargetType="ListBoxItem">
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/>
@@ -360,7 +378,7 @@
                 <Path x:Name="Arrow" Data="M3,1 L8,6 L3,11" Stroke="{StaticResource Muted}" StrokeThickness="1.5" Width="12" Height="12" VerticalAlignment="Center"/>
               </StackPanel>
               <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                <TextBlock Text="{Binding Id}" Foreground="{StaticResource Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                 <TextBlock x:Name="Status" Text="{Binding StateLabel}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,1,0,0"/>
               </StackPanel>
             </DockPanel>

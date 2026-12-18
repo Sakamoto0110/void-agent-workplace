@@ -213,10 +213,11 @@ public partial class MainWindow
             dialog.Content = dock;
             if (dialog.ShowDialog() != true) return;
             var rules = fields.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToArray();
+            Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("policy", new { id = item.Id, path = item.Root, apply = true, token = policy.Str("token"), rules });
             InvalidateDiscovery();
             await RefreshAsync(item.Id);
             Status.Text = $"{item.Id}  ·  {result.Strings("effective").Length} effective restrictions saved";
-        });
+        }, loading: true);
     }
 }

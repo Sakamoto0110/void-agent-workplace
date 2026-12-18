@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         navigator = new ScopeNavigator(Installations, ScopeSearch, ScopeCount);
         InitializeMonitoring();
-        Loaded += async (_, _) => await RunAsync(StartAsync);
+        Loaded += async (_, _) => await RunAsync(StartAsync, loading: true);
     }
 
     private string Type => WorkspaceType.IsChecked == true ? "Workspace" : "Project";
@@ -47,18 +47,22 @@ public partial class MainWindow : Window
     private string[] Agents => new[] { CodexAgent.IsChecked == true ? "codex" : "", ClaudeAgent.IsChecked == true ? "claude" : "" }
         .Where(agent => agent.Length > 0).ToArray();
 
-    private async Task RunAsync(Func<Task> action)
+    private const string LoadingStatus = "Loading…";
+    private const string WorkingStatus = "Working…";
+    private bool ShowingProgress => Status.Text is LoadingStatus or WorkingStatus;
+
+    private async Task RunAsync(Func<Task> action, bool loading = false)
     {
         if (busy) return;
         busy = true;
         SetupPane.IsEnabled = InstalledPane.IsEnabled = McpPane.IsEnabled = false;
         AdvancedButton.IsEnabled = SettingsButton.IsEnabled = false;
         BusyIndicator.Visibility = Visibility.Visible;
-        Status.Text = "Working…";
+        Status.Text = loading ? LoadingStatus : WorkingStatus;
         try
         {
             await action();
-            if (Status.Text == "Working…") Status.Text = "Ready";
+            if (ShowingProgress) Status.Text = "Ready";
         }
         catch (Exception e)
         {
@@ -76,6 +80,7 @@ public partial class MainWindow : Window
 
     private async Task StartAsync()
     {
+        if (ShowingProgress) Status.Text = LoadingStatus;
         fresh = false;
         client = null;
         BridgeScopes.Children.Clear();
@@ -111,6 +116,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshAsync(string? select = null)
     {
+        if (ShowingProgress) Status.Text = LoadingStatus;
         string? id = select ?? Selected?.Id;
         fresh = false;
         UpdateInstallationDetails();
@@ -138,7 +144,7 @@ public partial class MainWindow : Window
             string selected = selection.Length > 0 ? $"  ·  Selected {selection}" : "";
             Status.Text = $"Inspection only  ·  VAW {answer.Str("version")}{selected}";
         }
-        else if (Status.Text == "Working…") Status.Text = $"VAW {answer.Str("version")}  ·  {Client.Runtime}";
+        else if (ShowingProgress) Status.Text = $"VAW {answer.Str("version")}  ·  {Client.Runtime}";
         UpdateInstallationDetails();
     }
 
@@ -264,10 +270,11 @@ public partial class MainWindow : Window
             TargetPath.Text = path;
     }
 
-    private async void Discover_Click(object sender, RoutedEventArgs e) => await RunAsync(() => DiscoverAsync());
+    private async void Discover_Click(object sender, RoutedEventArgs e) => await RunAsync(() => DiscoverAsync(), loading: true);
 
     private async Task DiscoverAsync(string[]? savedCapabilityVersions = null)
     {
+        if (ShowingProgress) Status.Text = LoadingStatus;
         Details.IsExpanded = false;
         SetupScroll.ScrollToTop();
         InvalidateDiscovery();
@@ -385,7 +392,7 @@ public partial class MainWindow : Window
             {
                 assistedBinding = (profile, local);
                 await DiscoverAsync();
-            });
+            }, loading: true);
             BindingOptions.Children.Add(button);
         }
     }
@@ -397,7 +404,7 @@ public partial class MainWindow : Window
     private async void UseRoot_Click(object sender, RoutedEventArgs e)
     {
         TargetPath.Text = gitRoot;
-        await RunAsync(() => DiscoverAsync());
+        await RunAsync(() => DiscoverAsync(), loading: true);
     }
 
     private async void InitGit_Click(object sender, RoutedEventArgs e)
@@ -417,7 +424,7 @@ public partial class MainWindow : Window
         if (WorkspaceMembers.SelectedItem is not WorkspaceFolder member) return;
         ProjectType.IsChecked = true;
         TargetPath.Text = member.Path;
-        await RunAsync(() => DiscoverAsync());
+        await RunAsync(() => DiscoverAsync(), loading: true);
     }
 
     private void GovernedProfiles_Click(object sender, RoutedEventArgs e)
@@ -454,13 +461,14 @@ public partial class MainWindow : Window
                 return;
             }
             if (!Dialogs.Review(this, "Review workspace member installation", summary, "Apply installation")) return;
+            Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("workspace-members-apply", new { path, activationId, members, agents, token = plan.Str("token") });
             await EnableBridgeAsync(EnableWorkspaceBridge.IsChecked == true, result.Str("id"), path);
             await RefreshAsync(result.Str("id"));
             MainTabs.SelectedItem = InstalledTab;
             Status.Text = "Workspace setup " + result.Str("status") + ".";
             Dialogs.Report(this, "Workspace installation receipts", result.Format());
-        });
+        }, loading: true);
     }
 
     private async void RegisterWorkspace_Click(object sender, RoutedEventArgs e)
@@ -688,7 +696,7 @@ public partial class MainWindow : Window
                         string access = "Reads: " + string.Join(", ", result.Strings("readContracts")) +
                             "\nWrites: " + string.Join(", ", result.Strings("writeContracts"));
                         Dialogs.Report(this, skill.Str("name"), access + "\n\n" + result.Str("content"));
-                    });
+                    }, loading: true);
                     DockPanel.SetDock(details, Dock.Right);
                     row.Children.Add(details);
                 }
@@ -821,7 +829,7 @@ public partial class MainWindow : Window
         Details.BringIntoView(new Rect(0, 0, 1, 1));
     }
 
-    private async void Preview_Click(object sender, RoutedEventArgs e) => await RunAsync(PreviewAsync);
+    private async void Preview_Click(object sender, RoutedEventArgs e) => await RunAsync(PreviewAsync, loading: true);
 
     private async Task PreviewAsync()
     {
@@ -884,7 +892,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private async void Refresh_Click(object sender, RoutedEventArgs e) => await RunAsync(() => RefreshAsync());
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await RunAsync(() => RefreshAsync(), loading: true);
     private Task EnableBridgeAsync(bool enable, string id, string root) => enable && id.Length != 0
         ? Task.Run(() => new BridgeStore(Client.Runtime).SetEnabled(id, root, true))
         : Task.CompletedTask;
@@ -941,7 +949,7 @@ public partial class MainWindow : Window
             ShowInstalledRows(InstalledSkills, members, skills: true);
             ConfigurationReview.Visibility = Visibility.Visible;
             Status.Text = $"{item.Id}  ·  Configuration loaded";
-        });
+        }, loading: true);
     }
 
     private void ShowInstalledRows(StackPanel panel, JsonNode[] members, bool skills)
@@ -977,7 +985,7 @@ public partial class MainWindow : Window
     private async void EditInstalledConfiguration_Click(object sender, RoutedEventArgs e)
     {
         if (Selected is { } item && editableConfiguration is { } configuration)
-            await RunAsync(() => EditProfileAsync(item, configuration));
+            await RunAsync(() => EditProfileAsync(item, configuration), loading: true);
     }
 
     private async Task EditProfileAsync(Installation item, JsonNode configuration)
@@ -1052,6 +1060,7 @@ public partial class MainWindow : Window
                 if (MessageBox.Show(this, $"Uninstall {item.Id}?\n\n{item.Root}\n{paths}\n\nGovernance is retained.",
                     "Review uninstall", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
             }
+            Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("removal", new
             {
                 id = item.Id, path = item.Root, purge, apply = true, phrase, confirmedPath, token = plan.Str("previewToken")
@@ -1060,7 +1069,7 @@ public partial class MainWindow : Window
             if (result.Str("status") is "deleted" or "purged" && bridgeWindows.TryGetValue(item.Id, out var window)) window.Close();
             await RefreshAsync(item.Id);
             Status.Text = $"{item.Id}  ·  {result.Str("status")}";
-        });
+        }, loading: true);
     }
 
     private async void Inventory_Click(object sender, RoutedEventArgs e)
@@ -1074,7 +1083,7 @@ public partial class MainWindow : Window
                 "\n\nBranches\n" + string.Join("\n", repo.Strings("branches")) +
                 (repo.Items("releases").Any() ? "\n\nWorktree release records\n" + repo["releases"].Format() : "")));
             Dialogs.Report(this, item.Id + " · Git inventory", summary.Length == 0 ? "No Git repositories found." : summary);
-        });
+        }, loading: true);
     }
 
     private async void Artifacts_Click(object sender, RoutedEventArgs e)
@@ -1084,7 +1093,7 @@ public partial class MainWindow : Window
         {
             var result = await Client.RequestAsync("artifacts", new { id = item.Id, path = item.Root, policy });
             Dialogs.Report(this, item.Id + " · artifact report", result.Format());
-        });
+        }, loading: true);
     }
 
     private void OpenBridge_Click(object sender, RoutedEventArgs e)

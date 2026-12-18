@@ -8,7 +8,7 @@ public partial class MainWindow
     private async void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (client is null) { Settings_Click(sender, e); return; }
-        if (!fresh) await RunAsync(() => RefreshAsync());
+        if (!fresh) await RunAsync(() => RefreshAsync(), loading: true);
         if (!fresh || Installations.ItemsSource is not Installation[] entries) return;
         var window = Dialogs.WindowFor(this, "VAW administration", 920, 675);
         window.MinWidth = 700;
@@ -83,7 +83,7 @@ public partial class MainWindow
                         if (HasProjectPlan) Customize_Click(new Button { Tag = "skills" }, e);
                     }
                     else throw new InvalidOperationException("This configuration requires workspace management or a verified installation receipt. Open Configuration for details.");
-                });
+                }, loading: true);
                 break;
         }
     }
