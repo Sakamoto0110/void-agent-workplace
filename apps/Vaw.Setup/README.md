@@ -12,11 +12,9 @@ Manage the Bridge from the main Setup window. Both tools ship together. Keep
 its own dependencies. Run `Vaw.Setup.exe --verify-package` to check WPF, SQLite
 and required companion files without opening the UI or connecting a client.
 
-For direct access from a source checkout, copy `Vaw.Setup.exe`, `Support/`,
-`bridge/`, `powershell/` and `runtime/` from the same verified package to
-`tools/`. Open `tools/Vaw.Setup.exe` directly. Keep `tools/vaw/` intact.
-The desktop copy is independent of shortcuts and does not update itself.
-Refresh all five items together when changing builds.
+For direct access from a source checkout, [build the installed tools](../../tools/README.md)
+and open `tools/Vaw.Setup.exe`. Rerun `tools/Build.ps1` to update the
+installation. The desktop copy is independent of shortcuts and build output.
 
 For deployment, select the source checkout in **Runtime settings** and use
 `tools/powershell/pwsh.exe` or PowerShell 7.5 or later from Program Files.
@@ -36,7 +34,9 @@ isolated desktop preferences or a disposable validation profile.
 The executable and its windows use the shared vD-Resources app icon
 (`neko-purple-light`).
 
-The build requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
+Use [`tools/Build.ps1`](../../tools/Build.ps1) to install all three tools
+in a clone. The separate command below produces a portable Setup and Bridge
+archive. It requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
 
 ```powershell
 pwsh -ExecutionPolicy Bypass -File ./apps/Publish-VawSetup.ps1 -Zip

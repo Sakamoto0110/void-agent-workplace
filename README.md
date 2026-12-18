@@ -18,6 +18,26 @@ Internal provenance always retains all four components.
 > session. Check both directions in [Diagnostics](apps/Vaw.Setup/README.md#pair-codex-and-claude)
 > before relying on a handoff.
 
+## Build the Windows tools
+
+On Windows x64, install Git for Windows, open a terminal at the root of a
+clean clone and run this command. Windows PowerShell 5.1 is enough to start.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build.ps1
+```
+
+Open **`tools\Vaw.Setup.exe`** when the build finishes. The script also
+installs the MCP Bridge and the deployment host. It verifies a portable
+PowerShell 7 for Setup and uses an available .NET 10 SDK. Missing dependencies
+are downloaded into the clone and checked against pinned hashes. The first
+build needs internet access for downloads and NuGet restore.
+
+Close these tools before rebuilding after a pull. Updates can change the
+deployment host digest. Review any installation that pins the previous host.
+The build never deploys a project or registers MCP clients.
+See [installed tools and recovery](tools/README.md) for paths and details.
+
 ## Ownership model
 
 The topology is capability-first:
@@ -320,9 +340,9 @@ and managing VAW project and workspace installations. It includes optional Git
 inventory, artifact reports, and a local MCP bridge for paired Codex and Claude
 conversations.
 
-Open `tools/Vaw.Setup.exe` directly on a machine with a [local installation](tools/README.md).
-Git excludes the installed binaries. For a fresh checkout, follow the
-[Windows build instructions](apps/Vaw.Setup/README.md#build).
+Git excludes installed binaries. [Build the tools](#build-the-windows-tools)
+for use in this checkout or [package Setup separately](apps/Vaw.Setup/README.md#build)
+for a portable distribution.
 
 ## Repository layout
 
@@ -337,7 +357,7 @@ version.json     canonical four-component VAW product version
 src/             deterministic PowerShell implementations
 scripts/         user-facing lifecycle commands
 apps/            source for the desktop client, Bridge and deployment host
-tools/           locally installed executables and supporting files
+tools/           build entry point, installed executables and supporting files
 tests/           generic synthetic and named-profile integration evidence
 docs/            current human-readable architecture and history
 projects/        ignored roots for independently versioned project families
