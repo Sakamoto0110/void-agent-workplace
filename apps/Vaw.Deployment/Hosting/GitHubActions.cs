@@ -64,8 +64,9 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
         throw new Uncertain("Incomplete GitHub Actions inventory.");
     }
 
-    string? Preview(GitPlan plan, Pull? pull, RunPin? pin, CancellationToken ct)
+    string? Preview(GitPlan plan, Pull? pull, RunPin? pin, CancellationToken ct, out RunPin? confirmedMerge)
     {
+        confirmedMerge = null;
         if (pull == null || !long.TryParse(pull.Number, NumberStyles.None, CultureInfo.InvariantCulture, out long number) ||
             number < 1) throw new InvalidDataException("PR workflow requires its admitted pull request.");
         var row = Get($"pulls/{number}", ct);
@@ -75,13 +76,27 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
             Id(Field(basis, "repo")) == binding.Repository.Id && Text(head, "sha") == plan.SourceSha &&
             Text(head, "ref") == plan.TopicBranch && Text(basis, "ref") == plan.BaseBranch,
             "CI pull request identity changed.");
-        // After integration, merge_commit_sha describes the actual result. The
-        // previously verified test merge is retained separately in the run pin.
+        // After integration GitHub reports the actual merge, not the test merge.
+        // Verify both against the original plan before reusing a run identity.
+        string sha;
         if (Field(row, "merged").GetBoolean())
-            return pin?.Preview ?? throw new Uncertain("Missing pre-merge CI evidence.");
-        Wire.Require(Text(basis, "sha") == plan.BaseSha && Text(row, "state") == "open", "PR base changed.");
-        if (Field(row, "merge_commit_sha").ValueKind == JsonValueKind.Null) return null;
-        var sha = GitHubRepository.Sha(Text(row, "merge_commit_sha"));
+        {
+            if (pin?.Run == null || pin.Preview == null) throw new Uncertain("Missing pre-merge CI evidence.");
+            string basisSha = Text(basis, "sha");
+            Wire.Require(pull.Head == plan.SourceSha && pull.Base == plan.BaseSha &&
+                Text(row, "state") == "closed" && Id(Field(row, "user")) == actorId &&
+                Id(Field(row, "merged_by")) == actorId && plan.IntegratedCommits.Length > 0 &&
+                plan.IntegratedCommits[^1] == plan.IntegratedSha && Text(row, "merge_commit_sha") == plan.IntegratedSha &&
+                (basisSha == plan.BaseSha || basisSha == plan.IntegratedSha), "CI merge identity changed.");
+            sha = GitHubRepository.Sha(pin.Preview);
+            confirmedMerge = pin;
+        }
+        else
+        {
+            Wire.Require(Text(basis, "sha") == plan.BaseSha && Text(row, "state") == "open", "PR base changed.");
+            if (Field(row, "merge_commit_sha").ValueKind == JsonValueKind.Null) return null;
+            sha = GitHubRepository.Sha(Text(row, "merge_commit_sha"));
+        }
         var commit = Get("git/commits/" + sha, ct);
         Wire.Require(Text(commit, "sha") == sha && Text(Field(commit, "tree"), "sha") == plan.TreeSha &&
             Field(commit, "parents").EnumerateArray().Select(p => Text(p, "sha"))
@@ -90,7 +105,8 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
         return sha;
     }
 
-    bool Matches(JsonElement run, HostedWorkflow workflow, string trigger, string branch, string sha, Pull? pull)
+    bool Matches(JsonElement run, HostedWorkflow workflow, string trigger, string branch, string sha, Pull? pull,
+        RunPin? confirmedMerge = null)
     {
         string path = Text(run, "path");
         if (Id(run, "workflow_id") != workflow.Id ||
@@ -101,7 +117,15 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
             Id(Field(run, "head_repository")) != binding.Repository.Id) return false;
         if (Id(Field(run, "actor")) != actorId ||
             Field(run, "run_attempt").GetInt32() > 1 && Id(Field(run, "triggering_actor")) != actorId) return false;
-        return trigger != "pull_request" || Field(run, "pull_requests").EnumerateArray().Any(p =>
+        if (trigger != "pull_request") return true;
+        var associations = Field(run, "pull_requests");
+        // GitHub can remove the PR association on closure. This exception cannot
+        // admit a new run or attempt, or override a conflicting association.
+        if (associations.GetArrayLength() == 0)
+            return confirmedMerge != null && confirmedMerge.Run == Id(run) &&
+                Field(run, "run_attempt").GetInt32() == confirmedMerge.MinimumAttempt &&
+                Text(run, "status") == "completed" && Text(run, "conclusion") == "success";
+        return associations.EnumerateArray().Any(p =>
             Id(p, "number").ToString(CultureInfo.InvariantCulture) == pull?.Number &&
             Text(Field(p, "head"), "sha") == sha && Text(Field(p, "base"), "sha") == pull!.Base &&
             Id(Field(Field(p, "head"), "repo")) == binding.Repository.Id &&
@@ -133,9 +157,10 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
                 if (pin.Run == null) throw new Uncertain("Reconcile the unacknowledged workflow dispatch.");
             }
             string? preview = null;
+            RunPin? confirmedMerge = null;
             if (trigger == "pull_request")
             {
-                preview = Preview(plan, pull, pin, ct);
+                preview = Preview(plan, pull, pin, ct, out confirmedMerge);
                 if (preview == null) continue;
             }
             if (trigger == "workflow_dispatch")
@@ -172,7 +197,8 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
             else
             {
                 var listing = $"actions/workflows/{wf.Id}/runs?head_sha={sha}&event={trigger}";
-                var candidates = List(listing, "workflow_runs", ct).Where(x => Matches(x, wf, trigger, branch, sha, pull))
+                var candidates = List(listing, "workflow_runs", ct)
+                    .Where(x => Matches(x, wf, trigger, branch, sha, pull, confirmedMerge))
                     .Take(2).ToArray();
                 if (candidates.Length == 0) continue;
                 Wire.Require(candidates.Length == 1, "Ambiguous workflow run for the candidate.");
@@ -185,7 +211,7 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
                 Wire.Require(pin.Run == candidate, "GitHub replaced the admitted workflow run.");
             }
             var run = Get($"actions/runs/{pin.Run}", ct);
-            Wire.Require(Id(run) == pin.Run && Matches(run, wf, trigger, branch, sha, pull),
+            Wire.Require(Id(run) == pin.Run && Matches(run, wf, trigger, branch, sha, pull, confirmedMerge),
                 "GitHub workflow result belongs to different inputs.");
             int attempt = Field(run, "run_attempt").GetInt32();
             Wire.Require(attempt > 0 && !string.IsNullOrWhiteSpace(Text(run, "status")), "Invalid run attempt.");

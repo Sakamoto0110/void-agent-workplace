@@ -24,7 +24,9 @@ internal static class ActionTests
         public string Fault = "";
         public int Attempt = 1, Dispatches, Retries, HistoryReads;
         public bool FirstFailed, Merged, Integrated, LatestOmitsA;
-        public bool BeforeJobs;
+        public bool BeforeJobs, OmitAssociations, OriginalBase;
+        public Pull? StoredPull;
+        public GitPlan? DeliveryPlan;
         public string WorkflowState = "completed";
         string Event => Integrated ? "workflow_dispatch" : trigger;
         string Sha => Integrated && Fault != "reuse" ? Merge : SourceSha;
@@ -41,13 +43,21 @@ internal static class ActionTests
             workflow.Validate();
             HostedMember binding = new("demo", Repo, [workflow], null, new());
             GitHubActions provider = new(this, binding, 23, store, Request);
-            var plan = Fault == "reuse" ? Plan with { BaseSha = SourceSha, IntegratedSha = SourceSha } : Plan;
-            return provider.Observe(Member, plan, Integrated, new("9", SourceSha, Basis, Merged ? "merged" : "open"),
+            var plan = Fault == "reuse" ? Plan with { BaseSha = SourceSha, IntegratedSha = SourceSha } : DeliveryPlan ?? Plan;
+            var pull = StoredPull ?? new("9", SourceSha, Basis, Merged ? "merged" : "open");
+            return provider.Observe(Member, plan, Integrated, pull,
                 retry, previous, CancellationToken.None, pending: pending);
         }
 
         static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
-        static object Side(string sha, string branch) => new { sha, @ref = branch, repo = new { id = Repo.Id } };
+        static object Side(string sha, string branch, bool foreign = false) =>
+            new { sha, @ref = branch, repo = new { id = foreign ? 12 : Repo.Id } };
+        object[] Associations(bool detail)
+        {
+            bool wrong = detail ? Fault == "pull" : Fault == "list-pull";
+            if (OmitAssociations && !wrong) return [];
+            return [new { number = wrong ? 10 : 9, head = Side(SourceSha, Topic), @base = Side(Basis, "main") }];
+        }
         object Run(int id, bool detail = false) => new
         {
             id, workflow_id = 51, path = detail && Fault == "run-path" ? Workflow + "@other" : Workflow,
@@ -55,11 +65,10 @@ internal static class ActionTests
             repository = new { id = Repo.Id }, head_repository = new { id = detail && Fault == "fork" ? 12 : Repo.Id },
             actor = new { id = detail && Fault == "actor" ? 24 : 23 },
             triggering_actor = new { id = detail && Fault == "trigger" ? 24 : 23 },
-            pull_requests = new[] { new { number = detail && Fault == "pull" ? 10 : 9,
-                head = Side(SourceSha, Topic), @base = Side(Basis, "main") } },
-            run_attempt = Attempt, check_suite_id = 65, status = WorkflowState,
+            pull_requests = Associations(detail),
+            run_attempt = Attempt, check_suite_id = 65, status = detail && Fault == "active-detail" ? "in_progress" : WorkflowState,
             created_at = "2026-12-01T12:59:00Z", run_started_at = Fault == "no-start" ? null : "2026-12-01T13:00:00Z",
-            conclusion = Failed ? "failure" : "success"
+            conclusion = Failed || detail && Fault == "failed-detail" ? "failure" : "success"
         };
 
         object Job(string name, int attempt)
@@ -101,9 +110,12 @@ internal static class ActionTests
             if (path == $"contents/{Workflow}?ref={Sha}") return Json(new { sha = Fault == "blob" ? Tree : Blob });
             if (path == "pulls/9") return Json(new
             {
-                number = 9, head = Side(SourceSha, Topic), @base = Side(Merged ? Merge : Basis, "main"),
-                merged = Merged, state = Merged ? "closed" : "open",
-                merge_commit_sha = Merged ? Merge : Fault == "pending" ? null : Preview
+                number = Fault == "pr-number" ? 10 : 9,
+                head = Side(Fault == "pr-head" ? Tree : SourceSha, Topic, Fault == "pr-fork"),
+                @base = Side(Fault == "pr-base" ? Tree : Merged && !OriginalBase ? Merge : Basis, "main", Fault == "pr-repo"),
+                user = new { id = Fault == "author" ? 24 : 23 }, merged_by = new { id = Fault == "merger" ? 24 : 23 },
+                merged = Merged, state = Merged && Fault != "not-closed" ? "closed" : "open",
+                merge_commit_sha = Fault == "wrong-merge" ? Blob : Merged ? Merge : Fault == "pending" ? null : Preview
             });
             if (path == "git/commits/" + Preview) return Json(new
             {
@@ -117,7 +129,7 @@ internal static class ActionTests
                 object[] rows = Fault == "ambiguous" ? [Run(71), Run(73)] : [Run(Fault == "replace" ? 73 : RunId)];
                 return Json(new { total_count = rows.Length + (Fault == "truncated" ? 1 : 0), workflow_runs = rows });
             }
-            if (path == $"actions/runs/{RunId}") return Json(Run(RunId, true));
+            if (path == $"actions/runs/{RunId}") return Json(Run(Fault == "replace-detail" ? 73 : RunId, true));
             if (path == $"actions/runs/{RunId}/jobs?filter=latest" + page ||
                 path == $"actions/runs/{RunId}/jobs?filter=all" + page)
             {
@@ -193,9 +205,79 @@ internal static class ActionTests
             "A previously observed job that disappeared must not get a workflow extension.");
     }
 
+    static void MergedPullReadback()
+    {
+        // The coordinator keeps the pre-merge Pull while replacing the provisional
+        // GitPlan. GitHub may then omit pull_requests from both Actions endpoints.
+        // No prior retry exists, so the repeated observation must use the stored pin.
+        var ready = new Pull("9", SourceSha, Basis, "ready");
+        var provisional = Plan with { IntegratedCommits = [], IntegratedSha = SourceSha };
+        var server = new Server { StoredPull = ready, DeliveryPlan = provisional };
+        var checks = server.Observe();
+        Assert.That(checks.Length == 2 && checks.All(c => c.Run == "71" && c.State == "success" &&
+            c.Hosted?.PreviewSha == Preview && c.Hosted.CheckedSha == Preview), "Pin the associated PR before merge.");
+        server.OmitAssociations = true;
+
+        // An unrelated listing can yield no candidates. Invalid evidence can
+        // instead be rejected explicitly, but must never produce a check.
+        void Refuse(string reason)
+        {
+            CheckRun[] result;
+            try { result = server.Observe(); }
+            catch (InvalidDataException) { result = []; }
+            Assert.That(result.Length == 0, "Accepted missing PR association with " + reason);
+        }
+
+        server.DeliveryPlan = Plan;
+        Refuse("an open pull request");
+        server.Merged = true;
+        server.OriginalBase = true;
+        server.DeliveryPlan = provisional;
+        Refuse("a provisional plan");
+        server.DeliveryPlan = Plan with { IntegratedCommits = [Blob] };
+        Refuse("an unrecorded integration commit");
+        server.DeliveryPlan = Plan;
+        Assert.Reject<Uncertain>(() => new Server
+        {
+            StoredPull = ready, Merged = true, OmitAssociations = true, DeliveryPlan = Plan
+        }.Observe(previous: checks));
+        foreach (bool original in new[] { true, false })
+        {
+            server.OriginalBase = original;
+            Assert.That(server.Observe().SequenceEqual(checks),
+                "A confirmed merge must preserve the exact pinned run, preview and jobs.");
+        }
+
+        server.StoredPull = ready with { Head = Tree };
+        Refuse("a different stored head");
+        server.StoredPull = ready with { Base = Tree };
+        Refuse("a different stored base");
+        server.StoredPull = ready;
+        server.WorkflowState = "in_progress";
+        Refuse("an unfinished run");
+        server.WorkflowState = "completed";
+        server.FirstFailed = true;
+        Refuse("a failed run");
+        server.FirstFailed = false;
+        server.Attempt = 2;
+        Refuse("a different attempt");
+        server.Attempt = 1;
+        foreach (string fault in new[] { "pull", "list-pull", "replace", "replace-detail", "active-detail", "failed-detail",
+            "pr-number", "pr-head", "pr-base", "pr-fork", "pr-repo", "not-closed", "author", "merger", "wrong-merge",
+            "tree", "parents", "actor", "head", "fork", "app", "suite", "checked-sha" })
+        {
+            server.Fault = fault;
+            Refuse(fault);
+        }
+        server.Fault = "";
+        Assert.That(server.Observe().SequenceEqual(checks) && server.Dispatches == 0 && server.Retries == 0,
+            "Readback must preserve the original evidence without dispatching or rerunning.");
+    }
+
     public static void Run()
     {
         WorkflowPrerequisites();
+        MergedPullReadback();
         var pr = new Server { Fault = "pending" };
         Assert.That(pr.Observe().Length == 0, "A missing preview commit is pending.");
         pr.Fault = "";
