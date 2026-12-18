@@ -5,6 +5,12 @@ Open `Vaw.Setup.exe` from the extracted portable package. The package includes
 VAW, the bridge and PowerShell 7.6.9. Git for Windows must be available on
 `PATH`. Keep the runtime at a stable location after registering installations.
 
+The portable build bundles the managed and native libraries into two compressed
+executables, one for Setup and one for the independently launched Bridge. Keep
+`Support`, `runtime`, `powershell` and `bridge` beside Setup. PowerShell retains
+its own dependencies. Run `Vaw.Setup.exe --verify-package` to check WPF, SQLite
+and required companion files without opening the UI or connecting a client.
+
 Use **Runtime settings** to select an existing VAW root or another PowerShell
 7.5+ executable. The installation list caches its last verified results when the
 runtime is unavailable. The installation index and receipts remain in VAW.
@@ -203,7 +209,7 @@ for disaster recovery.
 ```powershell
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder>
 python ./apps/Vaw.Setup.Tests/control-smoke.py <portable-package-folder>
-pwsh -File ./apps/Vaw.Setup.Tests/mcp-control-smoke.ps1 -SetupAssembly <portable-package-folder>/Vaw.Setup.dll -BridgeExecutable <portable-package-folder>/bridge/Vaw.Bridge.exe
+pwsh -File ./apps/Vaw.Setup.Tests/mcp-control-smoke.ps1 -SetupAssembly ./apps/Vaw.Setup/bin/Release/net10.0-windows/win-x64/Vaw.Setup.dll -BridgeExecutable <portable-package-folder>/bridge/Vaw.Bridge.exe
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder>
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -AdjustSelection
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -Management

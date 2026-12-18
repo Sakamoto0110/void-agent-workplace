@@ -13,6 +13,6 @@
     <Resource Include="assets/neko-purple-light.ico" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <Compile Include="../Vaw.Bridge/BridgeStore*.cs" Link="%(Filename)%(Extension)" />
-    <Content Include="Support/*.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Support/*.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

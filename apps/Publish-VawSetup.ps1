@@ -41,10 +41,16 @@ if ((Get-FileHash -LiteralPath $PowerShellArchive).Hash -ne $checksum) {
     throw "Portable PowerShell archive '$PowerShellArchive' differs from the published SHA-256."
 }
 
-& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Setup/Vaw.Setup.csproj') -c Release -r win-x64 --self-contained "-p:Version=$version" -o $output
+$bundle = @('-c','Release','-r','win-x64','--self-contained',"-p:Version=$version",
+    '-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true','-p:DebugType=embedded')
+& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Setup/Vaw.Setup.csproj') @bundle -o $output
 if ($LASTEXITCODE) { throw 'VAW Setup publish failed.' }
-& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Bridge/Vaw.Bridge.csproj') -c Release -r win-x64 --self-contained "-p:Version=$version" -o (Join-Path $output 'bridge')
+& dotnet publish (Join-Path $PSScriptRoot 'Vaw.Bridge/Vaw.Bridge.csproj') @bundle -o (Join-Path $output 'bridge')
 if ($LASTEXITCODE) { throw 'VAW Bridge publish failed.' }
+foreach ($folder in $output,(Join-Path $output 'bridge')) {
+    if (Get-ChildItem -LiteralPath $folder -Filter '*.dll' -File) { throw "Loose DLL in $folder." }
+}
 Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath (Join-Path $output 'powershell')
 
 $runtime = Join-Path $output 'runtime'
@@ -82,12 +88,16 @@ foreach ($marker in $protections.Keys) {
 $bundledVersion = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
 if ($bundledVersion -cne $version) { throw 'The runtime version changed during packaging.' }
 if ($IsWindows) {
-    foreach ($file in 'Vaw.Setup.exe','Vaw.Setup.dll','bridge/Vaw.Bridge.exe','bridge/Vaw.Bridge.dll') {
+    foreach ($file in 'Vaw.Setup.exe','bridge/Vaw.Bridge.exe') {
         $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output $file))
         if ($info.FileVersion -cne $version -or ($info.ProductVersion -split '[+]', 2)[0] -cne $version) {
             throw "The version of '$file' differs from the bundled VAW runtime."
         }
     }
+    $check = Start-Process -FilePath (Join-Path $output 'Vaw.Setup.exe') -ArgumentList '--verify-package' -WindowStyle Hidden -Wait -PassThru
+    if ($check.ExitCode -ne 0) { throw "Bundled Setup check failed ($($check.ExitCode))." }
+    $null = & (Join-Path $output 'bridge/Vaw.Bridge.exe') --version
+    if ($LASTEXITCODE) { throw 'Bundled Bridge check failed.' }
 }
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Vaw.Setup/README.md') -Destination (Join-Path $output 'README.md')

@@ -138,8 +138,15 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
               SamePath(parent.FullName, Path.Combine(runtime, "tools", "vaw", "windows-x64")))) return false;
         var app = new FileInfo(Path.Combine(build.FullName, "Vaw.Setup.exe"));
         var server = new FileInfo(Path.Combine(folder.FullName, "Vaw.Bridge.dll"));
-        FileSystemInfo[] members = [parent, build, folder, file, app, server];
-        return members.All(item => item.Exists && !item.Attributes.HasFlag(FileAttributes.ReparsePoint));
+        FileSystemInfo[] members = [parent, build, folder, file, app];
+        if (!members.All(item => item.Exists && !item.Attributes.HasFlag(FileAttributes.ReparsePoint))) return false;
+        if (server.Exists) return !server.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        // A single-file sibling has no managed DLL next to its app host.
+        // Verify the identities and matching build stamp without executing it.
+        var bridgeInfo = System.Diagnostics.FileVersionInfo.GetVersionInfo(file.FullName);
+        var setupInfo = System.Diagnostics.FileVersionInfo.GetVersionInfo(app.FullName);
+        return bridgeInfo.ProductName == "Vaw.Bridge" && setupInfo.ProductName == "Vaw.Setup" &&
+            !string.IsNullOrEmpty(bridgeInfo.ProductVersion) && bridgeInfo.ProductVersion == setupInfo.ProductVersion;
     }
 
     private static bool SamePath(string? path, string expected)
