@@ -72,6 +72,9 @@ static async Task VerifyRegistration(Store source, Invocation call, string shell
         info.Environment[name] = Environment.GetEnvironmentVariable(name);
     info.Environment["PATH"] = string.Join(';', Environment.SystemDirectory, Path.GetDirectoryName(shell),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd"));
+    // The registration reader calls bare "git". A clean PowerShell process can
+    // otherwise miss git.exe and report every workspace member as stale.
+    info.Environment["PATHEXT"] = ".EXE";
     foreach (var item in new[] { "-NoProfile", "-NonInteractive", "-File", source.Resolve("vaw.ps1"),
         "deployment", "status", "-RepositoryPath", call.Selected })
         info.ArgumentList.Add(item);
