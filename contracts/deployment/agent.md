@@ -76,3 +76,14 @@ At `AWAITING_APPROVAL`, run `deployment prepare -Operation resume` with the same
 ## Installing the host
 
 Publish [Vaw.Deployment.Agent](../../apps/Vaw.Deployment.Agent/Vaw.Deployment.Agent.csproj) for win-x64 from the reviewed revision. Select its single executable with [Install-DeploymentHost.ps1](../../operations/Install-DeploymentHost.ps1) at the source root. The selector in `registry/deployment-host/current.json` pins the full revision and SHA-256. Keep the previous executable available for inspection. Switching hosts changes the review digest and grants no new authority.
+
+Selector version 2 identifies `tools/vaw/deployment/win-x64/Vaw.Deployment.Agent.exe`.
+The reader verifies the embedded revision and file digest. Version 1 resolves
+only its original revision directory during migration. A missing or mismatched
+selection blocks execution. There is no automatic fallback.
+
+On replacement, provide the reviewed prior selector digest. The installer
+retains the preceding executable and exact selector in
+`recovery/deployment-host/previous/`. Inspect both files before recovery.
+If a switch is interrupted, preserve pending files and reconcile both pairs
+before selecting a verified build. An archived executable grants no authority.

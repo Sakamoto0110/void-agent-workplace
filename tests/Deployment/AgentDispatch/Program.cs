@@ -9,6 +9,22 @@ void Denied(string label, Action test)
     { checks++; return; }
     throw new Exception($"Accepted {label}.");
 }
+if (args is [var installedShell])
+{
+    var installed = Path.GetFullPath(installedShell);
+    var runtime = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(installed)!, "../.."));
+    Wire.Require(AgentInstallation.TrustedShell(installed, runtime) == installed, "Installed shell refused.");
+    var other = Directory.CreateTempSubdirectory("vaw-shell-");
+    try
+    {
+        Denied("another installation's shell", () => AgentInstallation.TrustedShell(installed, other.FullName));
+        var path = Path.Combine(other.FullName, "tools", "powershell", "pwsh.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "different binary");
+        Denied("substituted installed shell", () => AgentInstallation.TrustedShell(path, other.FullName));
+    }
+    finally { other.Delete(true); }
+}
 foreach (bool workspace in new[] { true, false })
 {
     var test = Directory.CreateTempSubdirectory("vaw-dispatch-").FullName;

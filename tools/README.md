@@ -10,12 +10,12 @@ deletes ignored files can remove an installation.
 | `Vaw.Setup.exe` | Desktop application. Run `.\Vaw.Setup.exe --verify-package` to check the local copy without opening the UI. |
 | `Support/`, `runtime/`, `powershell/` | Backend scripts, portable runtime and shell shipped with this build. |
 | `bridge/Vaw.Bridge.exe` | MCP server started by a client with its role and VAW root. Manage it from **MCP** in Setup. |
-| `vaw/windows-x64/` | Versioned packages. Runtime settings, client registrations and project review scripts may reference different versions. |
-| `vaw/deployment/` | Deployment hosts selected by revision and checksum. Keep the active and previous hosts available. |
+| `vaw/deployment/win-x64/Vaw.Deployment.Agent.exe` | The single deployment host. The runtime checks its source revision and SHA-256 against the active selector. |
 | `vaw/dotnet/` | Local SDK used for builds. |
 
-Before removing an older package, check **Runtime settings**, MCP client
-registrations, running processes and project bindings. Deployment requires a
-trusted PowerShell path even when the desktop copy passes its package check.
+Use `powershell/pwsh.exe` in **Runtime settings** and `bridge/Vaw.Bridge.exe`
+in MCP client registrations. The [host installer](../operations/Install-DeploymentHost.ps1)
+preserves the previous binary and its selector in
+`recovery/deployment-host/previous/` under the VAW root. No client runs that copy.
 Follow the [Setup instructions](../apps/Vaw.Setup/README.md) to refresh the
 desktop copy. A normal rebuild under `apps/` leaves installed files unchanged.

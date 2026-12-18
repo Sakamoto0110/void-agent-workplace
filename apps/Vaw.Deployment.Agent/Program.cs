@@ -29,9 +29,11 @@ try
     }
     var source = new Store(call.Runtime);
     var current = source.Read<HostPin>("registry/deployment-host/current.json");
-    Wire.Require(current.SchemaVersion == 1 && Wire.Commit(current.Revision) && current.Revision.Length == 40 &&
-        Environment.ProcessPath == source.Resolve($"tools/vaw/deployment/win-x64/{current.Revision}/Vaw.Deployment.Agent.exe")
-        && Wire.FileHash(Environment.ProcessPath) == current.Sha256, "The registered agent host changed.");
+    Wire.Require(current.SchemaVersion == 2 && Wire.Commit(current.Revision) && current.Revision.Length == 40 &&
+        Environment.ProcessPath == source.Resolve("tools/vaw/deployment/win-x64/Vaw.Deployment.Agent.exe") &&
+        System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath)
+            .ProductVersion?.EndsWith("+" + current.Revision, StringComparison.Ordinal) == true &&
+        Wire.FileHash(Environment.ProcessPath) == current.Sha256, "The registered agent host changed.");
     var shell = AgentInstallation.TrustedShell(call.Shell, source.Root);
     var dispatch = new Dispatch(call.Runtime, call.Owner, call.Selected, call.Operation,
         session.AccountId.Value, call.PolicyPath, call.RequestPath);

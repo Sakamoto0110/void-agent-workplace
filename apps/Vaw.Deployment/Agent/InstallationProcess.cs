@@ -23,6 +23,7 @@ public sealed partial class AgentInstallation
         var relative = Path.GetRelativePath(portable, path).Split(Path.DirectorySeparatorChar);
         Wire.Require(File.Exists(path) && (programFiles.Length > 0 &&
             path.StartsWith(programFiles + @"\", StringComparison.OrdinalIgnoreCase) ||
+            InstalledSetupShell.Matches(runtime, path) ||
             relative is [var version, "powershell", "pwsh.exe"] &&
             version.StartsWith("VAW-Setup-", StringComparison.Ordinal) && version == version.Trim() && !version.EndsWith('.')),
             "The shell must come from Program Files or the selected runtime's Setup package.");

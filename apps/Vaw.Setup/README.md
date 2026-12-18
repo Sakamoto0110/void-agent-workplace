@@ -19,10 +19,11 @@ The desktop copy is independent of shortcuts and does not update itself.
 Refresh all five items together when changing builds.
 
 For deployment, select the source checkout in **Runtime settings** and use
-PowerShell 7.5 or later from Program Files or the installed package at
-`tools/vaw/windows-x64/VAW-Setup-<build>/powershell/pwsh.exe`. The deployment
-host checks the shell location. The fallback copy in `tools/powershell/`
-supports ordinary Setup operations only.
+`tools/powershell/pwsh.exe` or PowerShell 7.5 or later from Program Files.
+The panel and host check the path and the bundled PowerShell 7.6.9 executable
+digest. When updating the bundle, review the new hash in
+[InstalledSetupShell.cs](../Vaw.Deployment/Hosting/InstalledSetupShell.cs).
+Use `tools/bridge/Vaw.Bridge.exe` for local client registrations.
 
 Use **Runtime settings** to select an existing VAW root or another PowerShell
 7.5+ executable. The installation list caches its last verified results when the
@@ -41,6 +42,9 @@ The build requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
 pwsh -ExecutionPolicy Bypass -File ./apps/Publish-VawSetup.ps1 -Zip
 ```
 
+The default staging directory is `apps/Vaw.Setup/bin/publish/VAW-Setup-<timestamp>/`.
+Install the verified package in `tools/` before registering clients. Build cleanup
+may remove the staging directory.
 The script verifies the version-specific PowerShell archive against the checksum
 from [the PowerShell release](https://github.com/PowerShell/PowerShell/releases/tag/v7.6.9).
 It accepts a previously downloaded copy with `-PowerShellArchive`. The output is

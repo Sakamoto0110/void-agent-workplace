@@ -9,7 +9,8 @@ The development checkout, selected runtime and installed adapter packages have i
 | Location | Owner and contents | Recovery check |
 | --- | --- | --- |
 | `src/`, `apps/`, `contracts/`, `tests/` | Git owns the implementation, distribution recipe, contracts and fixtures | Build an isolated candidate from an identified revision |
-| `tools/vaw/windows-x64/` | Each published directory contains one portable UI, Bridge, shell and private runtime | Rebuild or restore that release and verify launcher, runtime and client role separately |
+| `tools/` | One installed Setup with its Bridge, shell, backend and portable runtime | Verify the package, client registrations and configured shell together |
+| `tools/vaw/deployment/win-x64/` | One agent host selected by `registry/deployment-host/current.json` | Verify the revision and SHA-256. Find the previous pair in `recovery/deployment-host/previous/` |
 | `mcp/bridge.sqlite` | The Bridge owns SQLite, retention and the WAL family | Capture committed frames, verify integrity and foreign keys and rehearse a restore without clients |
 | `mcp/exports/` | Private, filtered history | Never use a filtered export to recover pairing authority |
 | `profiles/<id>/` | Private definition, composition and adapter registry with a common identity and revision | Restore all three documents and check the project pointer. Only the two generic templates are distributed |

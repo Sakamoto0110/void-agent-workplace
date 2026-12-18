@@ -14,10 +14,19 @@ function Get-VawDeploymentHost {
     }
     Assert-OrdinaryHostFile $record
     $pin=Get-Content -LiteralPath $record -Raw | ConvertFrom-Json -AsHashtable
-    if ($pin.schemaVersion -ne 1 -or $pin.revision -cnotmatch '\A[0-9a-f]{40}\z' -or $pin.sha256 -cnotmatch '\A[0-9a-f]{64}\z') {throw 'Invalid agent host selector.'}
-    $exe=Join-Path $source "tools/vaw/deployment/win-x64/$($pin.revision)/Vaw.Deployment.Agent.exe"
+    if ($pin.schemaVersion -isnot [long] -or $pin.schemaVersion -notin 1,2 -or
+        $pin.revision -isnot [string] -or $pin.revision -cnotmatch '\A[0-9a-f]{40}\z' -or
+        $pin.sha256 -isnot [string] -or $pin.sha256 -cnotmatch '\A[0-9a-f]{64}\z') {throw 'Invalid agent host selector.'}
+    $dir=Join-Path $source 'tools/vaw/deployment/win-x64'
+    # A v1 selection can still be inspected and migrated. Never search for a fallback.
+    if ($pin.schemaVersion -eq 1) { $dir=Join-Path $dir $pin.revision }
+    $exe=Join-Path $dir 'Vaw.Deployment.Agent.exe'
     Assert-OrdinaryHostFile $exe
     if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ine $pin.sha256) {throw 'Agent host changed.'}
+    if ($pin.schemaVersion -eq 2 -and
+        [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -cnotlike "*+$($pin.revision)") {
+        throw 'Agent host revision changed.'
+    }
     return $exe
 }
 

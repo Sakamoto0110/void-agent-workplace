@@ -152,12 +152,13 @@ internal sealed class DeploymentHost(VawClient client, Installation scope)
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var portable = Path.Combine(client.Runtime, "tools", "vaw", "windows-x64");
         var relative = Path.GetRelativePath(portable, path).Split(Path.DirectorySeparatorChar);
+        RegularPath(path);
         if (!VawClient.IsVawRoot(client.Runtime) || File.Exists(Path.Combine(client.Runtime, "scripts/runtime/version.json")) ||
             !Path.GetFileName(path).Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase) ||
             !(programs.Length > 0 && path.StartsWith(programs + @"\", StringComparison.OrdinalIgnoreCase) ||
+              Vaw.Deployment.InstalledSetupShell.Matches(client.Runtime, path) ||
               relative is [var version, "powershell", "pwsh.exe"] && version.StartsWith("VAW-Setup-", StringComparison.Ordinal)))
             throw new InvalidOperationException("Select the source VAW installation and its trusted PowerShell 7 executable.");
-        RegularPath(path);
         RegularPath(Path.Combine(client.Runtime, "vaw.ps1"));
         RegularPath(Path.Combine(client.Runtime, "scripts/deployment.ps1"));
         RegularPath(Path.Combine(client.Runtime, "operations/deployment-host.ps1"));

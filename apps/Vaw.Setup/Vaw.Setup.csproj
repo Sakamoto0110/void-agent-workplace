@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <Compile Include="../Vaw.Bridge/BridgeStore*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Vaw.Deployment/Hosting/GitHubCliSession.cs" Link="GitHubCliSession.cs" />
+    <Compile Include="../Vaw.Deployment/Hosting/InstalledSetupShell.cs" Link="InstalledSetupShell.cs" />
     <Content Include="Support/*.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

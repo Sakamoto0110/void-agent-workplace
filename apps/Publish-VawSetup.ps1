@@ -13,7 +13,8 @@ if ($version -isnot [string] -or $version -cnotmatch '^(?:0|[1-9][0-9]*)(?:\.(?:
     throw 'A four-component VAW product version is required.'
 }
 if (!$OutputRoot) {
-    $OutputRoot = Join-Path $root ('tools/vaw/windows-x64/VAW-Setup-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+    # Publishing stages a portable package. Installing it is a separate choice.
+    $OutputRoot = Join-Path $PSScriptRoot ('Vaw.Setup/bin/publish/VAW-Setup-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 }
 $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw "The output already exists: '$output'." }
