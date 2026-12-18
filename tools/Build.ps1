@@ -11,7 +11,7 @@ if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
 }
 if ($root -match '(^|[\\/])\.local([\\/]|$)') { throw 'Build from a permanent VAW checkout outside .local.' }
 if (!(Test-Path -LiteralPath "$root/.git")) { throw 'Run this script from a Git clone of VAW.' }
-$git = (Get-Command git.exe -CommandType Application -ErrorAction Stop).Source
+$git = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $revision = & $git -C $root rev-parse --verify HEAD
 if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the VAW commit.' }
 $changes = & $git -C $root status --porcelain
