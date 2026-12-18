@@ -20,8 +20,9 @@ Internal provenance always retains all four components.
 
 ## Build the Windows tools
 
-On Windows x64, install Git for Windows, open a terminal at the root of a
-clean clone and run this command. Windows PowerShell 5.1 is enough to start.
+On Windows x64, install Git for Windows and double-click **`tools\Build.bat`**
+in a clean clone. The window stays open so you can read the result.
+To build from a terminal, run the same script from the root of the clone.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build.ps1

@@ -1,8 +1,10 @@
 # Installed VAW tools
 
-From the root of a clean Windows x64 Git clone, run the following command.
-Keep the checkout outside `.local` and use a permanent directory without
-links or junctions.
+Double-click **`Build.bat`** in this folder to run `Build.ps1` with Windows
+PowerShell 5.1. The window waits for a keypress after success or failure.
+Use a clean Windows x64 Git clone in a permanent directory outside `.local`
+without links or junctions. From a terminal at the clone root, run the following
+command for the same build.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build.ps1
