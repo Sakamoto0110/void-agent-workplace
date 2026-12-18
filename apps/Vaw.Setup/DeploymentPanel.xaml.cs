@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Vaw.Deployment;
 
 namespace Vaw.Setup;
 
@@ -25,12 +26,20 @@ internal sealed partial class DeploymentPanel : UserControl
 
     public DeploymentPanel(Installation scope, string subject, bool inspectionOnly,
         Func<string, object, Task<JsonObject>> request, Func<string, string, bool> confirm)
+        : this(scope, subject, inspectionOnly, request, confirm,
+            stop => Task.Run(() => GitHubCliSession.CheckAsync(stop), stop), SignInAsync) { }
+
+    internal DeploymentPanel(Installation scope, string subject, bool inspectionOnly,
+        Func<string, object, Task<JsonObject>> request, Func<string, string, bool> confirm,
+        Func<CancellationToken, Task<GitHubCliStatus>> checkGitHub, Func<CancellationToken, Task> signIn)
     {
         InitializeComponent();
         this.scope = scope;
         this.inspectionOnly = inspectionOnly;
         this.request = request;
         this.confirm = confirm;
+        this.checkGitHub = checkGitHub;
+        this.signIn = signIn;
         commands = [Retry, Resume, Abort, Rollback];
         Subject.Text = (scope.Type == "workspace" ? "Workspace" : "Project") + "   /   " +
             scope.Id + (subject == scope.Id ? "" : "   /   " + subject);
@@ -41,6 +50,7 @@ internal sealed partial class DeploymentPanel : UserControl
         {
             journalTimer.Stop();
             lifetime++;
+            gitHubCheck?.Cancel();
             current = null;
             LockControls(true);
         };

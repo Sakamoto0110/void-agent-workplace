@@ -11,7 +11,8 @@ function Initialize-DeploymentPanelTest([string]$AssemblyPath) {
     $script:summary = ''
 }
 
-function New-DeploymentPanelTest($Target,[bool]$InspectionOnly,[scriptblock]$Backend) {
+function New-DeploymentPanelTest($Target,[bool]$InspectionOnly,[scriptblock]$Backend,
+                                 [Delegate]$CheckGitHub,[Delegate]$SignIn) {
     $script:testBackend = $Backend
     $json = [Text.Json.Nodes.JsonNode]::Parse(($Target | ConvertTo-Json -Depth 5 -Compress))
     $row = $script:installation.GetMethod('From').Invoke($null,[object[]]@(,$json))
@@ -29,7 +30,11 @@ function New-DeploymentPanelTest($Target,[bool]$InspectionOnly,[scriptblock]$Bac
         $script:summary = $details
         return $script:approve
     }
-    $panel = [Activator]::CreateInstance($script:panelType,[object[]]@($row,$Target.id,$InspectionOnly,$request,$confirm))
+    $constructor = [object[]]@($row,$Target.id,$InspectionOnly,$request,$confirm)
+    $panel = if ($CheckGitHub -and $SignIn) {
+        [Activator]::CreateInstance($script:panelType,[Reflection.BindingFlags]'Instance,NonPublic',$null,
+            ($constructor + @($CheckGitHub,$SignIn)),$null)
+    } else { [Activator]::CreateInstance($script:panelType,$constructor) }
     [void]$panel.RefreshAsync().GetAwaiter().GetResult()
     return $panel
 }

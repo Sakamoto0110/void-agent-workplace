@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace Vaw.Deployment;
 
-// The trusted host supplies a signing handle and an immutable repository allowlist.
+// The trusted host selects one identity mode and an immutable repository allowlist.
 // A live transport has no authority unless the installation bound it to an attempt.
 internal sealed class GitHubTransport : IGitHubApi, IDisposable
 {
@@ -18,7 +18,9 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     const int MaxReply = 16 * 1024 * 1024;
     readonly string issuer;
     readonly long installation;
-    readonly RSA signingKey;
+    readonly RSA? signingKey;
+    readonly long? cliAccount;
+    readonly Func<CancellationToken,string>? cliToken;
     readonly TimeProvider clock;
     readonly HttpClient client;
     readonly HostedAuthority? authority;
@@ -50,11 +52,26 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, HostedAuthority? authority = null)
         => new(clientId, installationId, appKey, repositories, clock, new Fixture(respond), authority);
 
-    GitHubTransport(string clientId, long installationId, RSA appKey,
-        IEnumerable<HostedRepository> repositories, TimeProvider time, Fixture? fixture, HostedAuthority? authority)
+    internal static GitHubTransport Cli(long accountId, IEnumerable<HostedRepository> repositories, HostedAuthority authority)
+        => new("", 0, null, repositories, TimeProvider.System, null, authority, accountId, ReadCliToken);
+
+    internal static GitHubTransport OfflineCli(long accountId, IEnumerable<HostedRepository> repositories,
+        TimeProvider clock, Func<CancellationToken,string> credential,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, HostedAuthority? authority = null)
+        => new("", 0, null, repositories, clock, new Fixture(respond), authority, accountId, credential);
+
+    GitHubTransport(string clientId, long installationId, RSA? appKey,
+        IEnumerable<HostedRepository> repositories, TimeProvider time, Fixture? fixture, HostedAuthority? authority,
+        long? cliAccount = null, Func<CancellationToken,string>? cliToken = null)
     {
-        Wire.Require(Regex.IsMatch(clientId, @"\A[a-zA-Z0-9_.-]{1,128}\z") &&
-            installationId > 0 && appKey.KeySize >= 2048, "Invalid GitHub App identity.");
+        if (cliAccount == null)
+            Wire.Require(Regex.IsMatch(clientId, @"\A[a-zA-Z0-9_.-]{1,128}\z") &&
+                installationId > 0 && appKey?.KeySize >= 2048 && cliToken == null, "Invalid GitHub App identity.");
+        else
+            Wire.Require(cliAccount > 0 && appKey == null && installationId == 0 && clientId == "" &&
+                cliToken != null && (authority != null || fixture != null), "Invalid GitHub CLI identity.");
+        this.cliAccount = cliAccount;
+        this.cliToken = cliToken;
         issuer = clientId;
         installation = installationId;
         signingKey = appKey;
@@ -103,7 +120,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         var input = header + "." + claims;
         try
         {
-            var signature = signingKey.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
+            var signature = signingKey!.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256,
                 RSASignaturePadding.Pkcs1);
             return input + "." + Base64Url.EncodeToString(signature);
         }
@@ -150,6 +167,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     Credential Mint(HostedRepository repository, string permission, bool write, CancellationToken token)
     {
         Recheck();
+        if (cliToken != null) return VerifyCli(repository, cliToken(token), token);
         var grants = new Dictionary<string, string> { ["metadata"] = "read", [permission] = write ? "write" : "read" };
         using var message = Message(HttpMethod.Post, $"{Api}app/installations/{installation}/access_tokens", Jwt());
         message.Content = Content(JsonSerializer.SerializeToUtf8Bytes(new
@@ -177,6 +195,53 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
         { throw new UnauthorizedAccessException("Incomplete GitHub installation token proof."); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    static string ReadCliToken(CancellationToken stop)
+    {
+        try
+        {
+            var command = GitHubCliSession.StartInfo(false, "auth", "token", "--hostname", "github.com")
+                ?? throw new UnauthorizedAccessException("Install GitHub CLI for Windows.");
+            var (code, output, _) = GitHubCliSession.ReadAsync(command, stop).GetAwaiter().GetResult();
+            if (code == 0) return output.TrimEnd('\r', '\n');
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            throw new UnauthorizedAccessException("Could not access the GitHub CLI session.");
+        }
+        throw new UnauthorizedAccessException("Sign in to GitHub CLI for github.com.");
+    }
+
+    // Unlike an App installation token, a CLI credential may cover other accounts'
+    // resources. Verify this very credential, not a prior sign-in check, against
+    // the two pinned numeric IDs before sending it to the approved destination.
+    Credential VerifyCli(HostedRepository repository, string secret, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(secret) || secret.Length > 8192 ||
+            !Regex.IsMatch(secret, @"\A[A-Za-z0-9_.~+/-]+=*\z"))
+            throw new UnauthorizedAccessException("Invalid GitHub CLI credential.");
+        JsonElement Read(string path)
+        {
+            using var message = Message(HttpMethod.Get, Api + path, secret);
+            return Parse(Exchange(message, false, false, token), false);
+        }
+        try
+        {
+            var user = Read("user");
+            if (user.GetProperty("id").GetInt64() != cliAccount || user.GetProperty("type").GetString() != "User")
+                throw new UnauthorizedAccessException("GitHub CLI account differs from the approved identity.");
+            var repo = Read("repos/" + repository.FullName);
+            if (repo.GetProperty("id").GetInt64() != repository.Id ||
+                repo.GetProperty("full_name").GetString() != repository.FullName)
+                throw new UnauthorizedAccessException("GitHub CLI repository differs from the approved destination.");
+            // Reads may reuse verification for at most a minute (two-minute
+            // refresh margin). Every mutation independently verifies the session.
+            return new Credential(secret, clock.GetUtcNow().AddMinutes(3));
+        }
+        catch (Expired) { throw new UnauthorizedAccessException("GitHub CLI authentication expired."); }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
+        { throw new UnauthorizedAccessException("Incomplete GitHub CLI identity proof."); }
     }
 
     static JsonElement Parse(byte[] bytes, bool write)
@@ -211,7 +276,10 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
                 var key = (repository.Id, permission, write);
                 for (int attempt = 0; ; attempt++)
                 {
-                    if (!cache.TryGetValue(key, out var credential) ||
+                    Credential credential;
+                    if (cliToken != null && write)
+                        credential = Mint(repository, permission, true, deadline.Token);
+                    else if (!cache.TryGetValue(key, out credential!) ||
                         credential.Expires <= clock.GetUtcNow().AddMinutes(2))
                         cache[key] = credential = Mint(repository, permission, write, deadline.Token);
                     using var message = Message(method, url, credential.Value, gitMime);
@@ -228,7 +296,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
                     catch (Expired)
                     {
                         cache.Remove(key);
-                        if (write || attempt != 0) throw new UnauthorizedAccessException("GitHub installation token rejected.");
+                        if (write || attempt != 0) throw new UnauthorizedAccessException("GitHub credential rejected.");
                     }
                 }
             }

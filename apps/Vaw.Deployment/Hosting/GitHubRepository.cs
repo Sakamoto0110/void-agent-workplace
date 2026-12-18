@@ -28,7 +28,7 @@ internal sealed class GitHubRepository : IHostedRepository
         UnprotectedBaseApproval? approval = null)
     {
         repository.Validate();
-        Wire.Require(actorId > 0, "Missing GitHub App bot identity.");
+        Wire.Require(actorId > 0, "Missing GitHub actor identity.");
         if (approval != null)
         {
             Wire.Require(approval.Repository == repository && !string.IsNullOrWhiteSpace(approval.OperationId),

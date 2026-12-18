@@ -83,6 +83,17 @@ review the installed choices. **Activity** opens the history for the selected
 path. Workspace-managed profiles show who controls them. In inspection mode
 the panel keeps profile editing disabled.
 
+Choose **Advanced** → **Deployments** to check the active GitHub CLI account
+on github.com. Setup checks once when you open the panel. Use **Check sign-in**
+after switching accounts. Automatic journal refreshes only read local records.
+If GitHub CLI is missing, install it in its standard Windows Program Files location.
+When signed out, choose **Sign in with browser** and follow the prompts in the
+GitHub CLI window, or run `gh auth login --hostname github.com --web` in a terminal.
+Setup verifies the account after the CLI window closes. The
+[GitHub CLI sign-in flow](https://cli.github.com/manual/gh_auth_login) manages
+credentials. Setup displays the account name and keeps deployment actions
+read-only. Agents still need approval for the specific operation.
+
 Choose **Edit profile** to review skills for each adapter. For a standalone project,
 Setup can add supported capabilities to a narrow profile. The review lists
 the additions before Apply. Existing selections are preserved. The two

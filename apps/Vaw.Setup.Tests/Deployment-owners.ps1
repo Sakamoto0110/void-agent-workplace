@@ -20,7 +20,9 @@ foreach ($name in $Id) {
     if ($LASTEXITCODE -or $view.scope -cne $name -or $view.localBinding.ownerId -cne $name -or
         $view.localBinding.state -cne 'bound' -or $cli.localBinding.state -cne 'bound' -or
         $cli.localBinding.ownerId -cne $name -or $cli.held -isnot [bool] -or $view.held -isnot [bool] -or
-        $cli.held -ne $view.held -or $view.canMutate -ne $false -or $cli.canMutate -ne $false -or
+        $cli.held -ne $view.held -or $view.canMutate -isnot [bool] -or $view.canMutate -or
+        $cli.canMutate -isnot [bool] -or $cli.canMutate -or
+        $view.hostedExecution -cnotin 'held','not_configured','github_cli' -or
         $view.hostedExecution -cne $cli.hostedExecution -or (Compare-Object $view.localBinding.members $cli.localBinding.members -CaseSensitive)) {
         throw "The installed reader and Setup disagree on $name."
     }

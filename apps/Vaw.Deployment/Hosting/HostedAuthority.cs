@@ -24,15 +24,17 @@ internal sealed class HostedAuthority
     readonly Request request;
     readonly IHostedDeploymentInstallation host;
     readonly HostedDeploymentApproval expected;
+    readonly string bindingPath;
     string? action;
 
     internal HostedAuthority(Store files, Policy policy, Request request, IHostedDeploymentInstallation host,
-        string approvedBindingSha256)
+        string approvedBindingSha256, string? cliGovernance = null)
     {
         this.files = files;
         this.policy = policy;
         this.request = request;
         this.host = host;
+        bindingPath = cliGovernance == null ? GitHubBinding.RecipePath : DeploymentWorker.CliBindingPath(cliGovernance);
         expected = new(host.DeploymentApproval?.RuntimeRoot ?? "", policy.Scope, Wire.Hash(request),
             approvedBindingSha256);
     }
@@ -97,11 +99,11 @@ internal sealed class HostedAuthority
     {
         if (host.DeploymentApproval != expected || !Released(expected.RuntimeRoot) ||
             Wire.Hash(request) != expected.RequestSha256 || Wire.Hash(policy) != request.PolicyHash ||
-            !policy.Recipes.Any(r => r.Path == GitHubBinding.RecipePath && r.Sha256 == expected.BindingSha256))
+            !policy.Recipes.Any(r => r.Path == bindingPath && r.Sha256 == expected.BindingSha256))
             throw new UnauthorizedAccessException("Deployment requires a current owner release and installation approval.");
         host.Guard(policy, request, operation);
         if (host.DeploymentApproval != expected ||
-            Wire.FileHash(files.Resolve(GitHubBinding.RecipePath)) != expected.BindingSha256 ||
+            Wire.FileHash(files.Resolve(bindingPath)) != expected.BindingSha256 ||
             !Released(expected.RuntimeRoot))
             throw new UnauthorizedAccessException("Hosted deployment approval or binding changed.");
     }

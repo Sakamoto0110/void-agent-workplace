@@ -4,7 +4,9 @@ param(
     [string]$RepositoryPath=(Get-Location).Path,
     [string]$PolicyPath,
     [string]$RequestPath,
-    [string]$DeploymentId
+    [string]$DeploymentId,
+    [string]$Operation,
+    [string]$PlanSha256
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -19,11 +21,26 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'runtime/version.json') -Pat
 }
 Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local -DisableNameChecking
 $held=Test-VoidAgentCapabilityFreeze -Capability deployment -RuntimeRoot $runtime
-# This reader never accepts credentials or host callbacks from a request.
+# Only a source-runtime host can consume a separately reviewed operation.
+$hostScript=Join-Path $sourceRoot 'operations/deployment-host.ps1'
 if ($Action -notin 'status','plan') {
-    if ($held) { throw 'Owner hold. All deployment mutations are disabled.' }
-    throw 'Deployment execution requires an authorized installation host. The CLI supports inspection only.'
+    if ($held -and $Action -ne 'auth') { throw 'Owner hold. All deployment mutations are disabled.' }
+    if ($Action -cnotin 'auth','prepare','run','resume','retry','abort','rollback','supersede' -or
+        !(Test-Path -LiteralPath $hostScript -PathType Leaf)) {
+        throw 'Deployment execution requires an authorized installation host. Approval is a separate owner operation.'
+    }
+    if ($DeploymentId -or ($Action -ne 'prepare' -and $Operation) -or
+        ($Action -eq 'auth' -and ($PolicyPath -or $RequestPath -or $PlanSha256)) -or
+        ($Action -eq 'prepare' -and $PlanSha256)) { throw 'Unexpected argument for the requested action.' }
+    . $hostScript
+    $command=if ($Action -in 'auth','prepare') { $Action } else { $Operation=$Action; 'execute' }
+    if ($Action -eq 'prepare' -and !$Operation) { $Operation='run' }
+    $call=@{RuntimeRoot=$sourceRoot;RepositoryPath=$root;Command=$command;Operation=$Operation
+        PolicyPath=$PolicyPath;RequestPath=$RequestPath;PlanSha256=$PlanSha256}
+    Invoke-VawDeploymentHost @call
+    exit $LASTEXITCODE
 }
+if ($PlanSha256 -or $Operation) { throw 'Use deployment prepare for an exact operation.' }
 function Resolve-Input([string]$Relative,[switch]$Legacy,[switch]$Manifest){
     if ([IO.Path]::IsPathRooted($Relative) -or $Relative -match '[:*?<>|"\x00-\x1f]' -or
         ($Manifest -and $Relative.Contains('\'))) { throw 'Expected a repository-relative path' }
@@ -164,7 +181,26 @@ if ([IO.Directory]::Exists([IO.Path]::Combine($sourceRoot,'registry','deployment
     $result.localBinding=Get-VoidAgentDeploymentBinding -InfrastructureRoot $sourceRoot -Path $root
     if (!$held -and $result.localBinding.state -ceq 'bound') {
         $result.status='local_bound'
-        $result.reason='Local installation bound. GitHub App configuration and per-operation approval are pending.'
+        $result.reason='Local installation bound. Install a deployment host and approve an exact operation.'
+        if (Test-Path -LiteralPath $hostScript -PathType Leaf) {
+            . $hostScript
+            if (Get-VawDeploymentHost -RuntimeRoot $sourceRoot) {
+                $result.hostedExecution='github_cli'
+                $result.reason='Use deployment auth to check GitHub CLI, then prepare the exact operation for owner approval.'
+                $result.agentActions=@('auth','prepare','run','resume','retry','rollback','abort','supersede')
+                $registration=Get-Content -LiteralPath (Join-Path $sourceRoot "registry/deployment/$($result.localBinding.ownerId).json") -Raw|ConvertFrom-Json -AsHashtable
+                $config=Join-Path $registration.root '.governance/state/deployment-config'
+                $result.agentPrerequisites=[ordered]@{
+                    ownerRoot=$registration.root
+                    requestPrefix=('{0}-{1}-' -f $registration.ownerId.Length,$registration.ownerId)
+                    missingFiles=@(foreach ($item in 'github.json','installation.ps1') {
+                        if (![IO.File]::Exists((Join-Path $config $item))) { $item }
+                    })
+                    requiresRecoverableStableRelease=$true;bootstrapSupported=$false
+                    requiresProtectedBase=$true;remoteState='unchecked'
+                }
+            }
+        }
     } elseif (!$held -and $result.localBinding.state -ceq 'stale') {
         $result.status='binding_review_required'
         $result.reason='The local binding no longer matches the installation. Review its owner and members.'
@@ -179,7 +215,8 @@ if (Test-Path -LiteralPath $store -PathType Container){
         $events=Resolve-Input ".governance/state/deployments/$($folder.Name)/events"
         $chain=''
         $count=0
-        foreach ($entry in Get-ChildItem -LiteralPath $events -Filter '*.json' -File -Force | Sort-Object Name) {
+        $files=if ([IO.Directory]::Exists($events)) {Get-ChildItem -LiteralPath $events -Filter '*.json' -File -Force | Sort-Object Name}
+        foreach ($entry in $files) {
             $count++
             if ($entry.Name -cne ('{0:d8}.json' -f $count) -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Journal gap or link'}
             $item=Read-DeploymentDocument $entry.FullName event
@@ -194,7 +231,22 @@ if (Test-Path -LiteralPath $store -PathType Container){
                 $row.data.policy.scope -cne $row.data.prior.snapshot.scope) {throw 'Invalid journal chain or stale receipt'}
             $chain=$item.digest
         }
-        if (!$count) {throw 'Missing deployment history'}
+        if (!$count) {
+            # An interruption can leave an empty folder between the private
+            # first intent and the atomic publication of its first event.
+            if ($result.hostedExecution -ceq 'github_cli' -and $result.localBinding.state -ceq 'bound') {
+                $prefix=if ($result.localBinding.mode -eq 'project') { [IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator($root))+'/' } else { '' }
+                $address=$prefix+'.governance/state/deployments/'+$folder.Name
+                $tag=Get-DeploymentDigest ([Text.Json.JsonSerializer]::SerializeToUtf8Bytes[string]($address))
+                $recovery=Join-Path $sourceRoot 'registry/deployment-host/Recovery/deployment'
+                $pending=Join-Path $recovery "pending-watermarks/$tag.json"
+                if ([IO.File]::Exists($pending) -and ![IO.File]::Exists((Join-Path $recovery "watermarks/$tag.json"))) {
+                    $proof=Get-Content -LiteralPath $pending -Raw|ConvertFrom-Json -AsHashtable
+                    if ($proof.sequence -eq 1 -and $proof.previous -ceq '' -and $proof.hash -cmatch '\A[0-9a-f]{64}\z') {continue}
+                }
+            }
+            throw 'Missing deployment history'
+        }
         $attempt=@{key=$folder.Name;phase=$row.data.phase;status=$row.data.status;error=$row.data.error
             outstanding=$row.data.intent;digest=$chain;events=$count;at=$row.at;scope=$row.data.policy.scope
             verified=$false; chainContinuous=$true; policyHash=$item.policy;requestDigest=$requestDigest}
@@ -250,7 +302,13 @@ if ($Action -eq 'plan'){
     if (Compare-Object $ids @($p.consumers.products|Sort-Object -Unique) -CaseSensitive) {throw 'Incomplete consumers'}
     Assert-DeploymentNames $p.recipes.path 'recipe'
     foreach ($recipe in $p.recipes) {
-        if ((Get-FileHash -LiteralPath (Resolve-Input $recipe.path -Manifest)).Hash.ToLowerInvariant() -cne $recipe.sha256) {throw 'Recipe changed'}
+        $relative=$recipe.path
+        $prefix=[IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator($root))+'/'
+        if ($p.mode -ceq 'project' -and $p.members[0].repository -ceq $prefix.TrimEnd('/') -and
+            $relative.StartsWith($prefix+'.governance/state/deployment-config/',[StringComparison]::Ordinal)) {
+            $relative=$relative.Substring($prefix.Length)
+        }
+        if ((Get-FileHash -LiteralPath (Resolve-Input $relative -Manifest)).Hash.ToLowerInvariant() -cne $recipe.sha256) {throw 'Recipe changed'}
     }
     $result.scope=$p.scope
     $result.mode=$p.mode

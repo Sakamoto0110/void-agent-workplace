@@ -35,7 +35,8 @@ function Read-SetupDeploymentRecord([string]$Path) {
     } finally { $document.Dispose() }
 }
 
-function Read-SetupDeploymentAttempt([string]$Folder,[string]$Scope,[string]$Key,[string]$StoreRoot) {
+function Read-SetupDeploymentAttempt([string]$Folder,[string]$Scope,[string]$Key,[string]$StoreRoot,
+                                     [string]$RecoveryRoot=$StoreRoot) {
     if ($Key -cnotmatch '\A[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]{0,3}\z') { throw 'Invalid deployment attempt key.' }
     $dir = [IO.Path]::Combine($Folder,$Key,'events')
     Assert-SetupDeploymentPath $dir
@@ -64,7 +65,7 @@ function Read-SetupDeploymentAttempt([string]$Folder,[string]$Scope,[string]$Key
         $address = [IO.Path]::GetRelativePath($StoreRoot,[IO.Path]::Combine($Folder,$Key)).Replace('\','/')
         if ([IO.Path]::IsPathRooted($address) -or $address.StartsWith('../')) { throw 'The journal is outside its expected store.' }
         $name = Get-SetupDeploymentHash ([Text.Json.JsonSerializer]::SerializeToUtf8Bytes[string]($address))
-        $marker = [IO.Path]::Combine($StoreRoot,'Recovery','deployment','watermarks',"$name.json")
+        $marker = [IO.Path]::Combine($RecoveryRoot,'Recovery','deployment','watermarks',"$name.json")
         Assert-SetupDeploymentPath $marker
         if ([IO.File]::Exists($marker)) {
             $mark = (Read-SetupDeploymentRecord $marker).data
@@ -97,7 +98,8 @@ function Get-SetupDeploymentAccess([string]$RuntimeRoot) {
     }
 }
 
-function Read-SetupDeploymentView([string]$Root,[string]$Scope,[string]$Key,[string]$StoreRoot,[string]$RuntimeRoot) {
+function Read-SetupDeploymentView([string]$Root,[string]$Scope,[string]$Key,[string]$StoreRoot,[string]$RuntimeRoot,
+                                  [string]$RecoveryRoot=$StoreRoot) {
     $folder = [IO.Path]::Combine($Root,'.governance','state','deployments')
     Assert-SetupDeploymentPath $folder
     $view = Get-SetupDeploymentAccess $RuntimeRoot
@@ -109,7 +111,7 @@ function Read-SetupDeploymentView([string]$Root,[string]$Scope,[string]$Key,[str
     if ([IO.Directory]::Exists($folder)) {
         $rows = @(foreach ($dir in [IO.Directory]::GetDirectories($folder)) {
             $name = [IO.Path]::GetFileName($dir)
-            $item = Read-SetupDeploymentAttempt $folder $Scope $name $StoreRoot
+            $item = Read-SetupDeploymentAttempt $folder $Scope $name $StoreRoot $RecoveryRoot
             if ($Key -ceq $name -or (!$Key -and (!$choice -or [DateTimeOffset]$item.at -gt [DateTimeOffset]$choice.at))) { $choice=$item }
             @{key=$name; status=$item.status; phase=$item.phase; at=$item.at}
         })
@@ -139,11 +141,32 @@ function Invoke-SetupDeployment {
     }
     if ($Request.Contains('key') -and ($Request.key -isnot [string] -or
         $Request.key -cnotmatch '\A[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]{0,3}\z')) { throw 'Invalid attempt key.' }
-    $view = Read-SetupDeploymentView $Target.root $Target.id $Request.key $StoreRoot $RuntimeRoot
+    # Agent journals live with the owner. Their watermarks belong to VAW.
+    # The isolated campaign supplies its own combined store explicitly.
+    $recoveryRoot = $StoreRoot
+    if (!$StoreRoot -and $RuntimeRoot -and $Target['deploymentBinding'].state -ceq 'bound') {
+        $StoreRoot = [IO.Path]::TrimEndingDirectorySeparator($Target.root)
+        if ($Target.type -ceq 'project') { $StoreRoot = [IO.Path]::GetDirectoryName($StoreRoot) }
+        $recoveryRoot = Join-Path $RuntimeRoot 'registry/deployment-host'
+    }
+    $view = Read-SetupDeploymentView $Target.root $Target.id $Request.key $StoreRoot $RuntimeRoot $recoveryRoot
     if ($Target['deploymentBinding']) {
         $view.localBinding=$Target.deploymentBinding
         if (!$view.held -and $view.localBinding.state -ceq 'bound') {
-            $view.reason='Local installation bound. GitHub App configuration and per-operation approval are pending.'
+            $view.reason='Agent host not configured. Sign-in alone cannot authorize a deployment.'
+            $reader = Join-Path $RuntimeRoot 'operations/deployment-host.ps1'
+            if ([IO.File]::Exists($reader)) {
+                try {
+                    Assert-SetupDeploymentPath $reader
+                    . $reader
+                    if (Get-VawDeploymentHost -RuntimeRoot $RuntimeRoot) {
+                        $view.hostedExecution='github_cli'
+                        $view.reason='Setup shows deployment history. Agents need approval for each deployment, even when signed in.'
+                    }
+                } catch {
+                    $view.reason='Could not verify the deployment agent host. Check the VAW installation.'
+                }
+            }
             if ($view.key -and !$view.verified) { $view.reason+=' The journal has no verified final watermark.' }
         } elseif (!$view.held -and $view.localBinding.state -ceq 'stale') {
             $view.reason='Review the local binding. The registered owner or membership has changed.'

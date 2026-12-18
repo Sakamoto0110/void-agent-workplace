@@ -8,6 +8,23 @@ namespace Vaw.Deployment;
 public sealed class Store
 {
     public string Root { get; }
+    private readonly Store? recovery;
+    private readonly string? project;
+    internal bool Hosted => recovery != null;
+
+    // All production installations share one writer and reservation index.
+    // A standalone policy names its own directory relative to the parent,
+    // without gaining access to any siblings of that project.
+    internal Store(string root, Store recovery, string? project) : this(root)
+    {
+        if (project != null)
+        {
+            Relative(project);
+            Wire.Require(!project.Contains('/'), "Expected one project directory.");
+        }
+        this.recovery = recovery;
+        this.project = project;
+    }
 
     public Store(string root)
     {
@@ -31,6 +48,10 @@ public sealed class Store
     public string Resolve(string path)
     {
         Relative(path);
+        if (recovery != null && path.StartsWith("Recovery/deployment/", StringComparison.Ordinal))
+            return recovery.Resolve(path);
+        Wire.Require(project == null || path == project || path.StartsWith(project + "/", StringComparison.Ordinal),
+            "Deployment input is outside the selected project.");
         var current = Root;
         foreach (var part in path.Split('/'))
         {
@@ -142,12 +163,14 @@ public sealed class State
 
 public sealed record Transition(int Sequence, string Previous, DateTimeOffset At, string Event, State Data);
 public sealed record Watermark(int Sequence, string Hash);
+internal sealed record PendingWatermark(int Sequence, string Previous, string Hash);
 public sealed record Reservation(string Owner, string[] Keys);
 
 public sealed class Journal
 {
     readonly Store files;
-    readonly string path, address, marker;
+    readonly string path, address, marker, pending;
+    string predecessor = "";
     public int Sequence { get; private set; }
     public string Previous { get; private set; } = "";
     public State? Latest { get; private set; }
@@ -158,7 +181,9 @@ public sealed class Journal
         this.files = files;
         address = $"{governance}/state/deployments/{key}";
         path = $"{address}/events";
-        marker = "Recovery/deployment/watermarks/" + Wire.Hash(address) + ".json";
+        string tag = Wire.Hash(address) + ".json";
+        marker = "Recovery/deployment/watermarks/" + tag;
+        pending = "Recovery/deployment/pending-watermarks/" + tag;
         var dir = files.Resolve(path);
         if (Directory.Exists(dir))
         {
@@ -166,15 +191,20 @@ public sealed class Journal
             {
                 var name = $"{path}/{Sequence + 1:D8}.json";
                 Wire.Require(files.Resolve(name) == file, "Journal gap.");
-                var record = files.Read<Transition>(name);
+                var bytes = File.ReadAllBytes(file);
+                var record = Wire.Parse<Transition>(bytes);
                 Wire.Require(record.Previous == Previous && record.Sequence == Sequence + 1 &&
                     record.Data.Request.Key == key, "Invalid deployment history.");
+                predecessor = Previous;
                 Previous = Wire.Hash(record);
+                if (files.Hosted)
+                    Wire.Require(Wire.Sha(bytes) == Previous, "Noncanonical hosted deployment event.");
                 Sequence++;
                 Latest = record.Data;
             }
         }
-        if (files.Exists(marker))
+        if (files.Hosted) _ = PendingCommit();
+        else if (files.Exists(marker))
         {
             var anchor = files.Read<Watermark>(marker);
             Wire.Require(anchor.Sequence == Sequence && anchor.Hash == Previous ||
@@ -184,12 +214,49 @@ public sealed class Journal
         else Wire.Require(Sequence <= 1, "Missing deployment watermark.");
     }
 
-    public void Append(Writer writer, State state, string action)
+    // A hosted checkout cannot establish its own history. Before publishing an
+    // event, the installation records the digest of the exact bytes it will write.
+    // A crash can leave the anchor one step behind, including at the first event.
+    bool PendingCommit()
+    {
+        var anchor = files.Exists(marker) ? files.Read<Watermark>(marker) : new Watermark(0, "");
+        if (anchor.Sequence == Sequence && anchor.Hash == Previous)
+        {
+            if (Sequence == 0 && files.Exists(pending))
+                Wire.Require(files.Read<PendingWatermark>(pending) is { Sequence: 1, Previous: "" },
+                    "Missing hosted deployment history.");
+            return false;
+        }
+        Wire.Require(Sequence > 0 && anchor.Sequence == Sequence - 1 && anchor.Hash == predecessor &&
+            files.Exists(pending) &&
+            files.Read<PendingWatermark>(pending) == new PendingWatermark(Sequence, predecessor, Previous),
+            "Hosted journal differs from the installation's pending or committed watermark.");
+        return true;
+    }
+
+    void PrepareWrite(Writer writer)
     {
         writer.Guard();
+        if (!files.Hosted) return;
+        // Readers never repair state. A writer must finalize any interrupted
+        // commit before replacing the single pending proof or releasing a lease.
+        bool interrupted = PendingCommit();
+        Wire.Require(!files.Exists($"{path}/{Sequence + 1:D8}.json") && (Sequence == 0 ||
+            Wire.FileHash(files.Resolve($"{path}/{Sequence:D8}.json")) == Previous),
+            "Hosted deployment journal changed after inspection.");
+        if (interrupted) files.Put(marker, new Watermark(Sequence, Previous), true);
+    }
+
+    public void Append(Writer writer, State state, string action)
+    {
+        PrepareWrite(writer);
         var ev = new Transition(Sequence + 1, Previous, DateTimeOffset.UtcNow, action, state);
-        files.Put($"{path}/{ev.Sequence:D8}.json", ev);
-        Previous = Wire.Hash(ev);
+        var bytes = Wire.Bytes(ev);
+        var digest = Wire.Sha(bytes);
+        if (files.Hosted) files.Put(pending, new PendingWatermark(ev.Sequence, Previous, digest), true);
+        files.PutBytes($"{path}/{ev.Sequence:D8}.json", bytes);
+        predecessor = Previous;
+        Previous = digest;
         Sequence = ev.Sequence;
         files.Put(marker, new Watermark(Sequence, Previous), true);
         Latest = state;
@@ -197,7 +264,7 @@ public sealed class Journal
 
     public void Reserve(Writer writer, State state)
     {
-        writer.Guard();
+        PrepareWrite(writer);
         var keys = state.Policy.Members.SelectMany(m => new[] { "project:" + m.Id, "git:" + m.Remote,
             "package:" + m.Package, "source:" + m.Repository }).Append("scope:" + state.Policy.Scope)
             .Select(k => k.ToLowerInvariant()).Order(StringComparer.Ordinal).ToArray();
@@ -213,7 +280,7 @@ public sealed class Journal
 
     public void Release(Writer writer)
     {
-        writer.Guard();
+        PrepareWrite(writer);
         Wire.Require(Latest?.Terminal == true, "Unfinished deployment cannot release its reservation.");
         var key = $"Recovery/deployment/reservations/{Wire.Hash(address)}.json";
         if (files.Exists(key))

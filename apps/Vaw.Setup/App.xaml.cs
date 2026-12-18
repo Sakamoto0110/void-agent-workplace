@@ -32,7 +32,8 @@ public partial class App : Application
             var scope = new Installation("probe", root, "project", "resolved", "", "", "", false, false);
             var panel = new DeploymentPanel(scope, scope.Id, true,
                 (_, _) => throw new InvalidOperationException(), (_, _) => false);
-            if (panel.FindName("Refresh") == null) throw new InvalidDataException();
+            if (panel.FindName("Refresh") == null || panel.FindName("CheckGitHub") == null ||
+                panel.FindName("SignInGitHub") == null) throw new InvalidDataException();
             Shutdown(0);
         }
         catch (Exception ex)

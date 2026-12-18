@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('skills', 'baseline', 'installation', 'deploy', 'deployment', 'worktree-release', 'worktree-links', 'activation', 'pause', 'resume', 'check', 'update', 'rollback', 'uninstall', 'relocate')][string]$Command,
     [Parameter(Position = 1)]
-    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'enable', 'disable', 'invoke', 'verify', 'propagate', 'run', 'cleanup-plan', 'requalify', 'cancel', 'resolve', 'plan', 'use', 'release-use', 'handoff', 'accept', 'reopen', 'close')]
+    [ValidateSet('list', 'show', 'status', 'prepare-update', 'capture', 'approve', 'activate', 'register', 'retire', 'sync', 'enable', 'disable', 'invoke', 'verify', 'propagate', 'run', 'cleanup-plan', 'requalify', 'cancel', 'resolve', 'plan', 'use', 'release-use', 'handoff', 'accept', 'reopen', 'close', 'auth', 'prepare', 'resume', 'retry', 'abort', 'rollback', 'supersede')]
     [string]$Action,
     [Parameter(Position = 2)][string]$Name,
     [ValidateSet('codex', 'claude')][string]$Agent,
@@ -113,7 +113,7 @@ try {
         } else { @('Action', 'Name') }
     }
     elseif ($Command -eq 'deployment') {
-        @('Action','PolicyPath','RequestPath','RepositoryPath','DeploymentId')
+        @('Action','PolicyPath','RequestPath','RepositoryPath','DeploymentId','Operation','PlanSha256')
     }
     elseif ($Command -eq 'deploy') {
         $scriptName = 'workspace-deployment'

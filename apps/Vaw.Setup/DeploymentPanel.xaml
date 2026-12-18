@@ -60,9 +60,33 @@
     <Grid Grid.Row="1" Margin="22,14,14,0">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
       </Grid.RowDefinitions>
-      <DockPanel Margin="0,0,8,11">
+      <Border Background="{StaticResource Surface}" CornerRadius="6" Margin="0,0,8,12" Padding="13,9">
+        <DockPanel>
+          <Button x:Name="CheckGitHub" Content="Check sign-in" DockPanel.Dock="Right"
+                  Click="CheckGitHub_Click" VerticalAlignment="Center" Margin="8,0,0,0"
+                  ToolTip="Verify the active GitHub CLI account on github.com"/>
+          <Button x:Name="SignInGitHub" Content="Sign in with browser" DockPanel.Dock="Right"
+                  Click="SignInGitHub_Click" VerticalAlignment="Center" Margin="8,0,0,0"
+                  Style="{StaticResource Primary}" Visibility="Collapsed" IsEnabled="False"
+                  ToolTip="Open GitHub CLI in a terminal and follow its prompts to sign in"/>
+          <StackPanel VerticalAlignment="Center">
+            <DockPanel>
+              <TextBlock Text="GitHub CLI" FontWeight="SemiBold" Margin="0,0,12,0"/>
+              <TextBlock x:Name="GitHubStatus" Text="Checking sign-in…" TextWrapping="Wrap"
+                         AutomationProperties.LiveSetting="Polite" Foreground="{StaticResource Muted}"/>
+            </DockPanel>
+            <TextBox x:Name="GitHubCommand" Text="gh auth login --hostname github.com --web"
+                     IsReadOnly="True" BorderThickness="0" Padding="0" Margin="0,4,0,0"
+                     Background="Transparent" Foreground="{StaticResource Muted}" FontFamily="Consolas"
+                     FontSize="13" MinHeight="0" TextWrapping="Wrap" Visibility="Collapsed"
+                     AutomationProperties.Name="Manual sign-in command" ToolTip="Run this command in a terminal to sign in manually"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <DockPanel Grid.Row="1" Margin="0,0,8,11">
         <Button x:Name="Refresh" DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click"
                 ToolTip="Read the latest deployment journal" Margin="10,0,0,0"/>
         <TextBlock Text="Attempt" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0"/>
@@ -101,7 +125,7 @@
           </ComboBox.Template>
         </ComboBox>
       </DockPanel>
-      <TabControl x:Name="Pages" Grid.Row="1" Padding="0" Margin="0,0,0,8">
+      <TabControl x:Name="Pages" Grid.Row="2" Padding="0" Margin="0,0,0,8">
         <TabItem Header="Overview">
           <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="Overview"/></ScrollViewer>
         </TabItem>
@@ -121,7 +145,7 @@
           <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="History"/></ScrollViewer>
         </TabItem>
       </TabControl>
-      <StackPanel Grid.Row="1" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center"
+      <StackPanel Grid.Row="2" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center"
                   MaxWidth="520" Margin="16,0" Visibility="Collapsed">
         <TextBlock x:Name="EmptyTitle" FontSize="19" FontWeight="SemiBold" TextAlignment="Center"/>
         <TextBlock x:Name="EmptyReason" Style="{StaticResource MutedText}" Margin="0,9" TextAlignment="Center"/>

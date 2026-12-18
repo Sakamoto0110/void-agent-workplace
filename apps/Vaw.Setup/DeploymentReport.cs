@@ -14,7 +14,7 @@ internal sealed class DeploymentReport
     public string Key => View.Str("key");
     public string Digest => View.Str("digest");
     public bool Held => View["held"] is not JsonValue x || !x.TryGetValue<bool>(out var held) || held;
-    public bool CanMutate => !Held && View.Flag("canMutate") && View.Str("hostedExecution") != "not_configured";
+    public bool CanMutate => !Held && View.Flag("canMutate") && View.Str("hostedExecution") == "simulated";
     public string Label => State?.Str("status").Replace('_', ' ') ?? "No attempts";
     public string Reason => View.Str("reason") is { Length: > 0 } message ? message :
         Held ? "Owner hold. Inspection is available while deployment is blocked." :

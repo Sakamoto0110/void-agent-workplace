@@ -116,9 +116,37 @@ if ($RuntimePath) {
     Assert-DeploymentTest ($script:requests.Count -eq $observations) 'An unauthorized action reached the backend after release.'
     $target.deploymentBinding=@{state='bound';ownerId=$target.id;mode='workspace';members=@('engine','editor')}
     Invoke-DeploymentButton $panel Refresh
+    Assert-DeploymentTest ($panel.FindName('Notice').Text -match 'host not configured') 'Setup implied a local binding configured a host.' $panel
+    $hostReader = [IO.Directory]::CreateDirectory("$testRuntime\operations").FullName + '\deployment-host.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../operations/deployment-host.ps1') -Destination $hostReader
+    $revision='3'*40
+    $stub = [IO.Directory]::CreateDirectory("$testRuntime\tools\vaw\deployment\win-x64\$revision").FullName + '\Vaw.Deployment.Agent.exe'
+    # The metadata reader must never execute this inert file.
+    [IO.File]::WriteAllText($stub,'fixture')
+    $anchors = [IO.Directory]::CreateDirectory("$testRuntime\registry\deployment-host\Recovery\deployment\watermarks")
+    [void](Write-Fixture "$testRuntime\registry\deployment-host\current.json" @{
+        schemaVersion=1;revision=$revision;sha256=(Get-FileHash $stub).Hash.ToLowerInvariant()
+    })
+    Invoke-DeploymentButton $panel Refresh
     Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Locally bound' -and
-        $panel.FindName('Notice').Text -match 'GitHub App' -and !$panel.FindName('Retry').IsEnabled) 'Local binding granted or obscured execution authority.' $panel
-    Assert-DeploymentBlocked { & $backend $mutation } 'GitHub App'
+        $panel.FindName('Notice').Text -match 'approval for each deployment' -and !$panel.FindName('Retry').IsEnabled) 'Local binding granted or obscured execution authority.' $panel
+    Assert-DeploymentBlocked { & $backend $mutation } 'approval for each deployment'
+    foreach ($kind in 'workspace','project') {
+        $target.type=$kind
+        $address = if ($kind -ceq 'project') { 'workspace/.governance/state/deployments/test-1' } else { '.governance/state/deployments/test-1' }
+        $marker = Get-SetupDeploymentHash ([Text.Json.JsonSerializer]::SerializeToUtf8Bytes[string]($address))
+        Assert-DeploymentBlocked {
+            Invoke-SetupDeployment -Request $read -Target $target -InspectionOnly $false -RuntimeRoot $testRuntime
+        } 'Missing deployment journal watermark'
+        [void](Write-Fixture "$($anchors.FullName)\$marker.json" @{sequence=2;hash=$digest})
+        $hostView=Invoke-SetupDeployment -Request $read -Target $target -InspectionOnly $false -RuntimeRoot $testRuntime
+        Assert-DeploymentTest ($hostView.verified -and !$hostView.canMutate -and $hostView.hostedExecution -ceq 'github_cli') "Wrong $kind watermark or agent host status."
+    }
+    $target.type='workspace'
+    [IO.File]::WriteAllText($stub,'changed fixture')
+    $hostView = & $backend $read
+    Assert-DeploymentTest (!$hostView.canMutate -and $hostView.hostedExecution -ceq 'not_configured' -and
+        $hostView.reason -match 'Could not verify' -and !$hostView.reason.Contains($stub)) 'Invalid host details leaked into the view.'
     $target.deploymentBinding=@{state='stale'}
     Invoke-DeploymentButton $panel Refresh
     Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Review binding' -and !$panel.FindName('Retry').IsEnabled) 'Binding drift was hidden.' $panel
@@ -191,5 +219,56 @@ $waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::U
 Invoke-JournalTick
 Assert-DeploymentTest ($script:requests.Count -eq $before+3 -and
     !@($script:requests | Where-Object operation -ne 'deployment-view').Count) 'Polling outlived the view or dispatched an operation.'
+
+# Inject both sides of the CLI interaction. No real account, browser or request.
+$script:probes=0
+$script:logins=0
+$script:failLogin=$false
+$script:session=[Vaw.Deployment.GitHubCliStatus]::new('missing',$null,$null)
+$probe=[Func[Threading.CancellationToken,Threading.Tasks.Task[Vaw.Deployment.GitHubCliStatus]]]{
+    param($stop)
+    $script:probes++
+    return [Threading.Tasks.Task]::FromResult[Vaw.Deployment.GitHubCliStatus]($script:session)
+}
+$login=[Func[Threading.CancellationToken,Threading.Tasks.Task]]{
+    param($stop)
+    $script:logins++
+    if ($script:failLogin) { throw 'Private login details' }
+    $script:session=[Vaw.Deployment.GitHubCliStatus]::new('authenticated','test-account',41)
+    return [Threading.Tasks.Task]::CompletedTask
+}
+$authPanel=New-DeploymentPanelTest $target $false {
+    @{status='deployment-view';scope='pixie';held=$false;canMutate=$false;hostedExecution='github_cli'
+        reason='Setup shows deployment history. Agents need approval for each deployment, even when signed in.'
+        localBinding=@{state='bound';ownerId='pixie';members=@('engine','editor')};attempts=@()}
+} $probe $login
+$label=$authPanel.FindName('GitHubStatus')
+$button=$authPanel.FindName('SignInGitHub')
+$command=$authPanel.FindName('GitHubCommand')
+$authPanel.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::LoadedEvent,$authPanel))
+[void]$poll.Invoke($authPanel,$null).GetAwaiter().GetResult()
+Assert-DeploymentTest (!$script:logins -and !$script:probes) 'Journal polling checked an account or started a login.'
+$before=$script:requests.Count
+Invoke-DeploymentButton $authPanel CheckGitHub
+Invoke-DeploymentButton $authPanel SignInGitHub
+Assert-DeploymentTest ($label.Text -match 'Install GitHub CLI' -and !$button.IsEnabled -and !$script:logins) 'A missing executable offered interactive login.'
+$script:session=[Vaw.Deployment.GitHubCliStatus]::new('unauthenticated',$null,$null)
+Invoke-DeploymentButton $authPanel CheckGitHub
+Assert-DeploymentTest ($button.IsEnabled -and $button.Visibility -eq 'Visible' -and $command.IsReadOnly -and
+    $command.Visibility -eq 'Visible' -and $command.Text -match '^gh auth login .*--web' -and !$script:logins) 'Signed out without an explicit sign-in path.'
+if ($SaveImages) { Save-DeploymentSurface $authPanel "$store\signed-out.png" }
+$script:failLogin=$true
+Invoke-DeploymentButton $authPanel SignInGitHub
+Assert-DeploymentTest ($button.IsEnabled -and $label.Text -match 'terminal' -and $label.Text -notmatch 'Private') 'Login failure obscured the manual fallback.'
+$script:failLogin=$false
+Invoke-DeploymentButton $authPanel SignInGitHub
+Assert-DeploymentTest ($script:logins -eq 2 -and $script:probes -eq 3 -and $label.Text -match '@test-account' -and
+    !$button.IsEnabled -and $command.Visibility -eq 'Collapsed' -and !$authPanel.FindName('Retry').IsEnabled) 'Sign-in did not recheck the current identity or enabled a deployment.'
+if ($SaveImages) { Save-DeploymentSurface $authPanel "$store\signed-in.png" }
+$script:session=[Vaw.Deployment.GitHubCliStatus]::new('unavailable',$null,$null)
+Invoke-DeploymentButton $authPanel CheckGitHub
+Assert-DeploymentTest ($label.Text -match 'connection' -and $label.Text -notmatch '@test-account' -and
+    !$button.IsEnabled -and $script:requests.Count -eq $before) 'Service error retained stale identity or caused a deployment request.'
+$authPanel.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent,$authPanel))
 [pscustomobject]@{status='passed'; fixture=$store; catalog=[bool]$RuntimePath; ownerRelease=[bool]$RuntimePath
-    checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display, automatic refresh, hosted CI, drafts'} | ConvertTo-Json -Compress
+    checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display, automatic refresh, hosted CI, drafts, GitHub CLI sign-in, host watermarks'} | ConvertTo-Json -Compress

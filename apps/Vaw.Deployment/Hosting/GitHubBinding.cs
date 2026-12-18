@@ -28,20 +28,40 @@ internal sealed record HostedWorkflow(long Id, string Path, string Blob, long Pu
 internal sealed record HostedMember(string Member, HostedRepository Repository, HostedWorkflow[] Workflows,
     string? FeedIdentity, Dictionary<string,string> NuGetPackages);
 
+internal sealed record GitHubCliBinding(string Contract, string Scope, long AccountId, HostedMember[] Members);
+
 internal sealed record GitHubBinding(string Contract, string Scope, string ClientId, long InstallationId,
     long BotUserId, HostedMember[] Members)
 {
     public const string RecipePath = "bindings/github.json";
 
-    public static GitHubBinding Load(Store files, Policy policy)
+    // Preserve the original App document and receipt bytes. Both authentication
+    // modes prove a numeric user ID for authored PRs, CI events and releases.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal long ActorId => BotUserId;
+
+    public static GitHubBinding Load(Store files, Policy policy, string? cliGovernance = null)
     {
-        var recipe = policy.Recipes.SingleOrDefault(r => r.Path == RecipePath)
+        string path = cliGovernance == null ? RecipePath : DeploymentWorker.CliBindingPath(cliGovernance);
+        var recipe = policy.Recipes.SingleOrDefault(r => r.Path == path)
             ?? throw new InvalidDataException("A pinned GitHub binding is required.");
-        var bytes = File.ReadAllBytes(files.Resolve(RecipePath));
+        var bytes = File.ReadAllBytes(files.Resolve(path));
         Wire.Require(Wire.Sha(bytes) == recipe.Sha256, "GitHub binding changed.");
-        var binding = Wire.Parse<GitHubBinding>(bytes);
-        Wire.Require(binding.Contract == "deployment/github/1" && binding.Scope == policy.Scope &&
-            binding.InstallationId > 0 && binding.BotUserId > 0 && binding.ClientId.Length > 0 &&
+        GitHubBinding binding;
+        if (cliGovernance == null)
+        {
+            binding = Wire.Parse<GitHubBinding>(bytes);
+            Wire.Require(binding.Contract == "deployment/github/1" && binding.InstallationId > 0 &&
+                binding.ClientId.Length > 0, "Invalid GitHub App binding.");
+        }
+        else
+        {
+            var cli = Wire.Parse<GitHubCliBinding>(bytes);
+            Wire.Require(cli.Contract == "deployment/github-cli/1" &&
+                !policy.Recipes.Any(r => r.Path == RecipePath), "Invalid or ambiguous GitHub CLI binding.");
+            binding = new(cli.Contract, cli.Scope, "", 0, cli.AccountId, cli.Members);
+        }
+        Wire.Require(binding.ActorId > 0 && binding.Scope == policy.Scope &&
             Wire.Same(Wire.Unique(binding.Members.Select(b => b.Member), "GitHub member"), policy.Membership) &&
             binding.Members.Select(b => b.Repository.Id).Distinct().Count() == binding.Members.Length,
             "Invalid GitHub installation or member set.");

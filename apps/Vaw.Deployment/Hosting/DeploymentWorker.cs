@@ -43,22 +43,46 @@ public sealed class DeploymentWorker : IDisposable
         IReadOnlyDictionary<string, INuGetFeed>? feeds = null)
         => Create(files, governance, policy, request, installation, signingKey, approvedBindingSha256, feeds, true);
 
+    public static string CliBindingPath(string governance)
+    {
+        Store.Relative(governance);
+        Wire.Require(governance == ".governance" || governance.EndsWith("/.governance", StringComparison.Ordinal),
+            "Expected an installation governance root.");
+        return governance + "/state/deployment-config/github.json";
+    }
+
+    public static void ValidateCliBinding(Store files, string governance, Policy policy, long accountId)
+    {
+        Admission.Order(policy);
+        var binding = GitHubBinding.Load(files, policy, governance);
+        Wire.Require(accountId == binding.ActorId, "Active GitHub CLI account differs from the approved identity.");
+    }
+
+    public static DeploymentWorker OpenAuthorizedCli(Store files, string governance, Policy policy, Request request,
+        IHostedDeploymentInstallation installation, string approvedBindingSha256,
+        IReadOnlyDictionary<string, INuGetFeed>? feeds = null)
+        => Create(files, governance, policy, request, installation, null, approvedBindingSha256, feeds, true, cli: true);
+
     static DeploymentWorker Create(Store files, string governance, Policy policy, Request request,
-        IDeploymentInstallation installation, RSA signingKey, string approvedBindingSha256,
-        IReadOnlyDictionary<string, INuGetFeed>? feeds, bool authorize)
+        IDeploymentInstallation installation, RSA? signingKey, string approvedBindingSha256,
+        IReadOnlyDictionary<string, INuGetFeed>? feeds, bool authorize, bool cli = false)
     {
         policy = Wire.Parse<Policy>(Wire.Bytes(policy));
         request = Wire.Parse<Request>(Wire.Bytes(request));
         Admission.Validate(policy, request, files);
+        string? cliGovernance = cli ? governance : null;
+        string bindingPath = cli ? CliBindingPath(governance) : GitHubBinding.RecipePath;
         Wire.Require(Wire.Digest(approvedBindingSha256) &&
-            policy.Recipes.Any(r => r.Path == GitHubBinding.RecipePath && r.Sha256 == approvedBindingSha256),
+            policy.Recipes.Any(r => r.Path == bindingPath && r.Sha256 == approvedBindingSha256),
             "GitHub binding differs from installation approval.");
-        var binding = GitHubBinding.Load(files, policy);
+        var binding = GitHubBinding.Load(files, policy, cliGovernance);
         var previous = new Journal(files, governance, request.Key).Latest?.Prior ?? installation.Selected();
         var authority = authorize ? new HostedAuthority(files, policy, request,
-            (IHostedDeploymentInstallation)installation, approvedBindingSha256) : null;
-        var api = new GitHubTransport(binding.ClientId, binding.InstallationId, signingKey,
-            binding.Members.Select(m => m.Repository), authority: authority);
+            (IHostedDeploymentInstallation)installation, approvedBindingSha256, cliGovernance) : null;
+        var repositories = binding.Members.Select(m => m.Repository);
+        var api = cli
+            ? GitHubTransport.Cli(binding.ActorId, repositories, authority!)
+            : new GitHubTransport(binding.ClientId, binding.InstallationId, signingKey!, repositories, authority: authority);
         try
         {
             IGitHubReleases Releases(HostedMember member, Target target, Package prior)
@@ -70,11 +94,11 @@ public sealed class DeploymentWorker : IDisposable
                         throw new InvalidDataException("No approved NuGet provider for " + target.Id);
                     nuget = new NuGetPromotion(files, request, target.Id, feed, member.NuGetPackages, api.Recheck);
                 }
-                return new GitHubReleases(api, member.Repository, files, request, prior, binding.BotUserId, nuget);
+                return new GitHubReleases(api, member.Repository, files, request, prior, binding.ActorId, nuget);
             }
             var effects = new GitHubEffects(files, policy, request, previous, installation, binding, api,
                 (member, target) => new GitHubRepository(api, member.Repository,
-                    files.Resolve(target.Repository), binding.BotUserId, member.Workflows), Releases);
+                    files.Resolve(target.Repository), binding.ActorId, member.Workflows), Releases, cliGovernance);
             return new(files, governance, policy, request, effects, transport: api);
         }
         catch

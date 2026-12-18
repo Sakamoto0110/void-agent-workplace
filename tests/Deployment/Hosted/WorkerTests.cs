@@ -27,7 +27,7 @@ internal static class WorkerTests
         public readonly List<string> Dispatched = [];
         public bool CandidatePassed;
 
-        public Lab(string fault = "")
+        public Lab(string fault = "", bool cli = false)
         {
             Fault = fault;
             Target[] targets = [Fixture.Member("engine"), Fixture.Member("lib"),
@@ -43,10 +43,16 @@ internal static class WorkerTests
                     t.Checks.Length == 0 ? [] : [new(51, Workflow, Sha(Workflow), 61,
                         "workflow_dispatch", "workflow_dispatch", new() { ["stage"] = "candidate" },
                         new() { ["stage"] = "integrated" })], null, [])).ToArray());
-            Files.Put(GitHubBinding.RecipePath, Binding);
+            var recipe = cli ? DeploymentWorker.CliBindingPath(Fixture.Scope) : GitHubBinding.RecipePath;
+            if (cli)
+            {
+                Files.Put(recipe, new GitHubCliBinding("deployment/github-cli/1", Binding.Scope, Binding.ActorId,
+                    Binding.Members));
+            }
+            else Files.Put(recipe, Binding);
             Policy = new("deployment/1", "suite", "workspace", 1, targets,
                 targets.Select(t => new Consumer(t.Id, [t.Id, ..t.DependsOn])).ToArray(),
-                [new(GitHubBinding.RecipePath, Files.Pin(GitHubBinding.RecipePath).Sha256)],
+                [new(recipe, Files.Pin(recipe).Sha256)],
                 2, 900, Admission.RequiredEffects, targets.Select(t => t.Id).ToArray());
             Dictionary<string,Package> packages = [];
             List<Source> sources = [];
@@ -64,13 +70,15 @@ internal static class WorkerTests
             Prior = new(4, new(Policy.Scope, Wire.Hash(Policy), packages));
             Request = new("worker", 1, Wire.Hash(Policy), Prior.Generation, Prior.Snapshot.Identity, sources.ToArray());
             Fixture.Seed(Files, Policy, Request, Prior);
+            if (cli) Binding = GitHubBinding.Load(Files, Policy, Fixture.Scope);
             Installation = new(Files, Policy, Request, "", _ => {});
         }
 
         public DeploymentWorker Start()
         {
             var effects = new GitHubEffects(Files, Policy, Request, Prior, this, Binding, this,
-                (_, t) => Repos[t.Id], (_, _, _) => new Publisher(this));
+                (_, t) => Repos[t.Id], (_, _, _) => new Publisher(this),
+                Binding.Contract == "deployment/github-cli/1" ? Fixture.Scope : null);
             return new(Files, Fixture.Scope, Policy, Request, effects);
         }
 
@@ -386,6 +394,74 @@ internal static class WorkerTests
         Assert.That(!lab.Files.Exists("Recovery/deployment/writer.lock") && worker.Inspect().Attempt == null,
             "A revoked operation cannot acquire a writer or start a journal.");
         File.Delete(freeze);
+        CheckCliAuthority(root, rsa);
+    }
+
+    static void CheckCliAuthority(string root, RSA rsa)
+    {
+        Assert.That(DeploymentWorker.CliBindingPath(".governance") == ".governance/state/deployment-config/github.json" &&
+            DeploymentWorker.CliBindingPath(Fixture.Scope) == "workspace/.governance/state/deployment-config/github.json",
+            "CLI binding belongs to the installation.");
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.CliBindingPath("../.governance"));
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.CliBindingPath("other"));
+        var lab = new Lab(cli: true);
+        var recipe = lab.Policy.Recipes.Single();
+        var binding = lab.Files.Read<GitHubCliBinding>(recipe.Path);
+        DeploymentWorker.ValidateCliBinding(lab.Files, Fixture.Scope, lab.Policy, binding.AccountId);
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.ValidateCliBinding(lab.Files, Fixture.Scope,
+            lab.Policy, binding.AccountId + 1));
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.OpenAuthorized(lab.Files, Fixture.Scope,
+            lab.Policy, lab.Request, lab, rsa, recipe.Sha256));
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.OpenAuthorizedCli(lab.Files, Fixture.Scope,
+            lab.Policy, lab.Request, lab, Wire.Hash("unapproved")));
+        using (var worker = DeploymentWorker.OpenAuthorizedCli(lab.Files, Fixture.Scope, lab.Policy,
+            lab.Request, lab, recipe.Sha256))
+        {
+            Assert.Reject<UnauthorizedAccessException>(() =>
+                worker.RunAsync("run", worker.Inspect().Digest, default).GetAwaiter().GetResult());
+            Assert.That(worker.Inspect().Attempt == null && !lab.Files.Exists("Recovery/deployment/writer.lock"),
+                "A local CLI binding grants neither a writer nor a credential.");
+        }
+
+        var approval = new HostedDeploymentApproval(root, lab.Policy.Scope, Wire.Hash(lab.Request), recipe.Sha256);
+        lab.DeploymentApproval = approval;
+        var authority = new HostedAuthority(lab.Files, lab.Policy, lab.Request, lab, recipe.Sha256, Fixture.Scope);
+        var repo = binding.Members.First().Repository;
+        int tokens = 0, writes = 0;
+        Task<HttpResponseMessage> Reply(HttpRequestMessage message, CancellationToken _)
+        {
+            if (message.Method == HttpMethod.Post) writes++;
+            object result = message.RequestUri!.AbsolutePath switch
+            {
+                "/user" => new { id = binding.AccountId, type = "User" },
+                var path when path == "/repos/" + repo.FullName => new { id = repo.Id, full_name = repo.FullName },
+                _ => new { }
+            };
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(result)) });
+        }
+        using var api = GitHubTransport.OfflineCli(binding.AccountId,
+            binding.Members.Select(m => m.Repository), TimeProvider.System, _ => { tokens++; return "fixture"; },
+            Reply, authority);
+        void Write() => api.Send(repo, HttpMethod.Post, "releases", new { });
+        Assert.Reject<UnauthorizedAccessException>(Write);
+        Assert.That(tokens == 0, "Disallow credential access before action approval.");
+        api.Guard(lab.Policy, lab.Request, "publish/engine");
+        Write();
+        lab.DeploymentApproval = null;
+        Assert.Reject<UnauthorizedAccessException>(Write);
+        Assert.That(tokens == 1 && writes == 1, "Revocation must precede further CLI authentication.");
+        lab.DeploymentApproval = approval;
+        Assert.Reject<UnauthorizedAccessException>(() => api.SendWithIntent(repo, HttpMethod.Post, "releases", new { },
+            () => lab.Files.Put(recipe.Path, binding with { AccountId = 99 }, true)));
+        Assert.That(writes == 1, "A changed CLI recipe blocks an already prepared mutation.");
+        Assert.Reject<InvalidDataException>(() => DeploymentWorker.ValidateCliBinding(lab.Files, Fixture.Scope,
+            lab.Policy, binding.AccountId));
+        lab.Files.Put(recipe.Path, binding, true);
+        Completed(lab, lab.Execute("run"));
+        Assert.That(lab.Execute("rollback").Status == "ROLLED_BACK" &&
+            lab.Selected().Snapshot.Identity == lab.Prior.Snapshot.Identity,
+            "CLI workspace simulation must restore the exact approved snapshot.");
     }
 
     public static void Run()

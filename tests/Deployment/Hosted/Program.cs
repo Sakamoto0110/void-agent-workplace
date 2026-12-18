@@ -3,6 +3,8 @@ using HostedTests;
 var suites = new (string Name, Action Run)[]
 {
     ("Authentication and transport", TransportTests.Run),
+    ("GitHub CLI session, identity and transport", CliTransportTests.Run),
+    ("Hosted journal interruption and provenance", WatermarkTests.Run),
     ("Git and pull requests", RepositoryTests.Run),
     ("Drafts, exact publication and recovery", ReleaseTests.Run),
     ("Actions and targeted reruns", ActionTests.Run),

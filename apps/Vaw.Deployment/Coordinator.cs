@@ -513,6 +513,9 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 {
                     CheckGraph(state.Candidates, false);
                     Checks(m, false);
+                    // A nested CI query has its own operation guard. Reacquire the
+                    // enclosing effect's authority before proceeding past it.
+                    Fence("merge/" + m.Id);
                     Ready(m);
                     var git = effects.Git(m);
                     var actual = git.Observe(plan);
@@ -612,6 +615,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                     CheckGraph(state.Integrated, true);
                     foreach (var t in order) VerifyRef(t, true);
                     CheckAll(true);
+                    Fence("publish/" + m.Id);
                     VerifyPreparedSet();
                     effects.Publish(m, state.Integrated[m.Id]);
                     ValidateRelease(m);
@@ -626,6 +630,7 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 Permit();
                 Wire.Require(effects.BarrierClosed(), "Consumption barrier required.");
                 CheckAll(true);
+                Fence("promote/select");
                 foreach (var m in order)
                 {
                     VerifyRef(m,true);

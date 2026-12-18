@@ -47,7 +47,7 @@ public partial class MainWindow
                 var page = new DeploymentPanel(scope, project.Id, inspectionOnly, Client.RequestAsync,
                     (title, details) => Dialogs.Review(deployments, title, details, title));
                 deployments.Content = page;
-                deployments.Loaded += async (_, _) => await page.RefreshAsync();
+                deployments.Loaded += async (_, _) => await Task.WhenAll(page.RefreshAsync(), page.RefreshGitHubAsync());
                 deployments.Closing += (_, args) => args.Cancel = page.Dispatching;
                 deployments.PreviewKeyDown += (_, key) =>
                 {

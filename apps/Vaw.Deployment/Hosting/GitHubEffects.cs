@@ -14,13 +14,13 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
     internal GitHubEffects(Store files, Policy policy, Request request, Selection previous,
         IDeploymentInstallation installation, GitHubBinding binding, IGitHubApi api,
         Func<HostedMember, Target, IHostedRepository> git,
-        Func<HostedMember, Target, Package, IGitHubReleases> publisher)
+        Func<HostedMember, Target, Package, IGitHubReleases> publisher, string? cliGovernance = null)
     {
         this.installation = installation;
         transport = api as GitHubTransport;
         requestHash = Wire.Hash(request);
         Admission.Validate(policy, request, files);
-        Wire.Require(Wire.Hash(GitHubBinding.Load(files, policy)) == Wire.Hash(binding) &&
+        Wire.Require(Wire.Hash(GitHubBinding.Load(files, policy, cliGovernance)) == Wire.Hash(binding) &&
             previous.Snapshot.Identity == request.PreviousSnapshot && previous.Generation == request.ExpectedGeneration &&
             Wire.Same(previous.Snapshot.Packages.Keys, policy.Membership), "Hosted deployment binding changed.");
         foreach (var target in policy.Members)
@@ -32,7 +32,7 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
                 "Unchanged members require fresh dispatches for both CI gates.");
             repositories.Add(target.Id, git(member, target));
             releases.Add(target.Id, publisher(member, target, previous.Snapshot.Packages[target.Id]));
-            actions.Add(target.Id, new GitHubActions(api, member, binding.BotUserId, files, request));
+            actions.Add(target.Id, new GitHubActions(api, member, binding.ActorId, files, request));
         }
     }
 

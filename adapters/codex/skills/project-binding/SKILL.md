@@ -140,6 +140,12 @@ worktree. Keep worktree closure and branch retirement separate decisions.
 Before an agent-run build or publish creates disposable intermediates, load
 `void-workspace-cleanup` when listed, including after the delivery worktree is gone.
 
+For a deployment request, use the bound `vaw.ps1 deployment status` and
+`vaw.ps1 deployment auth` commands. Read `contracts/deployment/agent.md` at
+the source runtime named in `runtime.json`. Prepare the entire owner scope
+and pause for the owner's approval of the displayed digest. Keep the legacy
+`deploy` route frozen. Never issue an approval on your own.
+
 Catalog discovery neither executes a skill nor authorizes its operations.
 Apply a capability's restrictions when using it, including frozen status.
 Do not claim a full platform audit or compliance proof from catalog discovery.

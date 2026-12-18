@@ -21,7 +21,7 @@ function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Requ
         return @{state='frozen'; reason=$reason}
     }
     if ($id -ceq 'deployment') {
-        return @{state='blocked'; reason='Owner hold released. Deployment requires installation authority and cannot be enabled through a project profile.'}
+        return @{state='blocked'; reason='Deployment requires installation authority. Check GitHub CLI sign-in under Advanced > Deployments. Each agent operation needs approval.'}
     }
     if (!$Plan) {
         if ($Required) { return @{state='available'; reason='Required for project setup.'} }
