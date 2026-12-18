@@ -8,6 +8,11 @@ if ($message.contract -cne 'deployment/installation/1' -or $message.scope -cne '
     $message.governance -cne 'Catalog/.governance' -or $env:GH_TOKEN -or $env:GITHUB_TOKEN) {
     throw 'Unexpected installation or ambient credentials.'
 }
+$windowsDrive = [IO.Path]::GetPathRoot([Environment]::GetFolderPath('Windows')).TrimEnd([char]'\')
+if ($env:SystemDrive -ine $windowsDrive -or
+    ![IO.Path]::IsPathFullyQualified([Environment]::GetFolderPath('CommonApplicationData'))) {
+    throw 'The isolated installation hook cannot resolve Windows machine folders.'
+}
 $data = $message.input
 $state = 'Catalog/.governance/state/catalog'
 $assets = 'Catalog/.governance/state/deployment-assets'

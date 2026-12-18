@@ -51,6 +51,9 @@ public sealed partial class AgentInstallation
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var home = Path.GetDirectoryName(shell)!;
         env["SystemRoot"] = env["WINDIR"] = windows;
+        // Windows expands machine folder paths such as %SystemDrive%\ProgramData
+        // inside the hook. Derive the drive without inheriting caller overrides.
+        env["SystemDrive"] = Path.GetPathRoot(windows)!.TrimEnd(Path.DirectorySeparatorChar);
         env["ProgramFiles"] = programs;
         env["COMSPEC"] = Path.Combine(windows, "System32", "cmd.exe");
         env["PATHEXT"] = ".COM;.EXE;.BAT;.CMD";
