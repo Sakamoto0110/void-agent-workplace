@@ -10,6 +10,10 @@ The source reader and updated adapters resolve this decision at the source runti
 
 ## Inspection
 
+The source-only command `./operations/bind-local-deployment.ps1 -Id <owner>` previews the registered owner and its entire member set. Use `-Apply` to create the private record at `registry/deployment/<owner>.json` after reviewing the scope. Repeating the operation leaves a matching record unchanged. A changed registration requires review. A workspace member inherits its owner's binding and cannot enroll separately. A standalone project has a single member.
+
+Readers compare the local runtime, owner, roots, member IDs and profile IDs with the resolved installation. A stale or missing record grants nothing. The CLI returns `status=local_bound` when a released installation matches, with `localBinding.ownerId` identifying the responsible scope. Setup shows **Locally bound**. A local binding contains no remote policy, credential, workflow permission, publication authority or approval. Keep `hostedExecution=not_configured` until a GitHub App is separately configured and qualified.
+
 Run `./vaw.ps1 deployment status -RepositoryPath <root>` to enumerate attempts under `.governance/state/deployments/<key>/events`. Use `deployment plan -RepositoryPath <root> -PolicyPath <relative path>` for a read-only graph preview. A request preview requires a policy serialized with `Wire.Bytes` and the SHA-256 of those exact bytes. The status command reports historical presence, chain continuity and recorded outcomes. Only the independent verifier can assert effective recovery. Preserve legacy records in place and inventory outstanding effects before starting any new attempt. No conversion from an unverified legacy receipt is automatic.
 
 ## Decision protocol

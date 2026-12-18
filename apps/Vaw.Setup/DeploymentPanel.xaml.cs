@@ -119,14 +119,22 @@ internal sealed partial class DeploymentPanel : UserControl
             if (background && current != null && JsonNode.DeepEquals(current.View, answer)) return;
             Attempts.ItemsSource = report.Attempts;
             Attempts.SelectedValue = report.Key;
-            Status.Text = report.Held ? "Owner hold" : !report.CanMutate ? "Owner hold released" : report.Label;
+            var binding = answer["localBinding"] as JsonObject;
+            Status.Text = report.Held ? "Owner hold" : report.CanMutate ? report.Label : binding?.Str("state") switch
+            {
+                "bound" => "Locally bound",
+                "stale" => "Review binding",
+                _ => "Owner hold released"
+            };
             Status.Foreground = report.Held ? ColorFor("Warning") : !report.CanMutate ? ColorFor("Accent") : StatusBrush(report.Label);
             if (report.State is null)
             {
                 Pages.Visibility = Visibility.Collapsed;
                 Empty.Visibility = Visibility.Visible;
                 EmptyTitle.Text = "No deployment attempts";
-                EmptyReason.Text = "This scope has no recorded deployment. Refresh to read the journal again.";
+                EmptyReason.Text = binding?.Str("state") == "bound" && binding["members"] is JsonArray members
+                    ? $"{binding.Str("ownerId")}   ·   {string.Join(", ", members.Select(m => m?.ToString()))}"
+                    : "This scope has no recorded deployment. Refresh to read the journal again.";
             }
             else
             {

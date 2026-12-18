@@ -140,6 +140,15 @@ function Invoke-SetupDeployment {
     if ($Request.Contains('key') -and ($Request.key -isnot [string] -or
         $Request.key -cnotmatch '\A[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]{0,3}\z')) { throw 'Invalid attempt key.' }
     $view = Read-SetupDeploymentView $Target.root $Target.id $Request.key $StoreRoot $RuntimeRoot
+    if ($Target['deploymentBinding']) {
+        $view.localBinding=$Target.deploymentBinding
+        if (!$view.held -and $view.localBinding.state -ceq 'bound') {
+            $view.reason='Local installation bound. GitHub App configuration and per-operation approval are pending.'
+            if ($view.key -and !$view.verified) { $view.reason+=' The journal has no verified final watermark.' }
+        } elseif (!$view.held -and $view.localBinding.state -ceq 'stale') {
+            $view.reason='Review the local binding. The registered owner or membership has changed.'
+        }
+    }
     # The packaged backend never supplies this callback. No request property,
     # CLI option or environment variable can turn on dispatch in production.
     if (!$TestGateway -or $InspectionOnly -or $Target.paused -or !$Target.skillsEnabled) {

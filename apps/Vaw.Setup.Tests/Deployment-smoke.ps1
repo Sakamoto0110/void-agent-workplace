@@ -114,9 +114,18 @@ if ($RuntimePath) {
         Invoke-DeploymentButton $panel $name
     }
     Assert-DeploymentTest ($script:requests.Count -eq $observations) 'An unauthorized action reached the backend after release.'
+    $target.deploymentBinding=@{state='bound';ownerId=$target.id;mode='workspace';members=@('engine','editor')}
+    Invoke-DeploymentButton $panel Refresh
+    Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Locally bound' -and
+        $panel.FindName('Notice').Text -match 'GitHub App' -and !$panel.FindName('Retry').IsEnabled) 'Local binding granted or obscured execution authority.' $panel
+    Assert-DeploymentBlocked { & $backend $mutation } 'GitHub App'
+    $target.deploymentBinding=@{state='stale'}
+    Invoke-DeploymentButton $panel Refresh
+    Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Review binding' -and !$panel.FindName('Retry').IsEnabled) 'Binding drift was hidden.' $panel
     [IO.File]::WriteAllText("$frozen\deployment",'Restore hold')
     Invoke-DeploymentButton $panel Refresh
     Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Owner hold') 'The new hold did not take precedence over the recorded release.'
+    $target.Remove('deploymentBinding')
 }
 $record.previous='0'*64
 [void](Write-Fixture "$events\00000002.json" $record)

@@ -12,8 +12,10 @@ if ($Action -eq 'status' -and ($PolicyPath -or $RequestPath)) { throw 'Use plan 
 if ([IO.Path]::GetFullPath($RepositoryPath) -match '^[\\/]{2}') {throw 'A local repository root is required.'}
 $root=[IO.Path]::GetFullPath($RepositoryPath)
 $runtime=Split-Path -Parent $PSScriptRoot
+$sourceRoot=$runtime
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'runtime/version.json') -PathType Leaf) {
     $runtime=Join-Path $PSScriptRoot 'runtime'
+    $sourceRoot=(Get-Content -LiteralPath "$PSScriptRoot/../runtime.json" -Raw | ConvertFrom-Json).sourceRoot
 }
 Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local -DisableNameChecking
 $held=Test-VoidAgentCapabilityFreeze -Capability deployment -RuntimeRoot $runtime
@@ -156,6 +158,18 @@ $result=[ordered]@{contract='deployment/1';held=$held;canMutate=$false
     legacyRecordsPresent=($history.Count -gt 0);legacyRecords=$history;legacyUnavailable=$historyUnavailable
     reconciliationRequired=($historyUnavailable -or @($history|Where-Object needsReview).Count -gt 0)
     attempts=@();verified=$false}
+$result.localBinding=@{state='unbound'}
+if ([IO.Directory]::Exists([IO.Path]::Combine($sourceRoot,'registry','deployment'))) {
+    Import-Module "$runtime/src/VoidAgent.Activation/VoidAgent.Activation.psm1" -DisableNameChecking -Scope Local
+    $result.localBinding=Get-VoidAgentDeploymentBinding -InfrastructureRoot $sourceRoot -Path $root
+    if (!$held -and $result.localBinding.state -ceq 'bound') {
+        $result.status='local_bound'
+        $result.reason='Local installation bound. GitHub App configuration and per-operation approval are pending.'
+    } elseif (!$held -and $result.localBinding.state -ceq 'stale') {
+        $result.status='binding_review_required'
+        $result.reason='The local binding no longer matches the installation. Review its owner and members.'
+    }
+}
 $attemptPattern='\A[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]{0,3}\z'
 if ($DeploymentId -and $DeploymentId -cnotmatch $attemptPattern) {throw 'Invalid attempt'}
 if (Test-Path -LiteralPath $store -PathType Container){

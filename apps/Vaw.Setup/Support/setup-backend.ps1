@@ -213,6 +213,17 @@ function Get-SetupProjectDiscovery([hashtable]$Options) {
 
 function Resolve-Installation {
     if ([string]$request.id -cnotmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { throw 'Select a valid installation ID.' }
+    if ($request.operation -ceq 'deployment-view' -and $request.path -and
+        (Get-Command Get-VoidAgentDeploymentBinding -ErrorAction SilentlyContinue)) {
+        $path=Get-Folder $request.path
+        $catalog=@(Get-VoidAgentScopeCatalog -InfrastructureRoot $runtime -Path $path)
+        $match=@($catalog | Where-Object { $_.id -ceq $request.id -and $_.root -ieq $path })
+        if ($match.Count -ne 1 -or $match[0].status -cne 'resolved' -or $match[0].ownerId) {
+            throw 'Refresh the deployment owner before continuing.'
+        }
+        $match[0].deploymentBinding=Get-VoidAgentDeploymentBinding -InfrastructureRoot $runtime -Path $path -Catalog $catalog
+        return $match[0]
+    }
     if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
         ($request.operation -in 'review-configuration','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
         return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
