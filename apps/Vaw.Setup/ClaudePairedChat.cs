@@ -52,11 +52,12 @@ internal static class ClaudePairedChat
         if (sessionId == Guid.Empty || !Path.IsPathFullyQualified(executable) || !File.Exists(executable))
             throw new InvalidOperationException("Claude Code or the selected session is unavailable.");
 
-        // --desktop refuses pipes. The GUI launches the console client with its own
-        // hidden console and no prompt. It only asks Desktop to resume this UUID.
+        // --desktop refuses pipes. Ask Windows to start the exact CLI in a new
+        // hidden console even when Setup inherited redirected standard handles.
+        // Only the validated session UUID is passed to this interactive handoff.
         var start = new ProcessStartInfo(executable)
         {
-            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = false,
+            WorkingDirectory = root, UseShellExecute = true,
             WindowStyle = ProcessWindowStyle.Hidden,
             ArgumentList = { "--desktop", "--resume", sessionId.ToString("D") }
         };

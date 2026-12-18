@@ -211,6 +211,11 @@ permissions** controls access independently of the selection.
 
 ### Start two new chats
 
+Drag the lower-right grip below **Linked conversations** to change the list
+height. A separate grip below the project lists in **New chats** resizes
+both columns together. Double-click a grip to fit the list to its contents.
+With the grip focused, use the arrow keys to resize it or Enter to fit.
+
 1. In **MCP**, enable Bridge for the installation and choose **New paired
    chats**. A linked installation also offers **Bridge → New chats**.
 2. Choose the registered project by its displayed ID. Both chats start in
@@ -225,7 +230,9 @@ permissions** controls access independently of the selection.
    with the user's account and can load project instructions and hooks.
 
 This requires signed-in local Codex and Claude Code CLIs, both desktop apps
-and the VAW Bridge user registrations in **MCP clients**. The launch uses
+and the VAW Bridge user registrations in **MCP clients**. Setup checks both
+CLI sessions before issuing an invitation. If needed, run `claude auth login`
+or `codex login` in a terminal and complete the browser sign-in. The launch uses
 the [Codex app server](https://developers.openai.com/codex/app-server/)
 and [Claude Code](https://code.claude.com/docs/en/cli-reference). Setup
 sends a fixed connection request over stdin. The invitation is visible

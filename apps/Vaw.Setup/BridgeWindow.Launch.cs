@@ -58,6 +58,9 @@ internal sealed partial class BridgeWindow
                 throw new InvalidOperationException("The installation changed. Refresh installations and reopen Bridge.");
             var clients = await PairedChatLauncher.CheckClientsAsync(PackagedExecutable, client.Runtime, codex.Root);
             cancel.Token.ThrowIfCancellationRequested();
+            feedback.Text = "Checking Codex and Claude Code sign-in…";
+            await PairedChatLauncher.CheckSignInAsync(clients.Codex, clients.Claude);
+            cancel.Token.ThrowIfCancellationRequested();
             feedback.Text = $"Creating “{title}” and verifying both Bridge connections…";
             var launch = await Task.Run(() => PairedChatLauncher.LaunchAsync(client.Runtime, target.Id, target.Root, roots,
                 codex.Root, claude.Root, title, keep, days, clients.Codex, clients.Claude, PackagedExecutable, cancel.Token));

@@ -16,7 +16,8 @@ internal sealed partial class BridgeWindow : Window
     private readonly Installation target;
     private readonly BridgeStore store;
     private readonly ListBox projects = new() { Height = 85 };
-    private readonly ListBox pairs = new() { Height = 78, DisplayMemberPath = nameof(PairRow.Label) };
+    private readonly ListBox pairs = new() { DisplayMemberPath = nameof(PairRow.Label) };
+    private readonly ListHeightGrip pairGrip = new();
     private readonly ListBox claudeChats = new() { Height = 72, DisplayMemberPath = nameof(ClaudeChat.Label) };
     private readonly TextBlock state = new() { Margin = new Thickness(0, 5, 0, 6) };
     private readonly TextBlock feedback = new() { Margin = new Thickness(0, 8, 0, 0) };
@@ -66,7 +67,14 @@ internal sealed partial class BridgeWindow : Window
             Style = (Style)FindResource("MutedText") });
         header.Children.Add(new TextBlock { Text = "Linked conversations", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
         header.Children.Add(pairs);
-        header.Children.Add(state);
+        var statusRow = new DockPanel();
+        pairGrip.Attach(64, 78, pairs);
+        AutomationProperties.SetName(pairGrip, "Resize linked conversations");
+        pairGrip.SetBinding(VisibilityProperty, new Binding(nameof(Visibility)) { Source = pairs });
+        DockPanel.SetDock(pairGrip, Dock.Right);
+        statusRow.Children.Add(pairGrip);
+        statusRow.Children.Add(state);
+        header.Children.Add(statusRow);
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
         var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -75,6 +83,17 @@ internal sealed partial class BridgeWindow : Window
         footer.Children.Add(feedback);
         DockPanel.SetDock(footer, Dock.Bottom);
         layout.Children.Add(footer);
+
+        // Keep space for the tabs, a scrollable form and the chat action bar.
+        void LimitConversations(object sender, SizeChangedEventArgs args)
+        {
+            double chrome = header.Children.OfType<FrameworkElement>().Where(child => child != pairs)
+                .Sum(child => child.DesiredSize.Height);
+            pairGrip.SetLimit(layout.ActualHeight - chrome - footer.DesiredSize.Height - 210);
+        }
+        layout.SizeChanged += LimitConversations;
+        header.SizeChanged += LimitConversations;
+        footer.SizeChanged += LimitConversations;
 
         var root = new StackPanel { Margin = new Thickness(0, 0, 5, 0) };
         root.Children.Add(enabled);

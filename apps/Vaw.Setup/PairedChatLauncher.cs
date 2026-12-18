@@ -39,6 +39,27 @@ internal static class PairedChatLauncher
         return title;
     }
 
+    // A registered server only describes the transport. Check both accounts
+    // before issuing a shared invitation or spending the first model turn.
+    internal static async Task CheckSignInAsync(string codex, string claude)
+    {
+        var limit = TimeSpan.FromSeconds(15);
+        var folder = Path.GetTempPath();
+        var status = await VawClient.RunAsync(claude, ["auth", "status", "--json"], folder, timeout: limit);
+        bool signedIn = false;
+        try
+        {
+            signedIn = status.ExitCode == 0 && JsonNode.Parse(status.Output) is JsonObject report &&
+                report["loggedIn"] is JsonValue value && value.TryGetValue<bool>(out var ok) && ok;
+        }
+        catch (System.Text.Json.JsonException) { }
+        if (!signedIn)
+            throw new InvalidOperationException("Check Claude Code sign-in. Run claude auth login in a terminal, then try again. No chats were created.");
+        var codexStatus = await VawClient.RunAsync(codex, ["login", "status"], folder, timeout: limit);
+        if (codexStatus.ExitCode != 0)
+            throw new InvalidOperationException("Check Codex sign-in. Run codex login in a terminal, then try again. No chats were created.");
+    }
+
     internal static async Task<PairedChatResult> LaunchAsync(string runtime, string scope, string scopeRoot, string[] roots,
         string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
         string bridgeExe, CancellationToken token)

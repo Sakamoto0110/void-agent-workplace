@@ -20,6 +20,13 @@ TITLE = "Workspace review 42"
 # A real apphost preserves stdin, argument boundaries and the chosen checkout on Windows.
 WRAPPER = r"""
 using System.Diagnostics;
+if (args is ["--desktop", "--resume", string id])
+{
+    if (Console.IsOutputRedirected || Console.IsInputRedirected || !Guid.TryParseExact(id, "D", out _))
+        return 42;
+    File.WriteAllText("handoff.txt", id);
+    return 0;
+}
 var start = new ProcessStartInfo(PYTHON) { UseShellExecute=false, CreateNoWindow=true,
     RedirectStandardInput=true, RedirectStandardOutput=true, StandardInputEncoding=new System.Text.UTF8Encoding(false) };
 foreach (var arg in new[] { "-B", SCRIPT, "--stub", Path.GetFileNameWithoutExtension(Environment.ProcessPath),
@@ -60,10 +67,18 @@ if (Test-Path -LiteralPath "$PSScriptRoot\shared-root") {
     $values[5]=$engine
 }
 try {
+    $check=$launcher.GetMethod('CheckSignInAsync',[Reflection.BindingFlags]'NonPublic,Static')
+    $null=$check.Invoke($null,[object[]]@($values[9],$values[10])).GetAwaiter().GetResult()
     $pair=$launch.Invoke($null,$values).GetAwaiter().GetResult()
     $read=$store.GetType().GetMethod('LaunchedChats',[Reflection.BindingFlags]'NonPublic,Instance')
     $saved=$read.Invoke($store,[object[]]@(,$store.List('test',$owner)))
     if (!$pair.Equals($saved[$pair.PairId])) {throw 'Missing or inconsistent launch metadata'}
+    $desktop=$assemblyFile.GetType('Vaw.Setup.ClaudePairedChat',$true)
+    $open=$desktop.GetMethod('OpenAsync',[Reflection.BindingFlags]'NonPublic,Static')
+    $null=$open.Invoke($null,[object[]]@($values[10],$values[5],$pair.ClaudeSession,$stop.Token)).GetAwaiter().GetResult()
+    if((Get-Content -Raw (Join-Path $values[5] 'handoff.txt')) -ne $pair.ClaudeSession.ToString()) {
+        throw 'Wrong session or working directory for desktop handoff'
+    }
     $pair | Select-Object PairId,CodexThread,ClaudeSession,Title | ConvertTo-Json -Compress
 } catch {
     @{failure=$_.Exception.GetBaseException().Message; timeout=$stop.IsCancellationRequested} | ConvertTo-Json -Compress
@@ -72,6 +87,11 @@ try {
 
 
 def stub(role, folder, args):
+    if role == "claude" and args == ["auth", "status", "--json"]:
+        print(json.dumps(dict(loggedIn=not (folder / "signed-out-claude").exists())))
+        return
+    if role == "codex" and args == ["login", "status"]:
+        sys.exit(1 if (folder / "signed-out-codex").exists() else 0)
     bridge = (folder / "bridge.txt").read_text(encoding="utf-8")
     runtime = folder / "runtime"
     cwd = Path.cwd()
@@ -170,11 +190,20 @@ def exercise(folder, assembly, bridge, shell):
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
+    for role in ("claude", "codex"):
+        missing = folder / ("signed-out-" + role)
+        missing.touch()
+        error = launch()
+        assert role in error["failure"].lower() and "No chats were created" in error["failure"], error
+        missing.unlink()
+    with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+        assert db.execute("SELECT count(*) FROM pairing").fetchone() == (0,)
+    print("PASS signed-out Claude or Codex stopped before issuing an invitation", flush=True)
     pair = launch()
     assert "failure" not in pair and pair["Title"] == TITLE, pair
     first, second = pair["CodexThread"], pair["ClaudeSession"]
     assert first != second and [first, second] == [(p / "session.txt").read_text() for p in (engine, editor)]
-    print("PASS two named CLI sessions, actual Bridge joins and distinct checkout identities", flush=True)
+    print("PASS named sessions, actual joins, distinct checkouts and interactive Claude handoff to the expected ID", flush=True)
     (folder / "skip-claude").touch()
     (editor / "session.txt").unlink()
     failure = launch()

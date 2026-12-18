@@ -8,13 +8,15 @@ public partial class NewPairedChats : UserControl
     public NewPairedChats()
     {
         InitializeComponent();
+        ProjectGrip.Attach(44, 138, Codex, Claude);
+        ProjectViewport.SizeChanged += (_, _) => ProjectGrip.SetLimit(ProjectViewport.ActualHeight - 84);
         Separate.Click += (_, _) =>
         {
             bool split = Separate.IsChecked == true;
             SecondColumn.Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Claude.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
             ProjectLabel.Text = split ? "Starting projects" : "Project for both chats";
-            Claude.SelectedItem = Codex.SelectedItem;
+            if (split && Claude.SelectedItem == null) Claude.SelectedItem = Codex.SelectedItem;
             UpdateSelection();
         };
         Codex.SelectionChanged += (_, _) => UpdateSelection();
