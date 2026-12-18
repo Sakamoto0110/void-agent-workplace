@@ -130,6 +130,7 @@ internal sealed partial class BridgeWindow : Window
             Header = "Connection",
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         });
+        AddNewChatsTab();
         diagnosticsTab.Content = diagnostics;
         tabs.Items.Add(new TabItem { Header = "MCP clients", Content = mcpControl });
         tabs.Items.Add(diagnosticsTab);
@@ -176,6 +177,8 @@ internal sealed partial class BridgeWindow : Window
         if (working) return;
         working = true;
         projects.IsEnabled = pairs.IsEnabled = access.IsEnabled = enabled.IsEnabled = false;
+        newChats.Form.IsEnabled = newChats.Reopen.IsEnabled = false;
+        newChats.Create.IsEnabled = false;
         UpdateProjectSelection();
         try { await action(); }
         catch (Exception e)
@@ -187,6 +190,8 @@ internal sealed partial class BridgeWindow : Window
         {
             working = false;
             projects.IsEnabled = pairs.IsEnabled = access.IsEnabled = enabled.IsEnabled = true;
+            newChats.Form.IsEnabled = newChats.Reopen.IsEnabled = true;
+            newChats.UpdateSelection();
             UpdateProjectSelection();
             if (requestedMember != null && projects.ItemsSource != null) SelectMember(requestedMember);
         }
@@ -200,6 +205,8 @@ internal sealed partial class BridgeWindow : Window
             return;
         }
         requestedMember = null;
+        if (newChats.Codex.Items.OfType<Installation>().FirstOrDefault(item => Paths.Equals(item.Root, root)) is { } member)
+            newChats.Codex.SelectedItem = member;
         var linked = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.LinkedTo(root));
         if (!SelectProjects(linked?.Pair.Projects ?? [root])) return;
         projects.ScrollIntoView(projects.Items.OfType<string>().First(path => Paths.Equals(path, root)));
@@ -212,13 +219,16 @@ internal sealed partial class BridgeWindow : Window
 
     private async Task LoadAsync()
     {
+        Installation[] choices = [target];
         if (target.Type == "workspace")
         {
             var listing = await client.RequestAsync("list");
-            SetWorkspaceProjects(listing.Items("activations").Select(Installation.From)
-                .Where(row => row.OwnerId == target.Id && row.State == "resolved").Select(row => row.Root).ToArray());
+            choices = listing.Items("activations").Select(Installation.From)
+                .Where(row => row.OwnerId == target.Id && row.State == "resolved").ToArray();
+            SetWorkspaceProjects(choices.Select(row => row.Root).ToArray());
         }
         else projects.ItemsSource = new[] { target.Root };
+        newChats.SetProjects(choices, requestedMember);
         if (requestedMember == null && projects.Items.Count > 0) projects.SelectedIndex = 0;
         await RefreshAsync();
         if (requestedMember == null && pairs.SelectedItem is PairRow { Pair.Enabled: true } existing)
@@ -393,21 +403,26 @@ internal sealed partial class BridgeWindow : Window
         {
             enabled.IsChecked = store.IsEnabled(target.Id, target.Root);
             UpdateMember();
-            Pairing[] list = (await Task.Run(() => store.List(target.Id, target.Root))).ToArray();
+            var (list, launches) = await Task.Run(() =>
+            {
+                var pairs = store.List(target.Id, target.Root);
+                return (pairs, store.LaunchedChats(pairs));
+            });
             string? oldSelection = preferredPair ?? (pairs.SelectedItem as PairRow)?.Pair.Id;
-            PairRow[] rows = list.Select(pair => new PairRow(pair)).ToArray();
+            PairRow[] rows = list.Select(pair => new PairRow(pair) { Launch = launches.GetValueOrDefault(pair.Id) }).ToArray();
             pairs.ItemsSource = rows;
             pairs.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             var current = rows.FirstOrDefault(row => row.Pair.Id == oldSelection) ??
                 rows.FirstOrDefault(row => row.LinkedTo(requestedMember ?? projects.SelectedItem as string)) ??
                 rows.FirstOrDefault();
             pairs.SelectedItem = current;
+            newChats.Reopen.Visibility = current?.Launch == null ? Visibility.Collapsed : Visibility.Visible;
             if (current is null || !current.Pair.Enabled || current.Pair.Id != preferredPair)
                 invitation.Clear();
             UpdateProjectSelection();
             if (current is null)
             {
-                state.Text = "Choose an open Claude conversation to link and test the bridge.";
+                state.Text = "Create a pair in New chats or link existing conversations in Connection.";
                 messages.Text = "";
                 lastSnapshot = "";
                 diagnostics.Update(null, [], [], DateTimeOffset.Now);
@@ -494,10 +509,11 @@ internal sealed partial class BridgeWindow : Window
 
     private sealed record PairRow(Pairing Pair)
     {
+        public PairedChatResult? Launch { get; init; }
         public bool LinkedTo(string? project) => Pair.Enabled && (Pair.Codex != null || Pair.Claude != null) &&
             project != null && Pair.Projects.Contains(project, Paths);
 
-        public string Label => $"{string.Join(" + ", Pair.Projects.Select(path => Path.GetFileName(path)))}  ·  {Pair.Id[..8]}  ·  {ActiveLabel(Pair)}\n" +
+        public string Label => $"{Launch?.Title ?? string.Join(" + ", Pair.Projects.Select(path => Path.GetFileName(path)))}  ·  {Pair.Id[..8]}  ·  {ActiveLabel(Pair)}\n" +
             $"Codex {Pair.Codex ?? "—"}   Claude {Pair.Claude ?? "—"}";
     }
 }

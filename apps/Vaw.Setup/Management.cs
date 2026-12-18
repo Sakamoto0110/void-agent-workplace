@@ -169,7 +169,11 @@ public partial class MainWindow
                 var open = new Button { Content = "Pairings and traffic" };
                 System.Windows.Automation.AutomationProperties.SetAutomationId(open, $"BridgeAccess-{item.Id}");
                 open.Click += (_, _) => OpenBridge(item);
+                var createChats = new Button { Content = "New paired chats…", IsEnabled = enabled && !item.Paused && item.SkillsEnabled };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(createChats, $"NewChats-{item.Id}");
+                createChats.Click += (_, _) => OpenBridge(item, newChats: true);
                 actions.Children.Add(access);
+                actions.Children.Add(createChats);
                 actions.Children.Add(open);
                 card.Children.Add(actions);
                 BridgeScopes.Children.Add(new Border { Style = (Style)FindResource("Panel"), Child = card });

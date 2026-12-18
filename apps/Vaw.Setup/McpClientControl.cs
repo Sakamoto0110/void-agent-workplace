@@ -50,10 +50,10 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
 
     private Task<McpClientStatus> ReadAsync(string cli) => codex ? ReadCodexAsync(cli) : ReadClaudeAsync();
 
-    private async Task<McpClientStatus> ReadCodexAsync(string cli)
+    internal async Task<McpClientStatus> ReadCodexAsync(string cli, string? cwd = null)
     {
         var result = await McpStdio.QueryAsync(cli, ["app-server", "--listen", "stdio://"],
-            new { clientInfo = new { name = "vaw_setup", version = "1.0.0" } }, "initialized", "config/read", new { includeLayers = true });
+            new { clientInfo = new { name = "vaw_setup", version = "1.0.0" } }, "initialized", "config/read", new { includeLayers = true, cwd });
         return InspectCodex(result);
     }
 
@@ -160,7 +160,7 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
         catch (ArgumentException) { return false; }
     }
 
-    private string? FindCli()
+    internal string? FindCli()
     {
         string additional = codex ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "OpenAI", "Codex", "bin")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");

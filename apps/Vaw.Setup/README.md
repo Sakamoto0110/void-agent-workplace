@@ -195,7 +195,8 @@ be necessary after registration changes. Claude Desktop manages its extension.
 
 ## Pair Codex and Claude
 
-Start with **MCP → Pairings and traffic** to create the first link. The
+Start with **MCP → New paired chats** to create a pair, or use **Pairings
+and traffic** for conversations that are already open. The
 **Bridge** menu appears at the top of the main window once Codex or Claude has
 joined an enabled pairing. It lists each linked installation once. The link
 remains available when the chat closes. Ending the last pairing or disabling
@@ -207,6 +208,49 @@ choose **Select all**. Each chat uses its own checkout of any selected
 repository. For example, Codex can work in the engine and Claude in the
 editor while sharing a single conversation and history. **Repository
 permissions** controls access independently of the selection.
+
+### Start two new chats
+
+1. In **MCP**, enable Bridge for the installation and choose **New paired
+   chats**. A linked installation also offers **Bridge → New chats**.
+2. Choose the registered project by its displayed ID. Both chats start in
+   that checkout by default. In a workspace, **Different project for Claude**
+   lets each chat start in its own repository. **Share additional repositories**
+   extends this pairing within the same workspace. Check **Shared access**
+   before proceeding. These choices are independent of the manual invitation.
+3. Optionally enter a shared **Chat name**. The default uses the selected
+   project IDs. Choose **Create and open both chats** once. This starts one
+   model turn per client and uses the current history settings in Connection.
+   Only select trusted projects. The CLIs run in their project directories
+   with the user's account and can load project instructions and hooks.
+
+This requires signed-in local Codex and Claude Code CLIs, both desktop apps
+and the VAW Bridge user registrations in **MCP clients**. The launch uses
+the [Codex app server](https://developers.openai.com/codex/app-server/)
+and [Claude Code](https://code.claude.com/docs/en/cli-reference). Setup
+sends a fixed connection request over stdin. The invitation is visible
+in both client histories, even when Bridge message retention is off.
+The create action authorizes the initial Bridge connection. If Codex requests
+approval, Setup matches the exact tool, arguments, thread and turn and grants
+it once without saving an approval rule.
+Setup verifies the session UUIDs, actual Bridge joins and checkout paths
+before retiring the invitation. It saves the title and launch locations
+with the pair in the local Bridge database.
+
+Setup then requests the [Codex thread](https://developers.openai.com/codex/app/commands)
+and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
+by UUID. **Reopen chats** retries that handoff for a selected launch without
+creating another pair or sending another prompt. Each client controls how it
+displays the title. To use Bridge after a client restart, the chat reconnects
+with its original UUID and checkout and an empty code. An idle chat still
+needs a turn to listen for incoming requests.
+
+Canceling or failing during setup revokes the new invitation and leaves other
+pairings intact. A client can retain a chat it already created. After both
+joins are confirmed, a desktop handoff failure leaves the pair available
+for reopening.
+
+### Link existing conversations
 
 Choose **Find open Claude chats**. Select the destination and
 choose **Link and test selected chat** to send an invitation and an ACK request

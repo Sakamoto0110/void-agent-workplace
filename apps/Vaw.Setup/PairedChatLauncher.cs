@@ -1,0 +1,118 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json.Nodes;
+using Microsoft.Win32;
+using Vaw.Bridge;
+
+namespace Vaw.Setup;
+
+internal static class PairedChatLauncher
+{
+    internal static async Task<(string Codex, string Claude)> CheckClientsAsync(string bridge, string runtime, string codexRoot)
+    {
+        if (!File.Exists(bridge)) throw new InvalidOperationException("The packaged VAW Bridge is missing.");
+        foreach (string scheme in new[] { "codex", "claude" })
+        {
+            using var key = Registry.ClassesRoot.OpenSubKey(scheme);
+            if (key?.GetValue("URL Protocol") is null)
+                throw new InvalidOperationException($"Install the {scheme} desktop app and enable its links first.");
+        }
+
+        async Task<string> RequireAsync(string role)
+        {
+            var control = new McpClientControl(role, bridge, runtime);
+            string exe = control.FindCli() ?? throw new InvalidOperationException($"Install the {role} CLI first.");
+            var status = role == "codex" ? await control.ReadCodexAsync(exe, codexRoot) : await control.ReadAsync();
+            if (status != McpClientStatus.Registered)
+                throw new InvalidOperationException($"Check {role} in MCP clients before creating chats ({status}).");
+            return exe;
+        }
+
+        return (await RequireAsync("codex"), await RequireAsync("claude"));
+    }
+
+    internal static string ChatTitle(string title, string fallback)
+    {
+        title = string.IsNullOrWhiteSpace(title) ? fallback : title.Trim();
+        if (title.Length is 0 or > 100 || title.Any(char.IsControl) || title.StartsWith('-'))
+            throw new InvalidOperationException("Use a single line of up to 100 characters without a leading dash.");
+        return title;
+    }
+
+    internal static async Task<PairedChatResult> LaunchAsync(string runtime, string scope, string scopeRoot, string[] roots,
+        string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
+        string bridgeExe, CancellationToken token)
+    {
+        title = ChatTitle(title, scope);
+        if (!roots.Contains(codexRoot, StringComparer.OrdinalIgnoreCase) || !roots.Contains(claudeRoot, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Select a repository from this pairing for each chat.");
+        token.ThrowIfCancellationRequested();
+        var store = new BridgeStore(runtime);
+        var invitation = roots.Length == 1
+            ? await store.CreatePairAsync(scope, scopeRoot, roots[0], keepText, days)
+            : await store.CreateWorkspacePairAsync(scope, scopeRoot, roots, keepText, days);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(4));
+        string stage = "Codex";
+        try
+        {
+            timeout.Token.ThrowIfCancellationRequested();
+            Guid thread = await CodexPairedChat.CreateAsync(codexExe, codexRoot, title, invitation.Code, timeout.Token);
+            if (thread == Guid.Empty) throw new InvalidOperationException();
+            stage = "Codex Bridge connection";
+            store.CheckFirstJoin(scope, scopeRoot, invitation.Id, thread, codexRoot);
+
+            timeout.Token.ThrowIfCancellationRequested();
+            stage = "Claude Code";
+            Guid session = Guid.NewGuid();
+            await ClaudePairedChat.CreateAsync(claudeExe, claudeRoot, title, session,
+                Prompt(ConnectionArgs(session.ToString(), claudeRoot, invitation.Code)), bridgeExe, runtime, timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            stage = "Bridge verification";
+            var launch = new PairedChatResult(invitation.Id, thread, session, title, codexRoot, claudeRoot);
+            store.ConfirmLaunch(scope, scopeRoot, roots, launch);
+            return launch;
+        }
+        catch (Exception)
+        {
+            try { store.Revoke(scope, invitation.Id); }
+            catch (Exception)
+            {
+                throw new InvalidOperationException($"Could not confirm revocation. Check pairing {invitation.Id[..8]} in Bridge.");
+            }
+            string reason = token.IsCancellationRequested ? "Canceled" : timeout.IsCancellationRequested ? "Timed out" : "Failed";
+            throw new InvalidOperationException($"{reason} during {stage}. The new pairing was revoked. " +
+                "Created chats may remain in history. Check client sign-in, project trust and MCP access before trying again.");
+        }
+    }
+
+    internal static JsonObject ConnectionArgs(string chat, string worktree, string code) =>
+        new() { ["chat"] = chat, ["worktree"] = worktree, ["code"] = code };
+
+    internal static string Prompt(JsonObject arguments) =>
+        $"""
+        Initialize this new VAW chat. Call only the vaw_bridge MCP tool bridge_connect once, with these exact JSON arguments:
+        {arguments.ToJsonString()}
+        Stop after the call. Report connected or the error briefly. Do not repeat the code, inspect files, run commands or start work.
+        When this chat resumes in the desktop app and Bridge is needed, reconnect using the same chat UUID and worktree with an empty code.
+        """;
+
+    internal static async Task<string> OpenAsync(PairedChatResult launch, string claudeExe)
+    {
+        var failures = new List<string>();
+        try
+        {
+            using var opened = Process.Start(new ProcessStartInfo($"codex://threads/{launch.CodexThread:D}") { UseShellExecute = true });
+        }
+        catch (Exception) { failures.Add("Codex"); }
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeRoot, launch.ClaudeSession, timeout.Token);
+        }
+        catch (Exception) { failures.Add("Claude"); }
+        return failures.Count == 0 ? "Paired. Sent both chats to the desktop apps."
+            : $"Paired. Could not open {string.Join(" and ", failures)}. Use Reopen chats to retry without creating another pair.";
+    }
+}

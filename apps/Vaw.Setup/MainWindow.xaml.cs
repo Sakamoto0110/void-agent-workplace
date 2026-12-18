@@ -1109,7 +1109,7 @@ public partial class MainWindow : Window
         if (Selected is { } item) OpenLinkedBridge(item);
     }
 
-    private void OpenBridge(Installation item)
+    private void OpenBridge(Installation item, bool newChats = false)
     {
         if (busy || inspectionOnly || client is null) return;
         var owner = ToolOwner(item);
@@ -1117,11 +1117,13 @@ public partial class MainWindow : Window
         if (bridgeWindows.TryGetValue(owner.Id, out var existing))
         {
             if (item.IsMember) existing.SelectMember(item.Root);
+            if (newChats) existing.ShowNewChats();
             existing.Activate();
             return;
         }
         var window = new BridgeWindow(this, Client, owner);
         if (item.IsMember) window.SelectMember(item.Root);
+        if (newChats) window.ShowNewChats();
         bridgeWindows[owner.Id] = window;
         window.Closed += (_, _) => bridgeWindows.Remove(owner.Id);
         window.Show();
