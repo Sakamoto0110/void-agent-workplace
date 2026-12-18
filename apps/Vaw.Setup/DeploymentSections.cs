@@ -118,6 +118,15 @@ internal sealed partial class DeploymentPanel
         return Value(state["releases"]?[id], "visibility", state["drafts"]?[id] != null ? "Draft" : "Unpublished");
     }
 
+    private static string LocalStamp(string value) => DateTimeOffset.TryParse(value, out var time)
+        ? time.ToLocalTime().ToString("G") : value;
+
+    private static string WaitLabel(string kind) => kind switch
+    {
+        "missing" => "awaiting first result", "unavailable" => "provider unavailable",
+        "running" => "running", "queued" => "queued", _ => kind
+    };
+
     private void Render(DeploymentReport report, bool retainPosition)
     {
         foreach (var body in new[] { Overview, Projects, Builds, Releases, Recovery, History })
@@ -129,13 +138,23 @@ internal sealed partial class DeploymentPanel
         var policy = state["policy"]!;
         var input = state["request"];
         var overview = Card(Overview, report.Key, report.Label);
-        if (state.Str("error") is { Length: > 0 } error)
+        var waits = Pairs(state["ciWaits"]).Select(w => w.Value).OfType<JsonObject>().ToArray();
+        if (state.Str("status") == "CI_PENDING" && waits.Length > 0)
+        {
+            var summary = string.Join("   ·   ", waits.GroupBy(w => w.Str("kind"))
+                .Select(group => $"{group.Count()} {WaitLabel(group.Key)}"));
+            Line(overview, "CI checks", summary);
+            overview.ToolTip = state.Str("error");
+            if (waits.Any(w => w.Str("level") is "warning" or "attention"))
+                overview.Children.Add(Text("Check the wait deadlines in Build & CI.", "Warning"));
+        }
+        else if (state.Str("error") is { Length: > 0 } error)
         {
             var role = state.Str("status") is "PR_PENDING" or "CI_PENDING" or "CI_ATTENTION" or "BUILD_PENDING" ? "Warning" : "Error";
             overview.Children.Add(Text(error, role, 14, true));
         }
         if (state.Str("status") == "CI_PENDING" && state.Str("nextCiPollAt") is { Length: > 0 } poll)
-            Line(overview, "Next CI poll", poll);
+            Line(overview, "Next CI poll", LocalStamp(poll));
         Line(overview, "Current phase", Value(state, "phase").Replace('_', ' '));
         var previous = Value(state["prior"], "generation");
         var activated = Value(state, "selectedGeneration", "");
@@ -215,6 +234,16 @@ internal sealed partial class DeploymentPanel
     {
         var id = member.Str("id");
         var body = Card(Builds, id, ci);
+        if (state.Str("status") is "CI_PENDING" or "CI_ATTENTION")
+        {
+            foreach (var wait in Pairs(state["ciWaits"]).Select(w => w.Value).OfType<JsonObject>()
+                .Where(w => w.Str("member") == id))
+            {
+                var color = wait.Str("level") is "warning" or "attention" ? "Warning" : "Accent";
+                body.Children.Add(Text($"{wait.Str("check")}   ·   {WaitLabel(wait.Str("kind"))}", color, 14, true));
+                Line(body, "Wait window", $"{LocalStamp(wait.Str("since"))}   →   {LocalStamp(wait.Str("deadline"))}");
+            }
+        }
         Line(body, "Platforms", Join(member, "platforms"));
         Line(body, "Configurations", Join(member, "configurations"));
         Line(body, "Required suites", Join(member, "tests"));
@@ -332,7 +361,7 @@ internal sealed partial class DeploymentPanel
         foreach (var entry in rows)
         {
             body.Children.Add(Text($"#{Value(entry,"sequence")}    {Value(entry,"event")}   ·   {Value(entry,"status")}", "Ink", 14, true));
-            body.Children.Add(Text($"{Value(entry,"at")}    {Value(entry,"phase")}", "Muted", 13));
+            body.Children.Add(Text($"{LocalStamp(Value(entry,"at"))}    {Value(entry,"phase")}", "Muted", 13));
         }
     }
 }

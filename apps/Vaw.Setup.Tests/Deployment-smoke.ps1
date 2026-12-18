@@ -174,9 +174,20 @@ $waiting = New-DeploymentPanelTest $target $true { $script:waitView }
 $cards = $waiting.FindName('Overview').Children
 $details = $cards[0].Child.Children
 $rows = $cards[1].Child.Children
-Assert-DeploymentTest ($details[1].Text -eq $report.state.error -and $details[2].Children[1].Text -eq $report.state.nextCiPollAt -and
+$localPoll = [DateTimeOffset]::Parse($report.state.nextCiPollAt).ToLocalTime().ToString('G')
+Assert-DeploymentTest ($details[1].Text -eq $report.state.error -and $details[2].Children[1].Text -eq $localPoll -and
     $rows[1].Children[2].Text -eq 'CI   Queued' -and $rows[3].Children[2].Text -eq 'CI   Running' -and
     !$waiting.FindName('Retry').IsEnabled) 'The panel lost the pending CI status or allowed a retry.' $waiting
+$report.state.ciWaits = @{
+    'pre/engine/0' = @{member='engine';check='Windows';kind='queued';level='waiting';since=$report.state.nextCiPollAt;deadline='2026-01-01T17:00:00Z'}
+    'pre/inspector/0' = @{member='inspector';check='Linux';kind='missing';level='waiting';since=$report.state.nextCiPollAt;deadline='2026-01-01T11:15:00Z'}
+}
+Invoke-DeploymentButton $waiting Refresh
+$summary = $cards[0].Child.Children[1].Children[1].Text
+Assert-DeploymentTest ($summary.Contains('1 queued') -and $summary.Contains('1 awaiting first result') -and
+    $cards[0].Child.ToolTip -eq $report.state.error -and
+    $waiting.FindName('Builds').Children[0].Child.Children[2].Children[1].Text.StartsWith($localPoll)) 'CI wait details were lost.' $waiting
+$report.state.Remove('ciWaits')
 $report.state.status = 'CI_FAILED'
 $report.state.checks['pre/inspector/0'][0].state = 'timed_out'
 Invoke-DeploymentButton $waiting Refresh
