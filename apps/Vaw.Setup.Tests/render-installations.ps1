@@ -43,6 +43,7 @@ $type.GetField('inspectionOnly',$flags).SetValue($window,$legacy)
 $window.FindName('SetupTab').IsEnabled = $window.FindName('McpTab').IsEnabled = !$legacy
 $window.FindName('Status').Text = "VAW $($version[0])  ·  Offline preview"
 $list.ItemsSource = $items
+$type.GetMethod('UpdateToolMenus',$flags).Invoke($window,$null)
 $type.GetField('navigator',$flags).GetValue($window).Filter()
 $selected = @($entries | Where-Object Id -eq $Selection)
 if ($selected.Count -ne 1) { throw 'Select a unique project.' }

@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     private bool fresh;
     private bool inspectionOnly;
     private bool rendering;
-    private readonly Dictionary<string, Window> bridgeWindows = [];
+    private readonly Dictionary<string, BridgeWindow> bridgeWindows = [];
 
     public MainWindow()
     {
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
         if (busy) return;
         busy = true;
         SetupPane.IsEnabled = InstalledPane.IsEnabled = McpPane.IsEnabled = false;
-        AdvancedButton.IsEnabled = SettingsButton.IsEnabled = false;
+        ToolButtons.IsEnabled = AdvancedButton.IsEnabled = SettingsButton.IsEnabled = false;
         BusyIndicator.Visibility = Visibility.Visible;
         Status.Text = loading ? LoadingStatus : WorkingStatus;
         try
@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         {
             busy = false;
             SetupPane.IsEnabled = InstalledPane.IsEnabled = McpPane.IsEnabled = true;
-            AdvancedButton.IsEnabled = SettingsButton.IsEnabled = true;
+            ToolButtons.IsEnabled = AdvancedButton.IsEnabled = SettingsButton.IsEnabled = true;
             BusyIndicator.Visibility = Visibility.Collapsed;
         }
     }
@@ -82,6 +82,7 @@ public partial class MainWindow : Window
     {
         if (ShowingProgress) Status.Text = LoadingStatus;
         fresh = false;
+        UpdateToolMenus();
         client = null;
         BridgeScopes.Children.Clear();
         McpClients.Content = null;
@@ -119,6 +120,7 @@ public partial class MainWindow : Window
         if (ShowingProgress) Status.Text = LoadingStatus;
         string? id = select ?? Selected?.Id;
         fresh = false;
+        UpdateToolMenus();
         UpdateInstallationDetails();
         JsonObject answer = await Client.RequestAsync("list");
         inspectionOnly = answer["inspectionOnly"]?.GetValue<bool>() != false;
@@ -137,6 +139,8 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status.Text = "Installations loaded. " + e.Message; }
         fresh = true;
         navigator.Bind(entries, id);
+        UpdateToolMenus();
+        await RefreshBridgeLinksAsync();
         if (McpTab.IsSelected) await RefreshBridgeScopesAsync();
         if (inspectionOnly)
         {
@@ -928,8 +932,8 @@ public partial class MainWindow : Window
         SkillExposure.Content = item?.SkillsEnabled == true ? "Hide skills" : "Show skills";
         SkillExposure.Tag = item?.SkillsEnabled == true ? "hide-skills" : "show-skills";
         InstalledActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
-        OpenScopeBridge.IsEnabled = !inspectionOnly;
-        OpenScopeBridge.Visibility = inspectionOnly ? Visibility.Collapsed : Visibility.Visible;
+        OpenScopeDeployments.IsEnabled = resolved && ToolOwner(item!) != null;
+        UpdateScopeBridge();
         OptionalActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
         RemovalActions.Visibility = fresh && !inspectionOnly && item is { IsMember: false, State: "resolved" or "deleted" or "deleting" } ? Visibility.Visible : Visibility.Collapsed;
         UninstallButton.IsEnabled = item?.State != "deleted";
@@ -1102,22 +1106,24 @@ public partial class MainWindow : Window
 
     private void OpenBridge_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } item || client is null) return;
-        OpenBridge(item);
+        if (Selected is { } item) OpenLinkedBridge(item);
     }
 
     private void OpenBridge(Installation item)
     {
-        if (item.IsMember)
+        if (busy || inspectionOnly || client is null) return;
+        var owner = ToolOwner(item);
+        if (owner is null) { Status.Text = "Refresh the installation before opening Bridge."; return; }
+        if (bridgeWindows.TryGetValue(owner.Id, out var existing))
         {
-            var owner = settings.Installations?.SingleOrDefault(candidate => candidate.Id == item.OwnerId && candidate.State == "resolved");
-            if (owner is null) { Status.Text = "Refresh the workspace registration before opening Bridge."; return; }
-            item = owner;
+            if (item.IsMember) existing.SelectMember(item.Root);
+            existing.Activate();
+            return;
         }
-        if (bridgeWindows.TryGetValue(item.Id, out var existing)) { existing.Activate(); return; }
-        var window = new BridgeWindow(this, Client, item);
-        bridgeWindows[item.Id] = window;
-        window.Closed += (_, _) => bridgeWindows.Remove(item.Id);
+        var window = new BridgeWindow(this, Client, owner);
+        if (item.IsMember) window.SelectMember(item.Root);
+        bridgeWindows[owner.Id] = window;
+        window.Closed += (_, _) => bridgeWindows.Remove(owner.Id);
         window.Show();
     }
 

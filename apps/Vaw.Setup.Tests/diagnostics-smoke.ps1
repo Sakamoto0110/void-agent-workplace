@@ -67,11 +67,18 @@ function Assert-SelectedRequest([string]$Window, [string]$Expected) {
 }
 
 try {
-    (Wait-Control 'VAW Setup' 'Installed' -ControlType ([Windows.Automation.ControlType]::TabItem)).
-        GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    [void](Wait-Control 'VAW Setup' $InstallationId)
-    (Wait-Control 'VAW Setup' 'Claude ↔ Codex' -ControlType ([Windows.Automation.ControlType]::Button)).
-        GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ($ClaudeDispatch) {
+        (Wait-Control 'VAW Setup' 'MCP' -ControlType ([Windows.Automation.ControlType]::TabItem)).
+            GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        (Wait-Control 'VAW Setup' "BridgeAccess-$InstallationId" -ById -ControlType ([Windows.Automation.ControlType]::Button)).
+            GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } else {
+        (Wait-Control 'VAW Setup' 'Installed' -ControlType ([Windows.Automation.ControlType]::TabItem)).
+            GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        [void](Wait-Control 'VAW Setup' $InstallationId)
+        (Wait-Control 'VAW Setup' 'Bridge' -ControlType ([Windows.Automation.ControlType]::Button)).
+            GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
 
     $bridge = "$InstallationId · Claude ↔ Codex"
     if ($ClaudeDispatch) {

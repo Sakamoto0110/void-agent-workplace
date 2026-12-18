@@ -3,6 +3,59 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VAW Setup" Width="1050" Height="780" MinWidth="740" MinHeight="580"
         WindowStartupLocation="CenterScreen" Style="{StaticResource {x:Type Window}}">
+  <Window.Resources>
+    <Style x:Key="ToolMenu" TargetType="ContextMenu">
+      <Setter Property="Placement" Value="Bottom"/>
+      <Setter Property="VerticalOffset" Value="5"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="7" Padding="5" Width="300">
+              <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsPresenter/>
+              </ScrollViewer>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="MenuItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Id}"/>
+            <Setter Property="AutomationProperties.HelpText" Value="{Binding Summary}"/>
+            <Setter Property="ToolTip" Value="{Binding Root}"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                  <Border x:Name="Row" Background="Transparent" CornerRadius="4" Padding="10,9">
+                    <DockPanel>
+                      <Path x:Name="Glyph" Style="{StaticResource ScopeGlyph}" Data="{StaticResource ProjectIcon}"
+                            VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Id}" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource Muted}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Type}" Value="workspace">
+                      <Setter TargetName="Glyph" Property="Data" Value="{StaticResource WorkspaceIcon}"/>
+                    </DataTrigger>
+                    <Trigger Property="IsHighlighted" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="{StaticResource Selection}"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <Grid Margin="30,23,30,19">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -12,6 +65,21 @@
     <DockPanel Margin="0,0,0,15">
       <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="⚙  Runtime settings" Click="Settings_Click" VerticalAlignment="Center"/>
       <Button DockPanel.Dock="Right" x:Name="AdvancedButton" Content="Advanced" Click="Advanced_Click" VerticalAlignment="Center"/>
+      <StackPanel x:Name="ToolButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="DeploymentsButton" Content="Deployments  ▾" Click="ShowToolMenu" IsEnabled="False"
+                AutomationProperties.Name="Choose deployment installation" ToolTipService.ShowOnDisabled="True">
+          <Button.ContextMenu>
+            <ContextMenu Style="{StaticResource ToolMenu}" MenuItem.Click="DeploymentTarget_Click"/>
+          </Button.ContextMenu>
+        </Button>
+        <Button x:Name="BridgeButton" Content="Bridge  ▾" Click="ShowToolMenu" IsEnabled="False" Visibility="Collapsed"
+                ToolTip="Open linked Claude and Codex conversations"
+                AutomationProperties.Name="Choose Bridge installation" ToolTipService.ShowOnDisabled="True">
+          <Button.ContextMenu>
+            <ContextMenu Style="{StaticResource ToolMenu}" MenuItem.Click="BridgeTarget_Click"/>
+          </Button.ContextMenu>
+        </Button>
+      </StackPanel>
       <StackPanel>
         <TextBlock Text="Void Agent Workplace" Style="{StaticResource MutedText}" FontSize="13"/>
         <TextBlock Text="VAW Setup" FontSize="33" FontWeight="SemiBold"/>
@@ -206,6 +274,10 @@
                   <TextBlock x:Name="InstalledSummary" Style="{StaticResource MutedText}" Margin="0,8,0,7"/>
                   <WrapPanel x:Name="InstalledActions" Visibility="Collapsed">
                     <Button x:Name="PolicyButton" Content="Policies" Style="{StaticResource Primary}" Click="Policy_Click"/>
+                    <Button x:Name="OpenScopeDeployments" Content="Deployments" Click="OpenDeployments_Click"
+                            ToolTip="Open deployment history and review actions for this installation"/>
+                    <Button x:Name="OpenScopeBridge" Content="Bridge" Click="OpenBridge_Click" Visibility="Collapsed"
+                            ToolTip="Manage Claude ↔ Codex invitations, pairings and traffic"/>
                     <Button Content="Activity" Click="ProjectActivity_Click"/>
                     <Button Content="Check" Tag="check" Click="Lifecycle_Click"/>
                     <Button x:Name="LifecyclePause" Content="Pause" ToolTip="Stop managed work and keep skills visible" Tag="pause" Click="Lifecycle_Click"/>
@@ -235,7 +307,6 @@
                 <StackPanel>
                   <TextBlock Text="Integrations and inventory" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,9"/>
                   <WrapPanel>
-                    <Button x:Name="OpenScopeBridge" Content="Claude ↔ Codex" Click="OpenBridge_Click"/>
                     <Button Content="Worktrees and branches" Click="Inventory_Click"/>
                     <Button Content="Artifact report" Click="Artifacts_Click"/>
                   </WrapPanel>

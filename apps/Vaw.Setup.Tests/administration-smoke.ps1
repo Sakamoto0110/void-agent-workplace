@@ -1,4 +1,4 @@
-# Exercise the actual panel in memory. No window, client, server or runtime is started.
+# Exercise the panel and main window in memory. Never show UI or start a client, server or runtime.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$AssemblyPath)
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ Test-Action Edit 'Edit profile' $entries[3]
 $search.Text = 'engine'
 if ($list.Items.Count -ne 2 -or $list.Items[0].Id -ne 'group' -or $list.SelectedItem.Id -ne 'engine' -or
     $panel.FindName('Title').Text -ne 'engine' -or $panel.FindName('Edit').IsEnabled) { throw 'The ancestor path shadowed the requested project.' }
-foreach ($name in 'Policies','Activity','Configuration') { Test-Action $name $name $entries[1] }
+foreach ($name in 'Policies','Activity','Configuration','Deployments') { Test-Action $name $name $entries[1] }
 Test-Action Edit '' $null
 'PASS standalone profile and member actions target original installation objects'
 $search.Text = 'no-such-scope'
@@ -78,6 +78,105 @@ $event.GetAddMethod($true).Invoke($panel,@($callback))
 Test-Action Edit '' $null
 $panel = New-Panel $false $entries[2]
 if ($panel.FindName('AdministrationProjects').Items.Count -ne 4 -or $panel.FindName('Title').Text -ne 'editor') { throw 'Member did not open under its parent.' }
+
+# Keep the window unloaded. Inspect the menu sources and resolve rows without invoking any tools.
+$originalSettings = $env:VAW_SETUP_SETTINGS_DIR
+try {
+    $env:VAW_SETUP_SETTINGS_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    $window = [Vaw.Setup.MainWindow]::new()
+} finally { $env:VAW_SETUP_SETTINGS_DIR = $originalSettings }
+$type = $window.GetType()
+$installed = $window.FindName('Installations')
+$installed.ItemsSource = $entries
+$installed.SelectedItem = $entries[1]
+$actions = $window.FindName('InstalledActions')
+$resolve = $type.GetMethod('ToolOwner',$flags)
+function Assert-ToolMenu([string]$Name,[bool]$Available,[string]$Owners='group,standalone') {
+    $button = $window.FindName($Name)
+    $rows = $button.ContextMenu.ItemsSource
+    if (!$button -or $button.IsEnabled -ne $Available) { throw "Wrong availability for $Name." }
+    if ($Available) {
+        if ($rows.GetType() -ne $entries.GetType() -or (($rows.Id | Sort-Object) -join ',') -ne $Owners) {
+            throw "$Name did not list exactly the expected owners ($Owners)."
+        }
+        $menu = $button.ContextMenu
+        $menu.Measure([Windows.Size]::new(320,480))
+        $menu.Arrange([Windows.Rect]::new([Windows.Point]::new(0,0),$menu.DesiredSize))
+        $menu.UpdateLayout()
+        for ($i=0; $i -lt $rows.Length; $i++) {
+            $item = $menu.ItemContainerGenerator.ContainerFromIndex($i)
+            if ($menu.IsOpen -or $item.ActualWidth -lt 240 -or ![object]::ReferenceEquals($item.DataContext,$rows[$i])) {
+                throw "$Name did not render the expected owner row."
+            }
+        }
+    } elseif ($rows) { throw "$Name retained unavailable owners." }
+}
+function Set-ConnectedProjects([int[]]$Indices) {
+    $projects = [Array]::CreateInstance($rowType,$Indices.Length)
+    for ($i=0; $i -lt $Indices.Length; $i++) { $projects[$i] = $entries[$Indices[$i]] }
+    $parameters = [object[]]::new(1)
+    $parameters[0] = $projects
+    $type.GetMethod('SetBridgeConnections',$flags).Invoke($window,$parameters)
+}
+function Assert-BridgeAccess([string]$Owners,[bool]$Direct) {
+    Assert-ToolMenu BridgeButton ([bool]$Owners) $Owners
+    $menuVisibility = if ($Owners) { 'Visible' } else { 'Collapsed' }
+    $directVisibility = if ($Direct) { 'Visible' } else { 'Collapsed' }
+    $button = $window.FindName('OpenScopeBridge')
+    if ($window.FindName('BridgeButton').Visibility -ne $menuVisibility -or
+        $button.Visibility -ne $directVisibility -or $button.IsEnabled -ne $Direct) {
+        throw "Unexpected bridge access for $($installed.SelectedItem.Id)."
+    }
+}
+function Set-ToolAccess([bool]$Fresh,[bool]$Inspect) {
+    $type.GetField('fresh',$flags).SetValue($window,$Fresh)
+    $type.GetField('inspectionOnly',$flags).SetValue($window,$Inspect)
+    $type.GetMethod('UpdateInstallationDetails',$flags).Invoke($window,$null)
+    $type.GetMethod('UpdateToolMenus',$flags).Invoke($window,$null)
+    Assert-ToolMenu DeploymentsButton $Fresh
+    Assert-BridgeAccess '' $false
+    if ($window.FindName('OpenScopeDeployments').IsEnabled -ne $Fresh) { throw 'Direct deployment access disagrees with the menu.' }
+}
+Set-ToolAccess $true $false
+Set-ConnectedProjects @(1)
+Assert-BridgeAccess 'group' $true
+foreach ($name in 'OpenScopeDeployments','OpenScopeBridge') {
+    $button = $window.FindName($name)
+    if ($actions.Visibility -ne 'Visible' -or !$actions.Children.Contains($button) -or
+        $button.Visibility -ne 'Visible') { throw "Missing direct installation action $name." }
+}
+if (![object]::ReferenceEquals($resolve.Invoke($window,@($entries[1])),$entries[0]) -or
+    ![object]::ReferenceEquals($resolve.Invoke($window,@($entries[3])),$entries[3]) -or
+    $resolve.Invoke($window,@($entries[4]))) { throw 'A tool resolved the wrong owner or accepted an unresolved row.' }
+$installed.SelectedItem = $entries[2]
+Assert-BridgeAccess 'group' $false
+$installed.SelectedItem = $entries[0]
+Assert-BridgeAccess 'group' $true
+$installed.SelectedItem = $entries[3]
+Assert-BridgeAccess 'group' $false
+Set-ConnectedProjects @(1,3)
+Assert-BridgeAccess 'group,standalone' $true
+Set-ConnectedProjects @()
+Assert-BridgeAccess '' $false
+Set-ConnectedProjects @(3)
+Assert-BridgeAccess 'standalone' $true
+Set-ToolAccess $true $true
+Set-ConnectedProjects @(1,3)
+Assert-BridgeAccess '' $false
+Set-ToolAccess $true $false
+Set-ConnectedProjects @(3)
+Assert-BridgeAccess 'standalone' $true
+Set-ToolAccess $false $false
+Set-ConnectedProjects @(1,3)
+Assert-BridgeAccess '' $false
+if ($resolve.Invoke($window,@($entries[1]))) { throw 'A stale catalog resolved a tool owner.' }
+Set-ToolAccess $true $false
+$remaining = [Array]::CreateInstance($rowType,1)
+$remaining[0] = $entries[0]
+$installed.ItemsSource = $remaining
+if ($resolve.Invoke($window,@($entries[1]))) { throw 'A removed member still resolved through its workspace.' }
+'PASS main tool menus, connection-scoped bridge actions and current owner resolution'
+
 $entries = [Array]::CreateInstance($rowType,0)
 $panel = New-Panel $false $null
 if ($panel.FindName('Details').Visibility -ne 'Collapsed' -or $panel.FindName('Empty').Visibility -ne 'Visible') { throw 'Empty catalog has actions.' }

@@ -12,6 +12,8 @@ public partial class MainWindow
     private readonly DispatcherTimer monitor = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool readingActivity;
     private bool readingScopes;
+    private bool readingLinks;
+    private Installation[] linkedProjects = [];
     private string lastScopes = "";
 
     private void InitializeMonitoring()
@@ -26,6 +28,7 @@ public partial class MainWindow
         {
             if (ActivityTab.IsSelected && FollowOperations.IsChecked == true) await ReadActivityAsync();
             if (McpTab.IsSelected && !busy) await RefreshBridgeScopesAsync();
+            if (IsVisible && !busy) await RefreshBridgeLinksAsync();
         };
         monitor.Start();
         Closed += (_, _) => monitor.Stop();
@@ -70,6 +73,58 @@ public partial class MainWindow
     private readonly ScopeNavigator navigator;
     private void SelectScope(Installation row) => navigator.Select(row);
 
+    private async Task RefreshBridgeLinksAsync()
+    {
+        if (readingLinks || !fresh || inspectionOnly || client == null ||
+            Installations.ItemsSource is not Installation[] entries) return;
+        readingLinks = true;
+        var source = client;
+        try
+        {
+            var links = await Task.Run(() => new BridgeStore(source.Runtime).LinkedProjects());
+            if (source != client || entries != Installations.ItemsSource) return;
+            var projects = entries.Where(project => project.Type == "project" && !project.Paused && project.SkillsEnabled &&
+                ToolOwner(project) is { Paused: false, SkillsEnabled: true } owner &&
+                links.Any(link => link.Scope == owner.Id &&
+                    string.Equals(link.Root, owner.Root, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(link.Project, project.Root, StringComparison.OrdinalIgnoreCase))).ToArray();
+            if (!linkedProjects.SequenceEqual(projects)) SetBridgeConnections(projects);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
+            InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            if (source == client && entries == Installations.ItemsSource && linkedProjects.Length > 0)
+                SetBridgeConnections([]);
+        }
+        finally { readingLinks = false; }
+    }
+
+    private void SetBridgeConnections(Installation[] projects)
+    {
+        linkedProjects = fresh && !inspectionOnly ? projects : [];
+        var owners = linkedProjects.Select(ToolOwner).OfType<Installation>().DistinctBy(row => row.Id).ToArray();
+        if (owners.Length == 0) BridgeButton.ContextMenu.IsOpen = false;
+        BridgeButton.ContextMenu.ItemsSource = owners;
+        BridgeButton.IsEnabled = owners.Length > 0;
+        BridgeButton.Visibility = owners.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateScopeBridge();
+    }
+
+    private Installation? LinkedProject(Installation? row) => row == null || !fresh || inspectionOnly ? null :
+        linkedProjects.FirstOrDefault(project => project.Id == row.Id || project.OwnerId == row.Id);
+
+    private void UpdateScopeBridge()
+    {
+        bool linked = LinkedProject(Selected) != null;
+        OpenScopeBridge.IsEnabled = linked;
+        OpenScopeBridge.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OpenLinkedBridge(Installation row)
+    {
+        if (LinkedProject(row) is { } project) OpenBridge(project);
+    }
+
     private async Task RefreshBridgeScopesAsync()
     {
         if (readingScopes || inspectionOnly || !fresh || client is null) return;
@@ -112,6 +167,7 @@ public partial class MainWindow
                 access.Checked += ChangeBridgeAccess;
                 access.Unchecked += ChangeBridgeAccess;
                 var open = new Button { Content = "Pairings and traffic" };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(open, $"BridgeAccess-{item.Id}");
                 open.Click += (_, _) => OpenBridge(item);
                 actions.Children.Add(access);
                 actions.Children.Add(open);

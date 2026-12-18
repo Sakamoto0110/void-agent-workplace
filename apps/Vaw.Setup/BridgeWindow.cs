@@ -34,6 +34,7 @@ internal sealed class BridgeWindow : Window
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool refreshing;
     private bool working;
+    private string? requestedMember;
     private string lastSnapshot = "";
     private string? preferredPair;
     private string? testId;
@@ -90,7 +91,11 @@ internal sealed class BridgeWindow : Window
         if (target.Type == "workspace")
         {
             root.Children.Add(memberEnabled);
-            projects.SelectionChanged += (_, _) => UpdateMember();
+            projects.SelectionChanged += (_, _) =>
+            {
+                invitation.Clear();
+                UpdateMember();
+            };
             memberEnabled.Click += async (_, _) => await RunAsync(async () =>
             {
                 if (projects.SelectedItem is not string member) return;
@@ -185,13 +190,42 @@ internal sealed class BridgeWindow : Window
     {
         if (working) return;
         working = true;
+        projects.IsEnabled = false;
         try { await action(); }
         catch (Exception e)
         {
             feedback.Text = e.GetBaseException().Message;
             MessageBox.Show(this, feedback.Text, "VAW Bridge", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { working = false; }
+        finally
+        {
+            working = false;
+            projects.IsEnabled = true;
+            if (requestedMember != null && projects.ItemsSource != null) SelectMember(requestedMember);
+        }
+    }
+
+    internal void SelectMember(string root)
+    {
+        if (working || projects.ItemsSource == null)
+        {
+            requestedMember = root;
+            return;
+        }
+        requestedMember = null;
+        projects.SelectedItem = projects.Items.OfType<string>().FirstOrDefault(path =>
+            string.Equals(path, root, StringComparison.OrdinalIgnoreCase));
+        if (projects.SelectedItem == null)
+        {
+            feedback.Text = "The selected repository is unavailable. Refresh the workspace before continuing.";
+            return;
+        }
+        projects.ScrollIntoView(projects.SelectedItem);
+        if (pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.LinkedTo(root)) is { } linked)
+        {
+            pairs.SelectedItem = linked;
+            pairs.ScrollIntoView(linked);
+        }
     }
 
     private async Task LoadAsync()
@@ -203,7 +237,7 @@ internal sealed class BridgeWindow : Window
                 .Where(row => row.OwnerId == target.Id && row.State == "resolved").Select(row => row.Root).ToArray();
         }
         else projects.ItemsSource = new[] { target.Root };
-        projects.SelectedIndex = projects.Items.Count == 0 ? -1 : 0;
+        if (requestedMember == null && projects.Items.Count > 0) projects.SelectedIndex = 0;
         await RefreshAsync();
     }
 
@@ -371,7 +405,9 @@ internal sealed class BridgeWindow : Window
             PairRow[] rows = list.Select(pair => new PairRow(pair)).ToArray();
             pairs.ItemsSource = rows;
             pairs.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            var current = rows.FirstOrDefault(row => row.Pair.Id == oldSelection) ?? rows.FirstOrDefault();
+            var current = rows.FirstOrDefault(row => row.Pair.Id == oldSelection) ??
+                rows.FirstOrDefault(row => row.LinkedTo(requestedMember ?? projects.SelectedItem as string)) ??
+                rows.FirstOrDefault();
             pairs.SelectedItem = current;
             sendPing.IsEnabled = current?.Pair is { Enabled: true, Claude: not null };
             if (current is null)
@@ -416,6 +452,7 @@ internal sealed class BridgeWindow : Window
     private static string ActiveLabel(Pairing row) => !row.Enabled ? "Inactive" :
         row.Codex is not null && row.Claude is not null ? "Both chats linked" :
         row.Claude is not null ? "Claude linked" :
+        row.Codex is not null ? "Codex linked" :
         DateTimeOffset.Parse(row.InviteUntil) < DateTimeOffset.UtcNow ? "Invitation expired" : "Awaiting chats";
 
     private static string LastSeen(string? value) => DateTimeOffset.TryParse(value, out var time)
@@ -462,6 +499,9 @@ internal sealed class BridgeWindow : Window
 
     private sealed record PairRow(Pairing Pair)
     {
+        public bool LinkedTo(string? project) => Pair.Enabled && (Pair.Codex != null || Pair.Claude != null) &&
+            string.Equals(Pair.Project, project, StringComparison.OrdinalIgnoreCase);
+
         public string Label => $"{Path.GetFileName(Pair.Project)}  ·  {Pair.Id[..8]}  ·  {ActiveLabel(Pair)}\n" +
             $"Codex {Pair.Codex ?? "—"}   Claude {Pair.Claude ?? "—"}";
     }

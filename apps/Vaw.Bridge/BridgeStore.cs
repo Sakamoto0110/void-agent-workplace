@@ -225,6 +225,27 @@ internal sealed partial class BridgeStore(string vawRoot)
         tx.Commit();
     }
 
+    // Read-only navigation hints. A saved participant outlives its MCP process.
+    // Do not prune history, fetch chat identities or run the access guard here.
+    // Opening a pairing and operating on it still require the usual checks.
+    internal IReadOnlyList<(string Scope, string Root, string Project)> LinkedProjects()
+    {
+        if (!File.Exists(Database)) return [];
+        using var db = Open();
+        using var tx = db.BeginTransaction(deferred: true);
+        using var command = Sql(db, tx, """
+            SELECT DISTINCT p.scope, p.scope_root, p.project FROM pairing p
+            WHERE p.enabled=1 AND EXISTS (
+                SELECT 1 FROM member m WHERE m.pair=p.id AND m.role IN ('codex','claude'))
+            """);
+        var links = new List<(string Scope, string Root, string Project)>();
+        using (var rows = command.ExecuteReader())
+            while (rows.Read()) links.Add((rows.GetString(0), rows.GetString(1), rows.GetString(2)));
+        links.RemoveAll(link => !BridgeEnabled(db, tx, link.Scope, link.Root, link.Project));
+        tx.Commit();
+        return links;
+    }
+
     public IReadOnlyList<Pairing> List(string scope, string root)
     {
         if (!File.Exists(Database)) return [];

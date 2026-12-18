@@ -6,7 +6,8 @@ VAW, the bridge and PowerShell 7.6.9. Git for Windows must be available on
 `PATH`. Keep the runtime at a stable location after registering installations.
 
 The portable build bundles the managed and native libraries into two compressed
-executables, one for Setup and one for the independently launched Bridge. Keep
+executables, one for Setup and one for the Bridge server launched by MCP clients.
+Manage the Bridge from the main Setup window. Both tools ship together. Keep
 `Support`, `runtime`, `powershell` and `bridge` beside Setup. PowerShell retains
 its own dependencies. Run `Vaw.Setup.exe --verify-package` to check WPF, SQLite
 and required companion files without opening the UI or connecting a client.
@@ -83,8 +84,11 @@ review the installed choices. **Activity** opens the history for the selected
 path. Workspace-managed profiles show who controls them. In inspection mode
 the panel keeps profile editing disabled.
 
-Choose **Advanced** → **Deployments** to check the active GitHub CLI account
-on github.com. Setup checks once when you open the panel. Use **Check sign-in**
+Choose **Deployments** at the top of the main window, then choose a workspace or
+standalone project. The menu lists each owner once. **Installed → Deployments**
+and **Advanced → Deployments** open the same panel for the selected installation.
+Opening the panel reads the journal and checks the active GitHub CLI account
+on github.com. Each deployment operation requires review. Use **Check sign-in**
 after switching accounts. Automatic journal refreshes only read local records.
 If GitHub CLI is missing, install it in its standard Windows Program Files location.
 When signed out, choose **Sign in with browser** and follow the prompts in the
@@ -191,7 +195,14 @@ be necessary after registration changes. Claude Desktop manages its extension.
 
 ## Pair Codex and Claude
 
-Use **MCP → Pairings and traffic** or the **Claude ↔ Codex** panel under Installed. Choose a member
+Start with **MCP → Pairings and traffic** to create the first link. The
+**Bridge** menu appears at the top of the main window once Codex or Claude has
+joined an enabled pairing. It lists each linked installation once. The link
+remains available when the chat closes. Ending the last pairing or disabling
+access hides the shortcut. An unused invitation alone leaves it hidden.
+
+**Installed → Bridge** opens the same window for a linked project or its
+workspace. Choosing a member preselects its repository. Check the selected
 repository and choose **Find open Claude chats**. Select the destination and
 choose **Link and test selected chat** to send an invitation and an ACK request
 to that Claude Desktop conversation. Open a conversation with the VAW Bridge

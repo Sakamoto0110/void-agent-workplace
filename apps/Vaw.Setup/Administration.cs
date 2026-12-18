@@ -6,6 +6,84 @@ namespace Vaw.Setup;
 
 public partial class MainWindow
 {
+    private void UpdateToolMenus()
+    {
+        var targets = fresh && Installations.ItemsSource is Installation[] entries
+            ? entries.Where(row => row.State == "resolved" && !row.IsMember).ToArray() : [];
+        DeploymentsButton.ContextMenu.ItemsSource = targets;
+        DeploymentsButton.IsEnabled = targets.Length > 0;
+        string missing = fresh ? "Register a project or workspace first." : "Connect to the runtime to load installations.";
+        DeploymentsButton.ToolTip = targets.Length > 0 ? "Choose an installation to review its deployments." : missing;
+        SetBridgeConnections([]);
+    }
+
+    private void ShowToolMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { IsEnabled: true, ContextMenu: { } menu } button || !fresh || busy) return;
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+    }
+
+    // Resolve the selection against the complete current catalog, even when
+    // Installed is filtered or the selected workspace is collapsed.
+    private Installation? ToolOwner(Installation row)
+    {
+        if (!fresh || Installations.ItemsSource is not Installation[] entries) return null;
+        var current = entries.FirstOrDefault(item => item.State == "resolved" && item.Id == row.Id &&
+            item.Root == row.Root && item.Type == row.Type && item.OwnerId == row.OwnerId);
+        if (current is not { IsMember: true }) return current;
+        return entries.FirstOrDefault(item => item.Id == current.OwnerId && item.State == "resolved" &&
+            item.Type == "workspace" && !item.IsMember);
+    }
+
+    private void BridgeTarget_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is MenuItem { DataContext: Installation target }) OpenLinkedBridge(target);
+    }
+
+    private void DeploymentTarget_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is MenuItem { DataContext: Installation target }) OpenDeployments(target);
+    }
+
+    private void OpenDeployments_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is { } target) OpenDeployments(target);
+    }
+
+    private void OpenDeployments(Installation project)
+    {
+        if (busy || client is null) return;
+        var scope = ToolOwner(project);
+        if (scope is null)
+        {
+            Dialogs.Report(this, "Deployments", "Refresh the owning installation before inspecting deployments.");
+            return;
+        }
+        var deployments = Dialogs.WindowFor(this, "VAW deployments", 1060, 780);
+        deployments.MinWidth = 720;
+        deployments.MinHeight = 500;
+        var page = DeploymentPanel.ForInstallation(Client, scope, project.Id, inspectionOnly);
+        page.AutoRefresh.IsChecked = settings.DeploymentAutoRefresh;
+        page.AutoRefresh.Click += (_, _) =>
+        {
+            settings = settings with { DeploymentAutoRefresh = page.AutoRefresh.IsChecked == true };
+            try { settings.Write(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Status.Text = "Could not save the auto-refresh preference. " + ex.Message;
+            }
+        };
+        deployments.Content = page;
+        deployments.Loaded += async (_, _) => await Task.WhenAll(page.RefreshAsync(), page.RefreshGitHubAsync());
+        deployments.Closing += (_, args) => args.Cancel = page.Dispatching;
+        deployments.PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == System.Windows.Input.Key.Escape && !page.Dispatching) deployments.Close();
+        };
+        deployments.ShowDialog();
+    }
+
     private async void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (client is null) { Settings_Click(sender, e); return; }
@@ -33,38 +111,7 @@ public partial class MainWindow
         MainTabs.SelectedItem = InstalledTab;
         switch (choice)
         {
-            case "Deployments":
-                var scope = project.IsMember
-                    ? entries.FirstOrDefault(x => x.Id == project.OwnerId && x.State == "resolved" && x.Type == "workspace")
-                    : project;
-                if (scope is null)
-                {
-                    Dialogs.Report(this, "Deployments", "Resolve the owning workspace before inspecting this member.");
-                    break;
-                }
-                var deployments = Dialogs.WindowFor(this, "VAW deployments", 1060, 780);
-                deployments.MinWidth = 720;
-                deployments.MinHeight = 500;
-                var page = DeploymentPanel.ForInstallation(Client, scope, project.Id, inspectionOnly);
-                page.AutoRefresh.IsChecked = settings.DeploymentAutoRefresh;
-                page.AutoRefresh.Click += (_, _) =>
-                {
-                    settings = settings with { DeploymentAutoRefresh = page.AutoRefresh.IsChecked == true };
-                    try { settings.Write(); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        Status.Text = "Could not save the auto-refresh preference. " + ex.Message;
-                    }
-                };
-                deployments.Content = page;
-                deployments.Loaded += async (_, _) => await Task.WhenAll(page.RefreshAsync(), page.RefreshGitHubAsync());
-                deployments.Closing += (_, args) => args.Cancel = page.Dispatching;
-                deployments.PreviewKeyDown += (_, key) =>
-                {
-                    if (key.Key == System.Windows.Input.Key.Escape && !page.Dispatching) deployments.Close();
-                };
-                deployments.ShowDialog();
-                break;
+            case "Deployments": OpenDeployments(project); break;
             case "Activity": ProjectActivity_Click(sender, e); break;
             case "Policies": Policy_Click(sender, e); break;
             case "Configuration": ReviewConfiguration_Click(sender, e); break;
