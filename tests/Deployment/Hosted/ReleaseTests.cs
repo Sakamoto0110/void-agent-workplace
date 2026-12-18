@@ -136,7 +136,7 @@ internal static class ReleaseTests
         readonly Package baseline;
         readonly INuGetPromotion? nuget;
 
-        public Runbook(Registry? registry = null)
+        public Runbook(Registry? registry = null, Action? authorize = null)
         {
             Package Pack(string version, string sha, string name, byte[] data)
             {
@@ -155,7 +155,7 @@ internal static class ReleaseTests
                     writer.Write("<package><metadata><id>Lab.Assets</id><version>2.0.0</version></metadata></package>");
                 Candidate = Pack("2.0.0", New, "Lab.Assets.2.0.0.nupkg", data.ToArray());
                 nuget = new NuGetPromotion(store, Request, "assets", registry,
-                    new Dictionary<string,string> { ["Lab.Assets"] = "2.0.0" });
+                    new Dictionary<string,string> { ["Lab.Assets"] = "2.0.0" }, authorize);
             }
             Prior = Open().CurrentRelease(Member)!;
         }
@@ -265,6 +265,15 @@ internal static class ReleaseTests
         Assert.Reject<InvalidDataException>(collision.Promote);
         Assert.Reject<InvalidDataException>(collision.Recover);
 
+        var revokedFeed = new Registry();
+        int grants = 0;
+        var revoked = new Runbook(revokedFeed, () =>
+        {
+            if (++grants == 2) throw new UnauthorizedAccessException("Revoked after intent.");
+        });
+        revoked.Stage();
+        Assert.Reject<UnauthorizedAccessException>(revoked.Promote);
+        Assert.That(grants == 2 && revokedFeed.Pushes == 0, "Check authority immediately before immutable publication.");
         var registry = new Registry();
         var signed = new Runbook(registry);
         signed.Stage();

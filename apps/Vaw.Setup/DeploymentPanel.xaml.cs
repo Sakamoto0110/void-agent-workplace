@@ -119,8 +119,8 @@ internal sealed partial class DeploymentPanel : UserControl
             if (background && current != null && JsonNode.DeepEquals(current.View, answer)) return;
             Attempts.ItemsSource = report.Attempts;
             Attempts.SelectedValue = report.Key;
-            Status.Text = report.Held ? "Owner hold" : report.Label;
-            Status.Foreground = report.Held ? ColorFor("Warning") : StatusBrush(report.Label);
+            Status.Text = report.Held ? "Owner hold" : !report.CanMutate ? "Owner hold released" : report.Label;
+            Status.Foreground = report.Held ? ColorFor("Warning") : !report.CanMutate ? ColorFor("Accent") : StatusBrush(report.Label);
             if (report.State is null)
             {
                 Pages.Visibility = Visibility.Collapsed;

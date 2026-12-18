@@ -31,11 +31,21 @@ public sealed class DeploymentWorker : IDisposable
     }
 
     // Never accept a token, arbitrary server URI, executable or private key path
-    // from a request. Construction is offline. The owner hold applies before I/O
-    // on every live action, independently of configuration and the transport.
+    // from a request. Construction is offline. Open always produces a viewer,
+    // even when the installation supports explicitly authorized transactions.
     public static DeploymentWorker Open(Store files, string governance, Policy policy, Request request,
         IDeploymentInstallation installation, RSA signingKey, string approvedBindingSha256,
         IReadOnlyDictionary<string, INuGetFeed>? feeds = null)
+        => Create(files, governance, policy, request, installation, signingKey, approvedBindingSha256, feeds, false);
+
+    public static DeploymentWorker OpenAuthorized(Store files, string governance, Policy policy, Request request,
+        IHostedDeploymentInstallation installation, RSA signingKey, string approvedBindingSha256,
+        IReadOnlyDictionary<string, INuGetFeed>? feeds = null)
+        => Create(files, governance, policy, request, installation, signingKey, approvedBindingSha256, feeds, true);
+
+    static DeploymentWorker Create(Store files, string governance, Policy policy, Request request,
+        IDeploymentInstallation installation, RSA signingKey, string approvedBindingSha256,
+        IReadOnlyDictionary<string, INuGetFeed>? feeds, bool authorize)
     {
         policy = Wire.Parse<Policy>(Wire.Bytes(policy));
         request = Wire.Parse<Request>(Wire.Bytes(request));
@@ -45,8 +55,10 @@ public sealed class DeploymentWorker : IDisposable
             "GitHub binding differs from installation approval.");
         var binding = GitHubBinding.Load(files, policy);
         var previous = new Journal(files, governance, request.Key).Latest?.Prior ?? installation.Selected();
+        var authority = authorize ? new HostedAuthority(files, policy, request,
+            (IHostedDeploymentInstallation)installation, approvedBindingSha256) : null;
         var api = new GitHubTransport(binding.ClientId, binding.InstallationId, signingKey,
-            binding.Members.Select(m => m.Repository));
+            binding.Members.Select(m => m.Repository), authority: authority);
         try
         {
             IGitHubReleases Releases(HostedMember member, Target target, Package prior)
@@ -56,7 +68,7 @@ public sealed class DeploymentWorker : IDisposable
                 {
                     if (feeds == null || !feeds.TryGetValue(id, out var feed) || feed.Identity != id)
                         throw new InvalidDataException("No approved NuGet provider for " + target.Id);
-                    nuget = new NuGetPromotion(files, request, target.Id, feed, member.NuGetPackages);
+                    nuget = new NuGetPromotion(files, request, target.Id, feed, member.NuGetPackages, api.Recheck);
                 }
                 return new GitHubReleases(api, member.Repository, files, request, prior, binding.BotUserId, nuget);
             }
@@ -87,7 +99,6 @@ public sealed class DeploymentWorker : IDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (transport != null) throw new UnauthorizedAccessException("Owner hold. Hosted delivery is disabled.");
             Wire.Require(!running, "This worker already has a pending operation.");
             running = true;
         }
@@ -99,6 +110,7 @@ public sealed class DeploymentWorker : IDisposable
                 var view = Inspect();
                 Wire.Require(previewDigest == view.Digest && (action == "run") == (view.Attempt == null),
                     "Refresh the deployment preview before dispatch.");
+                transport?.Guard(policy, request, action);
                 var state = coordinator.Execute(policy, request, action, previewDigest);
                 // CI has its own durable deadlines. Stop after a bounded review
                 // window and let a subsequent explicit resume start a new watch.
@@ -118,6 +130,7 @@ public sealed class DeploymentWorker : IDisposable
                     var delay = due.Value - clock.GetUtcNow();
                     if (delay > TimeSpan.Zero) await Task.Delay(delay, clock, stop).ConfigureAwait(false);
                     stop.ThrowIfCancellationRequested();
+                    transport?.Guard(policy, request, "resume");
                     state = coordinator.Execute(policy, request, "resume", next.Digest);
                 }
                 progress?.Report(state);

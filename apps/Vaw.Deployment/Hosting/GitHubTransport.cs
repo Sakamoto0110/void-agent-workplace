@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace Vaw.Deployment;
 
 // The trusted host supplies a signing handle and an immutable repository allowlist.
-// Only the offline responder exercises writes. Production has no enable switch.
+// A live transport has no authority unless the installation bound it to an attempt.
 internal sealed class GitHubTransport : IGitHubApi, IDisposable
 {
     const string Api = "https://api.github.com/";
@@ -21,7 +21,8 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     readonly RSA signingKey;
     readonly TimeProvider clock;
     readonly HttpClient client;
-    readonly bool offline;
+    readonly HostedAuthority? authority;
+    readonly bool fixtureOnly;
     readonly HashSet<HostedRepository> admitted;
     readonly SemaphoreSlim gate = new(1, 1);
     readonly Dictionary<(long Repository, string Permission, bool Write), Credential> cache = [];
@@ -41,16 +42,16 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     }
 
     internal GitHubTransport(string clientId, long installationId, RSA appKey,
-        IEnumerable<HostedRepository> repositories, TimeProvider? clock = null)
-        : this(clientId, installationId, appKey, repositories, clock ?? TimeProvider.System, null) { }
+        IEnumerable<HostedRepository> repositories, TimeProvider? clock = null, HostedAuthority? authority = null)
+        : this(clientId, installationId, appKey, repositories, clock ?? TimeProvider.System, null, authority) { }
 
     internal static GitHubTransport Offline(string clientId, long installationId, RSA appKey,
         IEnumerable<HostedRepository> repositories, TimeProvider clock,
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
-        => new(clientId, installationId, appKey, repositories, clock, new Fixture(respond));
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, HostedAuthority? authority = null)
+        => new(clientId, installationId, appKey, repositories, clock, new Fixture(respond), authority);
 
     GitHubTransport(string clientId, long installationId, RSA appKey,
-        IEnumerable<HostedRepository> repositories, TimeProvider time, Fixture? fixture)
+        IEnumerable<HostedRepository> repositories, TimeProvider time, Fixture? fixture, HostedAuthority? authority)
     {
         Wire.Require(Regex.IsMatch(clientId, @"\A[a-zA-Z0-9_.-]{1,128}\z") &&
             installationId > 0 && appKey.KeySize >= 2048, "Invalid GitHub App identity.");
@@ -64,12 +65,23 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
             bindings.Select(r => r.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == bindings.Length,
             "Empty or ambiguous GitHub scope.");
         admitted = [.. bindings];
-        offline = fixture != null;
+        this.authority = authority;
+        fixtureOnly = fixture != null;
         client = new HttpClient(fixture is null ? new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
             ConnectTimeout = TimeSpan.FromSeconds(15), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         } : fixture) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    internal void Guard(Policy policy, Request request, string operation)
+        => (authority ?? throw new UnauthorizedAccessException("Inspection-only deployment worker."))
+            .Guard(policy, request, operation);
+
+    internal void Recheck()
+    {
+        if (authority != null) authority.Recheck();
+        else if (!fixtureOnly) throw new UnauthorizedAccessException("No authorized deployment installation.");
     }
 
     public void Dispose()
@@ -137,7 +149,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
 
     Credential Mint(HostedRepository repository, string permission, bool write, CancellationToken token)
     {
-        if (write && !offline) throw new UnauthorizedAccessException("Deployment hold prohibits write tokens.");
+        Recheck();
         var grants = new Dictionary<string, string> { ["metadata"] = "read", [permission] = write ? "write" : "read" };
         using var message = Message(HttpMethod.Post, $"{Api}app/installations/{installation}/access_tokens", Jwt());
         message.Content = Content(JsonSerializer.SerializeToUtf8Bytes(new
@@ -185,8 +197,9 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
         Action? beforeWrite = null)
     {
         bool write = method != HttpMethod.Get;
-        if (!admitted.Contains(repository) || (write && !offline))
-            throw new UnauthorizedAccessException("GitHub repository or operation outside the deployment hold.");
+        if (!admitted.Contains(repository))
+            throw new UnauthorizedAccessException("GitHub repository outside the installation binding.");
+        Recheck();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(TimeSpan.FromMinutes(write ? 15 : 2));
         try
@@ -206,7 +219,11 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
                     // A token request can fail before the mutation is even possible.
                     // Make the intent durable immediately before handing off to HTTP.
                     deadline.Token.ThrowIfCancellationRequested();
-                    if (write) beforeWrite?.Invoke();
+                    if (write && beforeWrite != null)
+                    {
+                        Recheck();
+                        beforeWrite();
+                    }
                     try { return Exchange(message, write, allowMissing, deadline.Token, gitMime); }
                     catch (Expired)
                     {
@@ -226,6 +243,8 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     byte[] Exchange(HttpRequestMessage request, bool write, bool allowMissing, CancellationToken token,
         string? gitMime = null, bool mint = false)
     {
+        // Check cached credentials too. A mint, wait or durable intent may outlive approval.
+        Recheck();
         try
         {
             using var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
@@ -343,7 +362,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
     public JsonElement UploadWithIntent(HostedRepository repository, long releaseId, string name, Stream content,
         Action beforeWrite, CancellationToken cancellationToken = default)
     {
-        if (!offline) throw new UnauthorizedAccessException("Deployment hold prohibits uploads.");
+        Recheck();
         Wire.Require(releaseId > 0 && name.Length is > 0 and <= 255 && name is not ("." or "..") &&
             !name.Any(c => c is '/' or '\\' || char.IsControl(c)) &&
             content.CanRead && content.CanSeek && content.Position == 0 && content.Length > 0, "Invalid release asset.");
@@ -363,7 +382,7 @@ internal sealed class GitHubTransport : IGitHubApi, IDisposable
 
     public byte[] ReceivePack(HostedRepository repository, byte[] request, CancellationToken cancellationToken = default)
     {
-        if (!offline) throw new UnauthorizedAccessException("Deployment hold prohibits pushing.");
+        Recheck();
         Wire.Require(request.Length > 0, "Empty Git request.");
         using var data = Content(request, "application/x-git-receive-pack-request");
         return Request(repository, HttpMethod.Post, $"https://github.com/{repository.FullName}.git/git-receive-pack",

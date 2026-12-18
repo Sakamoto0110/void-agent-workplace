@@ -6,7 +6,7 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
 {
     readonly IDeploymentInstallation installation;
     readonly string requestHash;
-    readonly bool production;
+    readonly GitHubTransport? transport;
     readonly Dictionary<string, IHostedRepository> repositories = [];
     readonly Dictionary<string, IGitHubReleases> releases = [];
     readonly Dictionary<string, GitHubActions> actions = [];
@@ -17,7 +17,7 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
         Func<HostedMember, Target, Package, IGitHubReleases> publisher)
     {
         this.installation = installation;
-        production = api is GitHubTransport;
+        transport = api as GitHubTransport;
         requestHash = Wire.Hash(request);
         Admission.Validate(policy, request, files);
         Wire.Require(Wire.Hash(GitHubBinding.Load(files, policy)) == Wire.Hash(binding) &&
@@ -38,9 +38,9 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
 
     public void Guard(Policy policy, Request request, string action)
     {
-        if (production) throw new UnauthorizedAccessException("Owner hold. Hosted delivery is disabled.");
         Wire.Require(Wire.Hash(request) == requestHash && request.PolicyHash == Wire.Hash(policy), "Attempt changed.");
-        installation.Guard(policy, request, action);
+        if (transport != null) transport.Guard(policy, request, action);
+        else installation.Guard(policy, request, action);
     }
 
     public IRepository Git(Target member) => repositories[member.Id];
@@ -72,10 +72,22 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery
     public void CheckRecoverable(Selection previous) => installation.CheckRecoverable(previous);
     public Approval? GetApproval(Snapshot snapshot) => installation.GetApproval(snapshot);
     public Selection Selected() => installation.Selected();
-    public void Select(long expectedGeneration, Snapshot snapshot) => installation.Select(expectedGeneration, snapshot);
-    public void SetBarrier(bool closed) => installation.SetBarrier(closed);
+    public void Select(long expectedGeneration, Snapshot snapshot)
+    {
+        transport?.Recheck();
+        installation.Select(expectedGeneration, snapshot);
+    }
+    public void SetBarrier(bool closed)
+    {
+        transport?.Recheck();
+        installation.SetBarrier(closed);
+    }
     public bool BarrierClosed() => installation.BarrierClosed();
-    public void Adopt(Consumer consumer, Selection target) => installation.Adopt(consumer, target);
+    public void Adopt(Consumer consumer, Selection target)
+    {
+        transport?.Recheck();
+        installation.Adopt(consumer, target);
+    }
     public bool Using(Consumer consumer, Selection target) => installation.Using(consumer, target);
     public void VerifyActivation(Selection selection) => installation.VerifyActivation(selection);
 }

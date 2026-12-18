@@ -13,10 +13,15 @@ function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Requ
     $id = $Definition.id
     $member = @($Plan.capabilities | Where-Object { $_.id -ceq $id -and $_.version -ceq $Definition.version }) | Select-Object -First 1
     if (Test-VoidAgentCapabilityFreeze -Capability $id -RuntimeRoot $runtime) {
-        $reason = if ($id -cin 'workspace-deployment','deployment') {
+        $reason = if ($id -ceq 'workspace-deployment') {
+            'The legacy workspace deployment remains under a separate owner hold. Use deployment/1 for inspection.'
+        } elseif ($id -ceq 'deployment') {
             'The owner hold freezes deployment mutations. Read-only status and reports are available.'
         } else { 'The VAW runtime has frozen this capability.' }
         return @{state='frozen'; reason=$reason}
+    }
+    if ($id -ceq 'deployment') {
+        return @{state='blocked'; reason='Owner hold released. Deployment requires installation authority and cannot be enabled through a project profile.'}
     }
     if (!$Plan) {
         if ($Required) { return @{state='available'; reason='Required for project setup.'} }
@@ -238,5 +243,6 @@ function Assert-SetupCapabilitiesSelectable([string[]]$Capability) {
         if (Test-VoidAgentCapabilityFreeze -Capability $id -RuntimeRoot $runtime) {
             throw "Capability '$id' is frozen by the VAW runtime."
         }
+        if ($id -ceq 'deployment') { throw 'Deployment requires installation authority and cannot be selected by a project.' }
     }
 }

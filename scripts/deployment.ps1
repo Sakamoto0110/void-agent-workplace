@@ -8,13 +8,19 @@ param(
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-if ($Action -notin 'status','plan') { throw 'Owner hold. All deployment mutations are disabled.' }
 if ($Action -eq 'status' -and ($PolicyPath -or $RequestPath)) { throw 'Use plan to inspect a policy or candidate.' }
 if ([IO.Path]::GetFullPath($RepositoryPath) -match '^[\\/]{2}') {throw 'A local repository root is required.'}
 $root=[IO.Path]::GetFullPath($RepositoryPath)
 $runtime=Split-Path -Parent $PSScriptRoot
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'runtime/version.json') -PathType Leaf) {
     $runtime=Join-Path $PSScriptRoot 'runtime'
+}
+Import-Module (Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1') -Scope Local -DisableNameChecking
+$held=Test-VoidAgentCapabilityFreeze -Capability deployment -RuntimeRoot $runtime
+# This reader never accepts credentials or host callbacks from a request.
+if ($Action -notin 'status','plan') {
+    if ($held) { throw 'Owner hold. All deployment mutations are disabled.' }
+    throw 'Deployment execution requires an authorized installation host. The CLI supports inspection only.'
 }
 function Resolve-Input([string]$Relative,[switch]$Legacy,[switch]$Manifest){
     if ([IO.Path]::IsPathRooted($Relative) -or $Relative -match '[:*?<>|"\x00-\x1f]' -or
@@ -142,9 +148,11 @@ $store=Resolve-Input '.governance/state/deployments'
 $history=@()
 $historyUnavailable=$false
 try { $history=@(Get-HistoricalReports) } catch { $historyUnavailable=$true }
-$result=[ordered]@{contract='deployment/1';status='held';held=$true;canMutate=$false
-    reason='Independent owner hold. GitHub delivery is disabled. Inspection is local only.'
-    hostedExecution='held'
+$result=[ordered]@{contract='deployment/1';held=$held;canMutate=$false
+    status=if ($held) {'held'} else {'not_configured'}
+    reason=if ($held) {'Independent owner hold. GitHub delivery is disabled. Inspection is local only.'}
+           else {'Owner hold released. Execution requires a configured installation host and approval for the exact request.'}
+    hostedExecution=if ($held) {'held'} else {'not_configured'}
     legacyRecordsPresent=($history.Count -gt 0);legacyRecords=$history;legacyUnavailable=$historyUnavailable
     reconciliationRequired=($historyUnavailable -or @($history|Where-Object needsReview).Count -gt 0)
     attempts=@();verified=$false}

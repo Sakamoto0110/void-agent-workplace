@@ -14,9 +14,11 @@ internal sealed class DeploymentReport
     public string Key => View.Str("key");
     public string Digest => View.Str("digest");
     public bool Held => View["held"] is not JsonValue x || !x.TryGetValue<bool>(out var held) || held;
+    public bool CanMutate => !Held && View.Flag("canMutate") && View.Str("hostedExecution") != "not_configured";
     public string Label => State?.Str("status").Replace('_', ' ') ?? "No attempts";
     public string Reason => View.Str("reason") is { Length: > 0 } message ? message :
         Held ? "Owner hold. Inspection is available while deployment is blocked." :
+        !CanMutate ? "Owner hold released. Deployment requires installation authority." :
         "Select a section to inspect the recorded state. Each action requires a separate review.";
     internal static string Value(JsonNode? node, string key, string fallback = "—") =>
         node is JsonObject && node[key] is JsonValue v && v.ToString() is { Length: > 0 } s ? s : fallback;
@@ -41,7 +43,7 @@ internal sealed class DeploymentReport
 
     public string? Blocked(string verb)
     {
-        if (State is null || Held) return Reason;
+        if (State is null || !CanMutate) return Reason;
         if (!View.Flag("verified") || !Regex.IsMatch(Digest, @"\A[0-9a-fA-F]{64}\z"))
             return "The journal revision needs verification.";
         if (verb is not ("retry" or "resume" or "abort" or "rollback")) return "Unknown operation.";

@@ -50,7 +50,11 @@ $gateway = {
     }
     $answer = & $exe $dll admin $verb lab-admin $key $digest 2>&1
     if ($LASTEXITCODE) { throw ($answer -join [Environment]::NewLine) }
-    ($answer -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable -Depth 64 -DateKind String
+    $response = ($answer -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable -Depth 64 -DateKind String
+    # Only this pinned AppContainer simulator supplies a writable view.
+    $response.canMutate = $response.held -is [bool] -and !$response.held
+    $response.hostedExecution = 'simulated'
+    $response
 }
 $backend = {
     param($r)

@@ -2,7 +2,9 @@
 
 ## Authority and qualification
 
-This is the held implementation for hosted delivery phases 01–06. Production commands support local inspection only. The live worker rejects execution before acquiring a writer, and the transport rejects live write tokens, uploads and repository mutations. Removing a marker or editing policy cannot enable delivery. Neither the Setup viewer nor a project request can supply credentials or a replacement transport.
+The CLI, Setup viewer and `DeploymentWorker.Open` support inspection only. A trusted installation host must explicitly opt in with `DeploymentWorker.OpenAuthorized`. It supplies a canonical local VAW root, the scope, SHA-256 of the exact serialized request and SHA-256 of the approved binding through `IHostedDeploymentInstallation.DeploymentApproval`. Resolve these values from the installation's reviewed records. Never derive approval from an incoming request. The host must authorize the requested action in `Guard` and withdraw the approval when it expires or is revoked.
+
+The worker requires the separate [owner release](deployment.md#owner-decision-and-installation-approval) before taking a writer. The provider rechecks the release, request, policy, binding and host approval as it dispatches effects, including when a token is cached. The signing handle, approved destinations, baseline, CI evidence and publication approvals remain mandatory where applicable. The release does not authorize an unprotected base or enroll any installation.
 
 The offline suite exercises the GitHub protocol with controlled responses. A separate online qualification must prove behavior on explicitly authorized destinations, including repository rules, actual credential permissions, workflow events, draft visibility and registry provenance. A qualification under the owner's user identity does not qualify App authentication. No product repository is enrolled by default.
 

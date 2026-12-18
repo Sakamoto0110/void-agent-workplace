@@ -1,6 +1,12 @@
 # Deployment 1
 
-The capability is `deployment/1`. The catalog contract is `void.deployment/1`. The policy selects `deployment/1`. Existing `workspace-deployment/1` receipts remain historical. Both identifiers are subject to an unconditional owner hold. No live provider, policy switch, agent adapter, missing marker or legacy alias grants delivery authority. Worktree Closure remains permanently retired.
+The capability is `deployment/1`. The catalog contract is `void.deployment/1`. The policy selects `deployment/1`. The older `deploy` command stays frozen, and its `workspace-deployment/1` receipts remain historical. Worktree Closure remains permanently retired.
+
+## Owner decision and installation approval
+
+A new runtime starts held. A qualified runtime requires the owner's explicit release, stored only at its own `policies/deployment/owner-release`. This private decision binds the qualified policy revision and the absolute source root. A missing, invalid, linked, misplaced or unreadable decision leaves the hold in place. A new `policies/frozen-capabilities/deployment` entry immediately takes precedence at the next guard. Preserve the original `workspace-deployment` marker separately. Keep the decision out of repositories, packages, templates, project settings and disposable data.
+
+The source reader and updated adapters resolve this decision at the source runtime. Older readers may still report their compiled-in freeze. Inspection reports `held` independently of `canMutate`. When the owner has released the hold, the CLI and Setup reader report `hostedExecution=not_configured` and `canMutate=false`. They do not carry credentials or dispatch jobs. Use a trusted installation host for an individually approved operation. Revocation blocks subsequent guarded effects. It cannot retract an effect already dispatched. Reconcile the journal against the destination before resuming.
 
 ## Inspection
 
@@ -8,7 +14,7 @@ Run `./vaw.ps1 deployment status -RepositoryPath <root>` to enumerate attempts u
 
 ## Decision protocol
 
-The [GitHub delivery contract](github.md) describes hosted commit evidence, App credentials, background observation, staged promotion and recovery limits. The production worker and transport independently enforce the owner hold.
+The [GitHub delivery contract](github.md) describes hosted commit evidence, App credentials, background observation, staged promotion and recovery limits. The production worker and transport independently recheck owner and installation authority.
 
 In project mode one independent member is required. In workspace mode include all members and consumers, actual artifact edges and policy-pinned recipes. Each build must cover its declared platform and configuration matrix, tests and exact input digests. Review any CI exemption. The coordinator plans against full source and destination Git object identities. It admits reviewed results, validates hosted checks for each exact input, integrates in dependency order, requalifies each integrated tree and requires an approval specific to the attempt and snapshot before release. Conflicting immutable versions stop execution. A successful return requires release, activation and effective adoption evidence.
 

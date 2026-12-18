@@ -137,7 +137,7 @@ internal sealed partial class DeploymentPanel
         var previous = Value(state["prior"], "generation");
         var activated = Value(state, "selectedGeneration", "");
         var generation = activated.Length > 0 ? $"Prior {previous}   →   Activated {activated}" :
-            !report.Held && report.View.Flag("verified") ? $"Prior {previous}   ·   Still verified" : $"Prior {previous}   ·   No activation receipt";
+            $"Prior {previous}   ·   No activation receipt";
         Line(overview, "Generation", generation);
         Line(overview, "Approval", Value(state["approval"], "authority", "No approval recorded"));
         var graph = Card(Overview, "Project dependencies");

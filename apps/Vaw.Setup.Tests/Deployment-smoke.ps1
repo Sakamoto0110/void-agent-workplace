@@ -9,7 +9,8 @@ Initialize-DeploymentPanelTest $AssemblyPath
 $store = Join-Path $ScratchDirectory ("deployment-ui-" + [guid]::NewGuid().ToString('N'))
 $target = @{id='pixie'; root="$store\workspace"; type='workspace'; status='resolved'; skillsEnabled=$true}
 $read = @{id=$target.id; path=$target.root; operation='deployment-view'}
-$backend = {param($r) Invoke-SetupDeployment -Request $r -Target $target -InspectionOnly $false -StoreRoot $store}
+$testRuntime = $null
+$backend = {param($r) Invoke-SetupDeployment -Request $r -Target $target -InspectionOnly $false -StoreRoot $store -RuntimeRoot $testRuntime}
 $panel = New-DeploymentPanelTest $target $false $backend
 Assert-DeploymentTest ($panel.FindName('EmptyTitle').Text -eq 'No deployment attempts') 'Empty journal was not identified.' $panel
 Assert-DeploymentTest (![IO.Directory]::Exists($store)) 'Inspection created deployment state.'
@@ -77,6 +78,46 @@ if ($SaveImages) { Save-DeploymentSurface $panel "$store\held.png" }
 $mutation = @{id=$target.id;path=$target.root;operation='deployment-action';key='test-1';digest=$digest;verb='rollback'}
 Assert-DeploymentBlocked { & $backend $mutation } 'owner hold'
 Assert-DeploymentBlocked { & $backend ($read + @{key='..\forbidden'}) } 'Invalid attempt key'
+if ($RuntimePath) {
+    # Only the selected host's private record can release the global hold.
+    # All fixture files live under this run's disposable directory.
+    $testRuntime = [IO.Path]::GetFullPath("$store\host")
+    $frozen = [IO.Directory]::CreateDirectory("$testRuntime\policies\frozen-capabilities").FullName
+    $decisions = [IO.Directory]::CreateDirectory("$testRuntime\policies\deployment").FullName
+    [IO.File]::WriteAllText("$frozen\workspace-deployment",'Legacy route held')
+    $header = "VAW deployment/1`nreleased`n54dd185229fc3960d0c48ff65e359c1e662421c5`n"
+    [IO.File]::WriteAllText("$decisions\owner-release",$header + $target.root + "`n")
+    Assert-DeploymentTest ((& $backend ($read + @{held=$false; canMutate=$true; runtimeRoot=$target.root})).held) 'A project overrode the runtime hold.'
+    [IO.File]::WriteAllText("$decisions\owner-release",$header + $testRuntime + "`n")
+    $released = & $backend $read
+    Assert-DeploymentTest ($released.held -is [bool] -and !$released.held -and $released.canMutate -is [bool] -and
+        !$released.canMutate -and $released.hostedExecution -ceq 'not_configured' -and $released.verified -and
+        $released.digest -ceq $digest) 'Owner release changed the journal or granted installation authority.'
+    Assert-DeploymentBlocked { & $backend ($mutation + @{canMutate=$true; TestGateway='simulated'}) } 'requires installation authority'
+    $runtime = $testRuntime
+    foreach ($name in 'deployment','workspace-deployment') {
+        $entry = @{id=$name;version='1';available=$true}
+        $state = Get-SetupCapabilityState $entry @{capabilities=@($entry)} @{policy=@()} $false
+        if ($name -ceq 'deployment') {
+            Assert-DeploymentTest ($state.state -ceq 'blocked' -and $state.reason -match 'installation authority') 'The catalog granted deployment authority.'
+        } else {
+            Assert-DeploymentTest ($state.state -ceq 'frozen' -and $state.reason -match 'owner hold') 'The legacy hold was lifted.'
+        }
+    }
+    Invoke-DeploymentButton $panel Refresh
+    $generation = $panel.FindName('Overview').Children[0].Child.Children[2].Children[1].Text
+    Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Owner hold released' -and
+        $panel.FindName('Notice').Text -match 'requires installation authority' -and $generation -match 'No activation receipt') 'Released view misreported authority or activation.' $panel
+    $observations = $script:requests.Count
+    foreach ($name in 'Retry','Resume','Rollback','Abort') {
+        Assert-DeploymentTest (!$panel.FindName($name).IsEnabled -and $panel.FindName($name).ToolTip -match 'installation authority') "Unexpected control $name after owner release."
+        Invoke-DeploymentButton $panel $name
+    }
+    Assert-DeploymentTest ($script:requests.Count -eq $observations) 'An unauthorized action reached the backend after release.'
+    [IO.File]::WriteAllText("$frozen\deployment",'Restore hold')
+    Invoke-DeploymentButton $panel Refresh
+    Assert-DeploymentTest ($panel.FindName('Status').Text -ceq 'Owner hold') 'The new hold did not take precedence over the recorded release.'
+}
 $record.previous='0'*64
 [void](Write-Fixture "$events\00000002.json" $record)
 Assert-DeploymentBlocked { & $backend $read } 'sequence, digest or identity mismatch'
@@ -141,5 +182,5 @@ $waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::U
 Invoke-JournalTick
 Assert-DeploymentTest ($script:requests.Count -eq $before+3 -and
     !@($script:requests | Where-Object operation -ne 'deployment-view').Count) 'Polling outlived the view or dispatched an operation.'
-[pscustomobject]@{status='passed'; fixture=$store; catalog=[bool]$RuntimePath
+[pscustomobject]@{status='passed'; fixture=$store; catalog=[bool]$RuntimePath; ownerRelease=[bool]$RuntimePath
     checks='Empty, held, digest chain, interruption, CI waits, timeout, tampering, invalid key, stale display, automatic refresh, hosted CI, drafts'} | ConvertTo-Json -Compress

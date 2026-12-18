@@ -79,13 +79,32 @@ function Read-SetupDeploymentAttempt([string]$Folder,[string]$Scope,[string]$Key
     return @{key=$Key; at=$entry.at; phase=$state.phase; status=$state.status; digest=$digest; verified=$verified; state=$state; events=$events}
 }
 
-function Read-SetupDeploymentView([string]$Root,[string]$Scope,[string]$Key,[string]$StoreRoot) {
+function Get-SetupDeploymentAccess([string]$RuntimeRoot) {
+    # Only the host supplies the selected VAW root. Neither a project journal
+    # nor the desktop request can release the owner hold or authorize a writer.
+    $held = $true
+    if ($RuntimeRoot -and [IO.Path]::IsPathFullyQualified($RuntimeRoot)) {
+        try {
+            $freeze = Test-VoidAgentCapabilityFreeze -Capability deployment -RuntimeRoot $RuntimeRoot
+            if ($freeze -is [bool]) { $held = $freeze }
+        } catch { $held = $true }
+    }
+    [ordered]@{
+        held=$held; canMutate=$false
+        hostedExecution=if ($held) { 'held' } else { 'not_configured' }
+        reason=if ($held) { 'Owner hold. Deployment operations are blocked. Inspection remains available.' }
+               else { 'Owner hold released. Deployment requires installation authority. Inspection remains available.' }
+    }
+}
+
+function Read-SetupDeploymentView([string]$Root,[string]$Scope,[string]$Key,[string]$StoreRoot,[string]$RuntimeRoot) {
     $folder = [IO.Path]::Combine($Root,'.governance','state','deployments')
     Assert-SetupDeploymentPath $folder
-    $view = [ordered]@{
-        status='deployment-view'; scope=$Scope; attempts=@(); held=$true; verified=$false
-        reason='Owner hold. Deployment operations are blocked. Inspection remains available.'
-    }
+    $view = Get-SetupDeploymentAccess $RuntimeRoot
+    $view.status='deployment-view'
+    $view.scope=$Scope
+    $view.attempts=@()
+    $view.verified=$false
     $choice = $null
     if ([IO.Directory]::Exists($folder)) {
         $rows = @(foreach ($dir in [IO.Directory]::GetDirectories($folder)) {
@@ -110,7 +129,8 @@ function Invoke-SetupDeployment {
         [Parameter(Mandatory)][Collections.IDictionary]$Target,
         [Parameter(Mandatory)][bool]$InspectionOnly,
         [string]$StoreRoot,
-        [scriptblock]$TestGateway
+        [scriptblock]$TestGateway,
+        [string]$RuntimeRoot
     )
     if ($Request.operation -cnotin 'deployment-view','deployment-action' -or $Request.apply -or
         $Request.id -isnot [string] -or $Request.id -cne $Target.id -or $Request.path -isnot [string] -or
@@ -119,11 +139,11 @@ function Invoke-SetupDeployment {
     }
     if ($Request.Contains('key') -and ($Request.key -isnot [string] -or
         $Request.key -cnotmatch '\A[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]{0,3}\z')) { throw 'Invalid attempt key.' }
-    $view = Read-SetupDeploymentView $Target.root $Target.id $Request.key $StoreRoot
+    $view = Read-SetupDeploymentView $Target.root $Target.id $Request.key $StoreRoot $RuntimeRoot
     # The packaged backend never supplies this callback. No request property,
     # CLI option or environment variable can turn on dispatch in production.
     if (!$TestGateway -or $InspectionOnly -or $Target.paused -or !$Target.skillsEnabled) {
-        if ($Request.operation -ceq 'deployment-action') { throw 'Deployment mutations are blocked by the owner hold.' }
+        if ($Request.operation -ceq 'deployment-action') { throw $view.reason }
         return $view
     }
     $fresh = & $TestGateway 'view' $Target.id $view.key $null
@@ -134,7 +154,8 @@ function Invoke-SetupDeployment {
     if ($Request.operation -ceq 'deployment-view') { return $fresh }
     $verb = $Request.verb
     if ($verb -isnot [string] -or $verb -cnotin 'retry','resume','abort','rollback' -or
-        $fresh.held -isnot [bool] -or $fresh.held -or $fresh.actions[$verb].enabled -isnot [bool] -or
+        $fresh.held -isnot [bool] -or $fresh.held -or $fresh.canMutate -isnot [bool] -or !$fresh.canMutate -or
+        $fresh.hostedExecution -cne 'simulated' -or $fresh.actions[$verb].enabled -isnot [bool] -or
         !$fresh.actions[$verb].enabled -or ($verb -ceq 'rollback' -and !$fresh.preview.Count) -or
         $Request.key -cne $fresh.key -or $Request.digest -isnot [string] -or
         $Request.digest -cnotmatch '\A[0-9a-f]{64}\z' -or $Request.digest -cne $fresh.digest) {

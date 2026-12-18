@@ -2,9 +2,19 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ScratchDirectory,[switch]$ReadCampaign)
 $ErrorActionPreference='Stop'
-$runtime=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$run=Join-Path $ScratchDirectory ('preview-'+[guid]::NewGuid().ToString('N'))
+$source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+$fixture=[IO.Path]::GetFullPath((Join-Path $ScratchDirectory ('preview-'+[guid]::NewGuid().ToString('N'))))
+$runtime=Join-Path $fixture 'source'
+$run=Join-Path $fixture 'project'
 [void][IO.Directory]::CreateDirectory($run)
+# Exercise both states independently of the machine owner's decision.
+foreach ($path in 'vaw.ps1','scripts/deployment.ps1','src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1',
+    'src/VoidAgent.Activation/Activity.ps1','schemas/platform/deployment-policy.schema.json',
+    'schemas/platform/deployment-request.schema.json') {
+    $destination=Join-Path $runtime $path
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+    [IO.File]::Copy((Join-Path $source $path),$destination)
+}
 $tests=[Collections.Generic.List[string]]::new()
 
 function Write-PreviewDocument([string]$Name,$Data) {
@@ -214,6 +224,7 @@ $report=Get-Preview status @{}
 Assert-Preview ($report.attempts[0].ciWaits['pre/engine/0'].kind -ceq 'running' -and
     $report.attempts[0].nextCiPollAt.ToUniversalTime().ToString('u') -eq '2026-01-01 00:01:00Z') 'CI wait and next observation from latest event'
 Assert-PreviewDenied 'unknown attempt' {Get-Preview status @{DeploymentId='other-1'}} 'Unknown attempt'
+$validEvent=[IO.File]::ReadAllBytes((Join-Path $run "$history/00000002.json"))
 $event.previous='0'*64
 [void](Write-PreviewDocument "$history/00000002.json" $event)
 Assert-PreviewDenied 'broken digest chain' {Get-Preview status @{}} 'Invalid journal'
@@ -229,6 +240,7 @@ $event.data.prior.snapshot.scope='pixie'
 $event.data.request.sources[0].topic='topic/replaced'
 [void](Write-PreviewDocument "$history/00000002.json" $event)
 Assert-PreviewDenied 'replaced candidate' {Get-Preview status @{}} 'stale receipt'
+[IO.File]::WriteAllBytes((Join-Path $run "$history/00000002.json"),$validEvent)
 if ($ReadCampaign) {
     $case='V:\Recovery\campaigns\lab-admin\B06'
     $plan=& "$runtime/vaw.ps1" deployment plan -RepositoryPath $case -PolicyPath policy.json -RequestPath request.json |ConvertFrom-Json -AsHashtable
@@ -236,5 +248,39 @@ if ($ReadCampaign) {
     Assert-Preview ($plan.policyFileSha256 -ceq $journal.attempts[0].policyHash -and
         $journal.attempts[0].chainContinuous -and $journal.attempts[0].events -gt 1) 'native coordinator history'
 }
+$decision=Join-Path $runtime 'policies/deployment/owner-release'
+$frozen=Join-Path $runtime 'policies/frozen-capabilities'
+$freeze=Join-Path $frozen 'deployment'
+$header="VAW deployment/1`nreleased`n54dd185229fc3960d0c48ff65e359c1e662421c5`n"
+$record=$header+$runtime+"`n"
+[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($decision))
+[void][IO.Directory]::CreateDirectory($frozen)
+[IO.File]::WriteAllText((Join-Path $frozen 'workspace-deployment'),'legacy')
+[void](Write-PreviewDocument 'policies/deployment/owner-release' $record)
+Assert-Preview (Get-Preview status @{}).held 'project cannot release the source runtime'
+foreach ($invalid in '', ($record.TrimEnd()), ($record + ' '), ($header+$run+"`n"),
+    ($record.Replace('released','RELEASED')), ($record.Replace("`n","`r`n")),('x'*4097)) {
+    [IO.File]::WriteAllText($decision,$invalid)
+    Assert-Preview (Get-Preview status @{}).held 'invalid decision remains held'
+}
+[IO.File]::WriteAllText($decision,$record)
+$released=Get-Preview status @{}
+Assert-Preview (!$released.held -and !$released.canMutate -and $released.hostedExecution -ceq 'not_configured' -and
+    $released.reconciliationRequired) 'owner release preserves installation and reconciliation gates'
+Assert-PreviewDenied 'owner release alone cannot launch a deployment' {Get-Preview run @{}} 'authorized installation host'
+Import-Module "$runtime/src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1" -DisableNameChecking
+foreach ($id in 'workspace-deployment','worktree-closure') {
+    Assert-Preview (Test-VoidAgentCapabilityFreeze $id $runtime) "preserve $id"
+}
+$installed=Join-Path $fixture 'adapter/scripts/runtime'
+[void][IO.Directory]::CreateDirectory($installed)
+[IO.File]::WriteAllText((Join-Path $fixture 'adapter/runtime.json'),(@{sourceRoot=$runtime}|ConvertTo-Json))
+Assert-Preview (!(Test-VoidAgentCapabilityFreeze deployment $installed)) 'source decision reaches installed reader'
+[IO.File]::WriteAllText($freeze,'stop')
+Assert-Preview ((Get-Preview status @{}).held -and (Test-VoidAgentCapabilityFreeze deployment $installed)) 'revocation wins on both readers'
+[IO.File]::Move($freeze,$freeze+'.saved')
+Assert-Preview (!(Get-Preview status @{}).held) 're-evaluate after explicit reactivation'
+[IO.File]::Move($decision,$decision+'.saved')
+Assert-Preview (Get-Preview status @{}).held 'missing decision reverts to held'
 [ordered]@{status='passed';count=$tests.Count;checks=$tests;fixture=$run}|ConvertTo-Json -Depth 4 -Compress
 exit 0

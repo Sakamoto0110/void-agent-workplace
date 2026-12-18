@@ -8,8 +8,9 @@ namespace HostedTests;
 internal static class WorkerTests
 {
     // The destinations outlive worker instances. The worker only sees their interfaces.
-    sealed class Lab : IDeploymentInstallation, IGitHubApi
+    sealed class Lab : IHostedDeploymentInstallation, IGitHubApi
     {
+        public HostedDeploymentApproval? DeploymentApproval { get; set; }
         public readonly Store Files = new(Assert.Scratch("worker"));
         public readonly Policy Policy;
         public readonly Request Request;
@@ -298,10 +299,100 @@ internal static class WorkerTests
             "Resume must retain the source run and journal a separate check on the observed merge.");
     }
 
+    static void CheckAuthority(Lab lab, RSA rsa)
+    {
+        var root = Assert.Scratch("release-policy");
+        var policies = Path.Combine(root, "policies");
+        var release = Path.Combine(Directory.CreateDirectory(Path.Combine(policies, "deployment")).FullName, "owner-release");
+        var freezes = Path.Combine(policies, "frozen-capabilities");
+        var freeze = Path.Combine(freezes, "deployment");
+        const string header = "VAW deployment/1\nreleased\n54dd185229fc3960d0c48ff65e359c1e662421c5\n";
+        string record = header + root + "\n";
+        File.WriteAllText(release, record);
+        Assert.That(!HostedAuthority.Released(root), "A missing freeze directory must fail closed.");
+        Directory.CreateDirectory(freezes);
+        File.WriteAllText(Path.Combine(freezes, "workspace-deployment"), "legacy");
+        foreach (var invalid in new[] { "", record.TrimEnd(), record.Replace("\n", "\r\n"), "\uFEFF" + record,
+            header + root + "-copy\n", record.Replace("released", "RELEASED"), new string('x', 4097) })
+        {
+            File.WriteAllText(release, invalid);
+            Assert.That(!HostedAuthority.Released(root), "Malformed owner decision.");
+        }
+        File.WriteAllText(release, record);
+        Assert.That(HostedAuthority.Released(root) && !HostedAuthority.Released(".") &&
+            !HostedAuthority.Released(root + Path.DirectorySeparatorChar), "Require the canonical runtime.");
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(release, header + root.ToUpperInvariant() + "\n");
+            Assert.That(HostedAuthority.Released(root), "Windows path comparison must ignore case.");
+            File.WriteAllText(release, record);
+        }
+        Directory.CreateDirectory(freeze);
+        Assert.That(!HostedAuthority.Released(root), "A directory freeze also wins.");
+        Directory.Delete(freeze);
+
+        var sha = lab.Policy.Recipes.Single().Sha256;
+        var approval = new HostedDeploymentApproval(root, lab.Policy.Scope, Wire.Hash(lab.Request), sha);
+        lab.DeploymentApproval = approval;
+        var capability = new HostedAuthority(lab.Files, lab.Policy, lab.Request, lab, sha);
+        var repo = lab.Binding.Members.First().Repository;
+        int minted = 0, sent = 0;
+        Task<HttpResponseMessage> Reply(HttpRequestMessage message, CancellationToken _)
+        {
+            bool mint = message.RequestUri!.AbsolutePath.EndsWith("/access_tokens", StringComparison.Ordinal);
+            if (mint) minted++; else sent++;
+            var body = mint ? JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                permissions = new { contents = "write", metadata = "read" },
+                repositories = new[] { new { id = repo.Id, full_name = repo.FullName } },
+                token = "offline-fixture", expires_at = DateTimeOffset.UtcNow.AddMinutes(45)
+            }) : "{}"u8.ToArray();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Created)
+                { Content = new ByteArrayContent(body) });
+        }
+        using var api = GitHubTransport.Offline(lab.Binding.ClientId, lab.Binding.InstallationId, rsa,
+            lab.Binding.Members.Select(m => m.Repository), TimeProvider.System, Reply, capability);
+        var effects = new GitHubEffects(lab.Files, lab.Policy, lab.Request, lab.Prior, lab, lab.Binding, api,
+            (_, target) => lab.Repos[target.Id], (_, _, _) => new Publisher(lab));
+        void Check() => effects.Guard(lab.Policy, lab.Request, "publish/engine");
+        void Write() => api.Send(repo, HttpMethod.Post, "releases", new { });
+        Assert.Reject<UnauthorizedAccessException>(Write);
+        foreach (var invalid in new HostedDeploymentApproval?[] { null, approval with { Scope = "other" },
+            approval with { RequestSha256 = Wire.Hash("other") }, approval with { BindingSha256 = Wire.Hash("other") } })
+        {
+            lab.DeploymentApproval = invalid;
+            Assert.Reject<UnauthorizedAccessException>(Check);
+        }
+        lab.DeploymentApproval = approval;
+        Assert.Reject<UnauthorizedAccessException>(() =>
+            api.Guard(lab.Policy, lab.Request with { Attempt = 2 }, "run"));
+        Assert.Reject<UnauthorizedAccessException>(() => api.Guard(lab.Policy, lab.Request, "delete"));
+        Assert.That(minted == 0 && sent == 0, "No authentication before installation authority.");
+        Check();
+        Write();
+        Assert.That(minted == 1 && sent == 1, "An admitted operation can use the simulated transport.");
+        File.Delete(release);
+        Assert.Reject<UnauthorizedAccessException>(Write);
+        File.WriteAllText(release, record);
+        lab.DeploymentApproval = null;
+        Assert.Reject<UnauthorizedAccessException>(Write);
+        lab.DeploymentApproval = approval;
+        Assert.Reject<UnauthorizedAccessException>(() => api.SendWithIntent(repo, HttpMethod.Post, "releases",
+            new { }, () => File.WriteAllText(freeze, "revoked")));
+        Assert.Reject<UnauthorizedAccessException>(Check);
+        Assert.That(minted == 1 && sent == 1, "Cached tokens or a recorded intent cannot bypass revocation.");
+        using var worker = DeploymentWorker.OpenAuthorized(lab.Files, Fixture.Scope, lab.Policy, lab.Request, lab, rsa, sha);
+        Assert.Reject<UnauthorizedAccessException>(() => worker.RunAsync("run", "", default).GetAwaiter().GetResult());
+        Assert.That(!lab.Files.Exists("Recovery/deployment/writer.lock") && worker.Inspect().Attempt == null,
+            "A revoked operation cannot acquire a writer or start a journal.");
+        File.Delete(freeze);
+    }
+
     public static void Run()
     {
         var lab = new Lab();
         using var rsa = RSA.Create(2048);
+        CheckAuthority(lab, rsa);
         DeploymentWorker Open(string sha) => DeploymentWorker.Open(lab.Files, Fixture.Scope, lab.Policy,
             lab.Request, lab, rsa, sha);
         Assert.Reject<InvalidDataException>(() => Open(Wire.Hash("wrong")));

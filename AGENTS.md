@@ -26,11 +26,18 @@ Never invoke the retired capability or select a package that declares it,
 including through an installation rollback. Keep archived packages and records
 as recovery evidence.
 
-The independent owner hold at `policies/frozen-capabilities/workspace-deployment`
-blocks deployment mutations. Read-only deployment status and cleanup reports
-remain available. Only the VAW owner may explicitly release the deployment hold
-after the requested workspace policy has been validated. Preserve both protections
-in new sessions and installation transitions.
+The legacy `deploy` route remains frozen. Preserve its original marker at
+`policies/frozen-capabilities/workspace-deployment` and keep its inspection
+and cleanup reports available.
+
+Only the VAW owner may release the global hold on `deployment/1` after
+qualification. Read `vaw.ps1 deployment status` at the selected source runtime.
+The private decision in `policies/deployment/owner-release` applies only to
+that runtime. A new hold at `policies/frozen-capabilities/deployment` takes
+precedence. Preserve these decisions across sessions. Never import a release
+into another runtime or infer one from a missing file. An owner release grants
+no authority to deploy a product. Require separate installation approval for
+the exact operation as specified in the [deployment contract](contracts/deployment/deployment.md).
 
 The owner had treated Git worktrees and branches as interchangeable. That
 misunderstanding led to the development of a capability with the potential to

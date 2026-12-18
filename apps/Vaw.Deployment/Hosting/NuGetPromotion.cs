@@ -27,7 +27,7 @@ public interface INuGetFeed
 // Opt in by pinning the full NuGet package set separately from release assets.
 // Symbol archives remain GitHub assets. No API key or feed URL comes from a build.
 internal sealed class NuGetPromotion(Store store, Request request, string member, INuGetFeed feed,
-    IReadOnlyDictionary<string, string> coordinates) : INuGetPromotion
+    IReadOnlyDictionary<string, string> coordinates, Action? authorize = null) : INuGetPromotion
 {
     sealed record Artifact(string Id, string Version, FilePin Pin);
     readonly string identity = feed.Identity;
@@ -99,7 +99,10 @@ internal sealed class NuGetPromotion(Store store, Request request, string member
         {
             if (Confirmed(a)) continue;
             using var payload = PromotionFile.Open(store, a.Pin);
+            authorize?.Invoke();
             store.Put(Intent(a), a);
+            authorize?.Invoke();
+            Wire.Require(feed.Identity == identity, "NuGet authority changed.");
             feed.Push(a.Id, a.Version, payload);
             Wire.Require(Confirmed(a), "NuGet upload unverified.");
         }

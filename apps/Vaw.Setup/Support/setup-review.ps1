@@ -211,7 +211,7 @@ function Get-SetupConfigurationReview($Target) {
                 $_.root -eq $Target.root -and $_.profileId -ceq $Target.profileId
             })
             if ($members.Count -ne 1) { throw 'The selected workspace no longer verifies this member. Refresh the list.' }
-            $warnings.Add("Packages are managed by $($Target.ownerId). Use Policies for individual restrictions. Deployment is on hold.")
+            $warnings.Add("Packages are managed by $($Target.ownerId). Use Policies for individual restrictions. Inspect deployments at the workspace level.")
         }
         if (!$members.Count) { $members = @(Get-SetupStandaloneReviewMember $Target.root $receipt) }
     }

@@ -168,6 +168,46 @@ function Get-VoidAgentFileHash {
     return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
 }
 
+# A release is private to one source runtime. Installed readers follow their
+# runtime locator. A project, request, package or missing freeze cannot opt in.
+function Test-DeploymentOwnerRelease([string]$Root) {
+    try {
+        if (![IO.Path]::IsPathFullyQualified($Root) -or $Root -match '^[\\/]{2}|\p{Cc}') { return $false }
+        $root = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
+        if ($root -eq [IO.Path]::GetPathRoot($root) -or
+            ($IsWindows -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).DriveType -eq [IO.DriveType]::Network)) {
+            return $false
+        }
+        $policies = [IO.Path]::Combine($root,'policies')
+        $frozen = [IO.Path]::Combine($policies,'frozen-capabilities')
+        $decisions = [IO.Path]::Combine($policies,'deployment')
+        $directories = [Collections.Generic.Stack[string]]::new()
+        for ($dir = [IO.DirectoryInfo]::new($root); $dir; $dir = $dir.Parent) {
+            if ($dir.Name -ieq '.local') { return $false }
+            $directories.Push($dir.FullName)
+        }
+        foreach ($path in (@($directories) + @($policies,$frozen,$decisions))) {
+            $attr = [IO.File]::GetAttributes($path)
+            if (!($attr -band [IO.FileAttributes]::Directory) -or
+                ($attr -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        }
+        $file = [IO.Path]::Combine($decisions,'owner-release')
+        $info = [IO.FileInfo]::new($file)
+        if (!$info.Exists -or ($info.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Device)) -or
+            $info.Length -gt 4096) { return $false }
+        $header = "VAW deployment/1`nreleased`n54dd185229fc3960d0c48ff65e359c1e662421c5`n"
+        $record = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($file))
+        $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        if (!$record.StartsWith($header,[StringComparison]::Ordinal) -or
+            !$record.Substring($header.Length).Equals($root + "`n",$comparison)) { return $false }
+        # A later hold wins. An inaccessible path is not evidence of absence.
+        try {
+            $null = [IO.File]::GetAttributes([IO.Path]::Combine($frozen,'deployment'))
+            return $false
+        } catch [IO.FileNotFoundException] { return $true }
+    } catch { return $false }
+}
+
 function Test-VoidAgentCapabilityFreeze {
     param(
         [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Capability,
@@ -183,8 +223,9 @@ function Test-VoidAgentCapabilityFreeze {
         }
         $root = [IO.Path]::GetFullPath($source)
     }
-    # Both protections survive a missing marker. Disposable data never sets policy.
-    if ($Capability -in 'worktree-closure','workspace-deployment','deployment') { return $true }
+    # The retired capability and the legacy deploy route never follow deployment/1.
+    if ($Capability -in 'worktree-closure','workspace-deployment') { return $true }
+    if ($Capability -eq 'deployment') { return !(Test-DeploymentOwnerRelease $root) }
     return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability") -ErrorAction Stop)
 }
 

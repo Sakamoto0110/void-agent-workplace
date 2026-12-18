@@ -303,12 +303,20 @@ try {
         ($request.operation -ceq 'lifecycle' -and $request.verb -cne 'check'))) {
         throw 'The selected generation is available for inspection only.'
     }
+    $deploymentRuntime = $null
+    if (!$legacy -and $request.operation -cin 'deployment-view','deployment-action') {
+        $filesystem = Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1'
+        if (Test-Path -LiteralPath $filesystem -PathType Leaf) {
+            Import-Module $filesystem -DisableNameChecking
+            $deploymentRuntime = $runtime
+        }
+    }
     $result = switch -CaseSensitive ($request.operation) {
         'deployment-view' {
             $target = Resolve-Installation
-            Invoke-SetupDeployment -Request $request -Target $target -InspectionOnly $inspectionOnly
+            Invoke-SetupDeployment -Request $request -Target $target -InspectionOnly $inspectionOnly -RuntimeRoot $deploymentRuntime
         }
-        'deployment-action' { throw 'Deployment mutations are blocked by the owner hold.' }
+        'deployment-action' { throw (Get-SetupDeploymentAccess $deploymentRuntime).reason }
         'list' {
             $version = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version
             $filter = @{InfrastructureRoot=$runtime}
