@@ -504,7 +504,7 @@ internal sealed partial class BridgeWindow : Window
                 using var archive = new ZipArchive(file, ZipArchiveMode.Create);
                 var manifest = new
                 {
-                    manifest_version = "0.3", name = "vaw-bridge", version = "1.1.0",
+                    manifest_version = "0.3", name = "vaw-bridge", version = "1.2.0",
                     description = "Link a Claude conversation to an authorized VAW project or workspace.",
                     author = new { name = "Void Agent Workplace" },
                     server = new

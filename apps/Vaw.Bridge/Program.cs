@@ -7,7 +7,7 @@ using Vaw.Bridge;
 
 if (args is ["--version"])
 {
-    Console.WriteLine("VAW Bridge 1.1.0");
+    Console.WriteLine("VAW Bridge 1.2.0");
     return 0;
 }
 if (args is not [("codex" or "claude"), var runtime] || !Path.IsPathFullyQualified(runtime) ||
@@ -29,11 +29,14 @@ using var serverLease = lease;
 var tools = new ConversationTools(args[0], store);
 var options = new McpServerOptions
 {
-    ServerInfo = new Implementation { Name = "vaw-bridge", Version = "1.1.0" },
+    ServerInfo = new Implementation { Name = "vaw-bridge", Version = "1.2.0" },
     ServerInstructions = """
         Join the VAW pairing with the code supplied by the user, the actual Git checkout and a chat UUID.
         A workspace invitation can name several repositories. Use your own checkout of any listed
         repository. Both chats share a single conversation even if their repositories differ.
+        On connection, scope.id and scope.root identify the owning installation. Use scope.repositories
+        for the full set authorized by this pairing. The local checkout and its registered project
+        describe how this chat joined. Do not assume every workspace member is included.
         Keep the UUID for this conversation. After joining, when the user tells you to message the paired
         agent, send their request with bridge_ask. For a VAW test, send only the requested ping.
         Report pending or answered based on the bridge result. While the user wants this chat listening,
@@ -55,14 +58,14 @@ internal sealed class ConversationTools(string role, BridgeStore store)
 {
     private (string Pair, Guid Chat)? connected;
 
-    [McpServerTool(Name = "bridge_connect"), Description("Connect using the absolute path to your Git checkout of any repository listed in the VAW invitation.")]
+    [McpServerTool(Name = "bridge_connect"), Description("Connect with an absolute Git checkout. Returns checkout, its registered project, and the invitation's scope (kind, id, root, repositories). Only scope.repositories lists all authorized repositories.")]
     public async Task<BridgeResponse> Connect(Guid chat, string worktree, CancellationToken cancellationToken, string code = "")
     {
         try
         {
-            string pair = await store.JoinAsync(role, chat, code, worktree, cancellationToken);
+            var (pair, response) = await store.JoinAsync(role, chat, code, worktree, cancellationToken);
             connected = (pair, chat);
-            return new("connected");
+            return response;
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
         {

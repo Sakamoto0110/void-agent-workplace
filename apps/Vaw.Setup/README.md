@@ -284,6 +284,30 @@ invitation is created. To change it, create a new pairing. Disabling any
 selected member suspends the shared channel for both participants. Existing
 single-repository pairings retain their original scope.
 
+### Read the invitation scope in an agent chat
+
+VAW Bridge 1.2.0 returns the same scope on a successful `bridge_connect`
+and on a reconnect without a code. Use the returned fields when describing
+what the conversation covers.
+
+| Field | Meaning |
+| --- | --- |
+| `checkout` | The local Git working tree used by this participant. |
+| `project` | The registered repository root corresponding to that checkout. |
+| `scope.kind` | The owning installation type, `workspace` or `project`. |
+| `scope.id` and `scope.root` | The owning installation's ID and absolute root. |
+| `scope.repositories` | The exact authorized set for this pairing. Each entry has the directory `name` and the registered `root`. |
+
+In a workspace with four members, an invitation for Engine and Studio
+returns two entries in both chats. Each participant can use a different
+checkout. A workspace invitation for just Engine still reports the workspace
+owner and one entry. Additional members require a new invitation.
+
+The list describes Bridge routing only. Each operation rechecks access.
+Disabling a selected member suspends the pairing. A conversation title,
+desktop sidebar group or another invitation in the same workspace cannot
+expand this list.
+
 Multi-repository invitations require VAW Bridge 1.1.0 or later in both
 clients. Reload CLI clients after changing their registrations. For a
 separately installed Claude Desktop extension, export and install the updated
