@@ -314,6 +314,9 @@ try {
         ($request.operation -ceq 'lifecycle' -and $request.verb -cne 'check'))) {
         throw 'The selected generation is available for inspection only.'
     }
+    # Resolving a workspace reloads the filesystem module in the workplace
+    # module's own scope. Import the policy reader here only after resolution.
+    if ($request.operation -ceq 'deployment-view') { $deploymentTarget = Resolve-Installation }
     $deploymentRuntime = $null
     if (!$legacy -and $request.operation -cin 'deployment-view','deployment-action') {
         $filesystem = Join-Path $runtime 'src/VoidAgent.Filesystem/VoidAgent.Filesystem.psm1'
@@ -324,8 +327,7 @@ try {
     }
     $result = switch -CaseSensitive ($request.operation) {
         'deployment-view' {
-            $target = Resolve-Installation
-            Invoke-SetupDeployment -Request $request -Target $target -InspectionOnly $inspectionOnly -RuntimeRoot $deploymentRuntime
+            Invoke-SetupDeployment -Request $request -Target $deploymentTarget -InspectionOnly $inspectionOnly -RuntimeRoot $deploymentRuntime
         }
         'deployment-action' { throw (Get-SetupDeploymentAccess $deploymentRuntime).reason }
         'list' {
