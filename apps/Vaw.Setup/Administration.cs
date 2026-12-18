@@ -41,11 +41,10 @@ public partial class MainWindow
                     Dialogs.Report(this, "Deployments", "Resolve the owning workspace before inspecting this member.");
                     break;
                 }
-                var deployments = Dialogs.WindowFor(this, "VAW deployments", 1020, 735);
+                var deployments = Dialogs.WindowFor(this, "VAW deployments", 1060, 780);
                 deployments.MinWidth = 720;
                 deployments.MinHeight = 500;
-                var page = new DeploymentPanel(scope, project.Id, inspectionOnly, Client.RequestAsync,
-                    (title, details) => Dialogs.Review(deployments, title, details, title));
+                var page = DeploymentPanel.ForInstallation(Client, scope, project.Id, inspectionOnly);
                 deployments.Content = page;
                 deployments.Loaded += async (_, _) => await Task.WhenAll(page.RefreshAsync(), page.RefreshGitHubAsync());
                 deployments.Closing += (_, args) => args.Cancel = page.Dispatching;

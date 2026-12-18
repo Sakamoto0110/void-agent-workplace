@@ -42,6 +42,8 @@ internal sealed partial class DeploymentPanel
         if (gitHubCheck != null) return;
         using var check = new CancellationTokenSource();
         gitHubCheck = check;
+        signedIn = null;
+        if (host != null) LockControls(reading);
         CheckGitHub.IsEnabled = false;
         try
         {
@@ -57,6 +59,7 @@ internal sealed partial class DeploymentPanel
             switch (session.Status)
             {
                 case "authenticated" when session.AccountId > 0 && !string.IsNullOrWhiteSpace(session.Login):
+                    signedIn = session;
                     GitHubMessage($"Signed in as @{session.Login} on github.com", "Accent");
                     break;
                 case "missing":
@@ -79,6 +82,7 @@ internal sealed partial class DeploymentPanel
         {
             gitHubCheck = null;
             if (!check.IsCancellationRequested) CheckGitHub.IsEnabled = true;
+            if (host != null) LockControls(reading);
         }
     }
 }

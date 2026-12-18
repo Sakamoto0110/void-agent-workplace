@@ -57,7 +57,7 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <Grid Grid.Row="1" Margin="22,14,14,0">
+    <Grid x:Name="JournalArea" Grid.Row="1" Margin="22,14,14,0">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
@@ -87,6 +87,9 @@
         </DockPanel>
       </Border>
       <DockPanel Grid.Row="1" Margin="0,0,8,11">
+        <Button x:Name="Deploy" DockPanel.Dock="Right" Content="Deploy" Click="ReviewStart"
+                Style="{StaticResource Primary}" Margin="10,0,0,0" IsEnabled="False"
+                ToolTipService.ShowOnDisabled="True" Visibility="Collapsed"/>
         <Button x:Name="Refresh" DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click"
                 ToolTip="Read the latest deployment journal" Margin="10,0,0,0"/>
         <TextBlock Text="Attempt" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0"/>
@@ -151,9 +154,11 @@
         <TextBlock x:Name="EmptyReason" Style="{StaticResource MutedText}" Margin="0,9" TextAlignment="Center"/>
       </StackPanel>
     </Grid>
-    <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}"
+    <Border x:Name="JournalFooter" Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}"
             Background="{StaticResource AdminSurface}" Padding="22,13,15,15">
       <StackPanel>
+        <TextBlock x:Name="ProgressLabel" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
+                   Visibility="Collapsed" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
         <TextBlock x:Name="Notice" Text="Inspecting deployment records…" MaxHeight="48" TextTrimming="CharacterEllipsis"
                    AutomationProperties.LiveSetting="Polite" Margin="0,0,0,10"/>
         <WrapPanel>
@@ -165,5 +170,38 @@
         </WrapPanel>
       </StackPanel>
     </Border>
+    <Grid Grid.Row="1" Grid.RowSpan="2" x:Name="ReviewArea" Visibility="Collapsed">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <TabControl x:Name="ReviewPages" Padding="0" Margin="22,14,14,8">
+        <TabItem Header="Review">
+          <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="SummaryBody"/></ScrollViewer>
+        </TabItem>
+        <TabItem Header="Commits &amp; workflows">
+          <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="SourceBody"/></ScrollViewer>
+        </TabItem>
+        <TabItem Header="Pinned inputs">
+          <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="PinBody"/></ScrollViewer>
+        </TabItem>
+        <TabItem x:Name="EffectsTab" Header="Packages">
+          <ScrollViewer Style="{StaticResource Page}"><StackPanel x:Name="EffectsBody"/></ScrollViewer>
+        </TabItem>
+      </TabControl>
+      <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}"
+              Background="{StaticResource AdminSurface}" Padding="22,12,22,15">
+        <StackPanel>
+          <TextBlock x:Name="ApprovalMessage" TextWrapping="Wrap" Margin="0,0,0,10"/>
+          <DockPanel>
+            <Button x:Name="SubmitPlan" DockPanel.Dock="Right" Click="SubmitReview"
+                    IsEnabled="False" Style="{StaticResource Primary}" Margin="10,0,0,0"/>
+            <Button x:Name="Back" DockPanel.Dock="Right" Content="Back" Click="DiscardReview"/>
+            <CheckBox x:Name="Consent" Content="I approve this exact plan" VerticalAlignment="Center"
+                      Checked="ConsentChanged" Unchecked="ConsentChanged"/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>

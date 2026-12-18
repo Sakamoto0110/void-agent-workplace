@@ -22,6 +22,8 @@ internal sealed class DeploymentReport
         "Select a section to inspect the recorded state. Each action requires a separate review.";
     internal static string Value(JsonNode? node, string key, string fallback = "—") =>
         node is JsonObject && node[key] is JsonValue v && v.ToString() is { Length: > 0 } s ? s : fallback;
+    internal static string LocalTime(string stamp) => DateTimeOffset.TryParse(stamp, out var instant)
+        ? instant.ToLocalTime().ToString("g") : stamp;
 
     public DeploymentReport(JsonObject view, string scope, string? requestedKey)
     {
@@ -30,7 +32,7 @@ internal sealed class DeploymentReport
         if (View.Str("status") != "deployment-view" || View.Str("scope") != scope || View["attempts"] is not JsonArray)
             throw new InvalidDataException("The response does not belong to the selected scope.");
         Attempts = view.Items("attempts").Select(a => new Attempt(a.Str("key"),
-            $"{a.Str("key")}     {Value(a, "status").Replace('_', ' ')}     {Value(a, "at", "")}")).ToArray();
+            $"{a.Str("key")}     {Value(a, "status").Replace('_', ' ')}     {LocalTime(Value(a, "at", ""))}")).ToArray();
         if (Attempts.Any(a => a.Key.Length == 0) || Attempts.Select(a => a.Key).Distinct().Count() != Attempts.Length ||
             (!string.IsNullOrEmpty(requestedKey) && Key != requestedKey))
             throw new InvalidDataException("The deployment attempt changed. Refresh the scope.");

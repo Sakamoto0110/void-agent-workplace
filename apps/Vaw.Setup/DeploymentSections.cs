@@ -13,7 +13,7 @@ internal sealed partial class DeploymentPanel
         "FAILED" or "FAILURE" or "CI FAILED" or "TIMED OUT" or "ERROR" or "RECOVERY REQUIRED" or "BLOCKED" => ColorFor("Error"),
         "PASSED" or "SUCCESS" or "COMPLETED" or "VERIFIED" or "ROLLED BACK" => Brushes.MediumAquamarine,
         "PENDING" or "QUEUED" or "CANCELLED" or "PR PENDING" or "CI PENDING" or "CI ATTENTION" or "INTERRUPTED" or
-            "RECOVERING" or "ROLLING BACK" => ColorFor("Warning"),
+            "BUILD PENDING" or "AWAITING APPROVAL" or "RECOVERING" or "ROLLING BACK" => ColorFor("Warning"),
         _ => ColorFor("Accent")
     };
 
@@ -131,7 +131,7 @@ internal sealed partial class DeploymentPanel
         var overview = Card(Overview, report.Key, report.Label);
         if (state.Str("error") is { Length: > 0 } error)
         {
-            var role = state.Str("status") is "PR_PENDING" or "CI_PENDING" or "CI_ATTENTION" ? "Warning" : "Error";
+            var role = state.Str("status") is "PR_PENDING" or "CI_PENDING" or "CI_ATTENTION" or "BUILD_PENDING" ? "Warning" : "Error";
             overview.Children.Add(Text(error, role, 14, true));
         }
         if (state.Str("status") == "CI_PENDING" && state.Str("nextCiPollAt") is { Length: > 0 } poll)
@@ -142,7 +142,7 @@ internal sealed partial class DeploymentPanel
         var generation = activated.Length > 0 ? $"Prior {previous}   →   Activated {activated}" :
             $"Prior {previous}   ·   No activation receipt";
         Line(overview, "Generation", generation);
-        Line(overview, "Approval", Value(state["approval"], "authority", "No approval recorded"));
+        Line(overview, "Release approval", Value(state["approval"], "authority", "Pending"));
         var graph = Card(Overview, "Project dependencies");
         var members = policy.Items("members").ToArray();
         if (members.Length == 0) graph.Children.Add(Text("This attempt has no member graph.", "Warning"));

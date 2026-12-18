@@ -91,8 +91,24 @@ When signed out, choose **Sign in with browser** and follow the prompts in the
 GitHub CLI window, or run `gh auth login --hostname github.com --web` in a terminal.
 Setup verifies the account after the CLI window closes. The
 [GitHub CLI sign-in flow](https://cli.github.com/manual/gh_auth_login) manages
-credentials. Setup displays the account name and keeps deployment actions
-read-only. Agents still need approval for the specific operation.
+credentials. Signing in grants no deployment authority.
+
+Choose **Deploy** to review the active installation's configured request.
+Workspace members open their owner's complete plan. Check the account, versions,
+repositories, source and base commits, workflow pins and plan SHA-256. **Back**
+discards the review. The owner can approve this exact operation and start it,
+or start a previously approved plan while its single-use decision remains valid.
+Setup checks the selected source runtime, host and decision again before starting.
+Inspection-only installations and held or stale bindings cannot dispatch.
+
+Keep the window open during execution. The host tracks GitHub while Setup reads
+the local journal every 20 seconds. **Build & CI** shows checks and package
+evidence. **Releases** lists receipts and **History** shows recorded transitions.
+At **BUILD PENDING**, seal the exact integrated packages before selecting
+**Resume**. At **AWAITING APPROVAL**, review the integrated snapshot and its
+artifact hashes before approving publication. Retry, abort, resume and rollback
+each require a fresh review of the selected journal revision. Check the latest
+records after an interruption. Only **COMPLETED** confirms delivery.
 
 Choose **Edit profile** to review skills for each adapter. For a standalone project,
 Setup can add supported capabilities to a narrow profile. The review lists

@@ -51,6 +51,7 @@ internal sealed partial class DeploymentPanel : UserControl
             journalTimer.Stop();
             lifetime++;
             gitHubCheck?.Cancel();
+            ForgetPlan();
             current = null;
             LockControls(true);
         };
@@ -70,13 +71,24 @@ internal sealed partial class DeploymentPanel : UserControl
         if (inspectionOnly) return "This installation allows inspection only.";
         if (scope.State != "resolved" || scope.IsMember || scope.Paused || !scope.SkillsEnabled)
             return "This scope is paused or cannot manage deployments.";
-        return report.Blocked(verb);
+        return host != null ? HostedBlock(report, verb) : report.Blocked(verb);
     }
 
     private void LockControls(bool active)
     {
+        active |= Dispatching || preview != null || preparing;
+        if (host != null)
+        {
+            Deploy.Visibility = Visibility.Visible;
+            string? reason = active ? "Operation in progress." :
+                current is null ? "Read the journal first." : Blocked(current, "run");
+            Deploy.IsEnabled = reason == null;
+            Deploy.ToolTip = reason ?? "Review the configured request before starting a deployment.";
+            CheckGitHub.IsEnabled = gitHubCheck == null && !Dispatching && !preparing;
+            SignInGitHub.IsEnabled = CheckGitHub.IsEnabled && SignInGitHub.Visibility == Visibility.Visible;
+        }
         Attempts.IsEnabled = !active && Attempts.Items.Count > 1;
-        Refresh.IsEnabled = !active;
+        Refresh.IsEnabled = !active || (runningAttempt != null && !reading);
         Close.IsEnabled = !Dispatching;
         foreach (var b in commands)
         {
@@ -94,16 +106,19 @@ internal sealed partial class DeploymentPanel : UserControl
             await ReadAsync(key);
     }
 
-    public Task RefreshAsync() => ReadAsync(current?.Key);
+    public Task RefreshAsync() => runningAttempt != null ? ObserveAsync() : ReadAsync(current?.Key);
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshAsync();
 
     // This timer observes the local journal only. The coordinator owns remote polling.
     internal Task PollJournalAsync() => journalTimer.IsEnabled && !Attempts.IsDropDownOpen
-        ? ReadAsync(current?.Key, true) : Task.CompletedTask;
+        ? ObserveAsync() : Task.CompletedTask;
+
+    private Task ObserveAsync() => observation is { IsCompleted: false } ? observation
+        : observation = ReadAsync(runningAttempt != null ? null : current?.Key, true);
 
     private async Task ReadAsync(string? key, bool background = false)
     {
-        if (reading || Dispatching) return;
+        if (reading || preparing || preview != null || Dispatching && runningAttempt == null) return;
         int revision = lifetime;
         reading = true;
         LockControls(true);
@@ -124,19 +139,20 @@ internal sealed partial class DeploymentPanel : UserControl
             if (!string.IsNullOrEmpty(key)) input["key"] = key;
             var answer = await request("deployment-view", input);
             if (revision != lifetime) return;
+            if (runningAttempt != null && answer.Str("key") != runningAttempt) return;
             var report = new DeploymentReport(answer, scope.Id, key);
             Observed.Text = $"Journal read at {DateTime.Now:T}   ·   Refreshes every 20 s";
             if (background && current != null && JsonNode.DeepEquals(current.View, answer)) return;
             Attempts.ItemsSource = report.Attempts;
             Attempts.SelectedValue = report.Key;
             var binding = answer["localBinding"] as JsonObject;
-            Status.Text = report.Held ? "Owner hold" : report.CanMutate ? report.Label : binding?.Str("state") switch
+            Status.Text = report.Held ? "Owner hold" : report.CanMutate || host != null && report.State != null ? report.Label : binding?.Str("state") switch
             {
                 "bound" => "Locally bound",
                 "stale" => "Review binding",
                 _ => "Owner hold released"
             };
-            Status.Foreground = report.Held ? ColorFor("Warning") : !report.CanMutate ? ColorFor("Accent") : StatusBrush(report.Label);
+            Status.Foreground = report.Held ? ColorFor("Warning") : StatusBrush(report.Label);
             if (report.State is null)
             {
                 Pages.Visibility = Visibility.Collapsed;
@@ -152,7 +168,8 @@ internal sealed partial class DeploymentPanel : UserControl
                 Pages.Visibility = Visibility.Visible;
                 Empty.Visibility = Visibility.Collapsed;
             }
-            NoticeText(inspectionOnly ? "Inspection only. " + report.Reason : report.Reason,
+            NoticeText(inspectionOnly ? "Inspection only. " + report.Reason :
+                host != null ? Guidance(report) : report.Reason,
                 report.Held || inspectionOnly ? "Warning" : "Muted");
             current = report;
         }
@@ -182,6 +199,7 @@ internal sealed partial class DeploymentPanel : UserControl
     {
         if (sender is not Button { IsEnabled: true, Tag: string verb } b || !commands.Contains(b) ||
             current is not { } report || reading || Dispatching || Blocked(report, verb) != null) return;
+        if (host != null) { await PrepareReview(verb); return; }
         var label = (string)b.Content;
         int revision = lifetime;
         string? failure = null;
