@@ -124,6 +124,7 @@ internal sealed partial class DeploymentPanel
     private static string WaitLabel(string kind) => kind switch
     {
         "missing" => "awaiting first result", "unavailable" => "provider unavailable",
+        "workflow_running" => "waiting for prerequisites", "workflow_queued" => "waiting for workflow",
         "running" => "running", "queued" => "queued", _ => kind
     };
 

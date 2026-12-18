@@ -2,12 +2,16 @@ using System.Globalization;
 
 namespace Vaw.Deployment;
 
+// Evidence that GitHub is running prerequisites for a job it has yet to list.
+// This cannot satisfy a check or participate in artifact handoff.
+internal sealed record PendingWorkflow(string Run, int Attempt, bool Queued, DateTimeOffset Since);
+
 internal interface IPhaseChecks
 {
     bool Deferred(Target member, CheckPolicy check, CheckRun[] observed);
     CheckRun[] ChecksWithDependencies(Target member, GitPlan plan, int retry, bool integrated,
         CancellationToken cancellationToken, Pull? pull, CheckRun[]? previous,
-        IReadOnlyDictionary<string, CheckRun[]> completed);
+        IReadOnlyDictionary<string, CheckRun[]> completed, Dictionary<string, PendingWorkflow> pending);
 }
 
 internal sealed record HandoffContext(Policy Policy, GitHubBinding Binding,

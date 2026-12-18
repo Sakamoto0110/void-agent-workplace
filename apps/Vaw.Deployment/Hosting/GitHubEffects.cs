@@ -60,9 +60,9 @@ internal sealed class GitHubEffects : IEffects, IStagedDelivery, IPhaseChecks
 
     public CheckRun[] ChecksWithDependencies(Target member, GitPlan plan, int retry, bool integrated,
         CancellationToken cancellationToken, Pull? pull, CheckRun[]? previous,
-        IReadOnlyDictionary<string, CheckRun[]> completed)
+        IReadOnlyDictionary<string, CheckRun[]> completed, Dictionary<string, PendingWorkflow> pending)
         => actions[member.Id].Observe(member, plan, integrated, pull, retry, previous, cancellationToken,
-            new(policy, binding, completed));
+            new(policy, binding, completed), pending);
 
     public Package Build(Target member, GitPlan plan, bool integrated, IReadOnlyDictionary<string, Package> dependencies)
     {

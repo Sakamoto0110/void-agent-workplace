@@ -26,13 +26,24 @@ internal sealed class CiMonitor(State state, TimeProvider clock)
         if (state.CiWaits?.Remove(key) == true && state.CiWaits.Count == 0) state.CiWaits = null;
     }
 
-    public Waiting Observe(Target member, string key, string check, string kind, CheckRun? run = null)
+    public Waiting ObserveWorkflow(Target member, string key, string check, PendingWorkflow workflow)
+    {
+        var previous = state.CiWaits?.GetValueOrDefault(key);
+        if (previous?.Run == workflow.Run && previous.Attempt == workflow.Attempt &&
+            previous.Kind is not ("workflow_running" or "workflow_queued"))
+            return Observe(member, key, check, "missing");
+        return Observe(member, key, check, workflow.Queued ? "workflow_queued" : "workflow_running", workflow: workflow);
+    }
+
+    public Waiting Observe(Target member, string key, string check, string kind, CheckRun? run = null,
+        PendingWorkflow? workflow = null)
     {
         var limits = member.CiWait ?? CiWaitPolicy.Default;
         var now = clock.GetUtcNow();
         var waits = state.CiWaits ??= [];
         var last = waits.GetValueOrDefault(key);
         if (run != null && (run.Run != last?.Run || run.Attempt != last.Attempt)) last = null;
+        if (workflow != null && (workflow.Run != last?.Run || workflow.Attempt != last.Attempt)) last = null;
         var started = last?.StartedAt ?? run?.StartedAt?.ToUniversalTime();
         var queued = last?.QueuedAt ?? run?.QueuedAt?.ToUniversalTime();
         if (kind == "running") started ??= now;
@@ -41,12 +52,14 @@ internal sealed class CiMonitor(State state, TimeProvider clock)
         {
             "running" => started!.Value,
             "queued" => queued!.Value,
+            "workflow_running" or "workflow_queued" => last?.Kind == kind && last.Since < workflow!.Since
+                ? last.Since : workflow!.Since,
             _ => last?.Kind == kind ? last.Since : now
         };
         var seconds = kind switch
         {
-            "running" => limits.RunSeconds,
-            "queued" => limits.QueueSeconds,
+            "running" or "workflow_running" => limits.RunSeconds,
+            "queued" or "workflow_queued" => limits.QueueSeconds,
             "missing" => limits.MissingSeconds,
             "unavailable" => limits.UnavailableSeconds,
             _ => throw new InvalidDataException("Unknown CI wait reason.")
@@ -57,7 +70,7 @@ internal sealed class CiMonitor(State state, TimeProvider clock)
             elapsed.TotalSeconds >= limits.WarningSeconds ? "warning" :
             elapsed.TotalSeconds >= limits.ProgressSeconds ? "progress" : "waiting";
         waits[key] = new(member.Id, check, kind, level, since, now, deadline,
-            run?.Run ?? last?.Run, run?.Attempt ?? last?.Attempt, queued, started);
+            run?.Run ?? workflow?.Run ?? last?.Run, run?.Attempt ?? workflow?.Attempt ?? last?.Attempt, queued, started);
         var reason = $"{member.Id}/{check} {kind} ({level}, {Math.Max(0, (long)elapsed.TotalSeconds)}s).";
         if (level == "attention")
             return new Waiting("CI_ATTENTION", reason + " Inspect the provider and resume. No failure inferred.");

@@ -246,13 +246,14 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             // The request timeout bounds one cooperative provider call, never a queued job or build.
             using var call = new CancellationTokenSource(TimeSpan.FromSeconds(policy.TimeoutSeconds), clock);
             CheckRun[] runs;
+            Dictionary<string, PendingWorkflow> pending = [];
             try
             {
                 Fence("ci/" + key);
                 var pull = state.Pulls.GetValueOrDefault(m.Id);
                 var previous = state.Checks.GetValueOrDefault($"{scope}/{state.Retries-1}");
                 runs = effects is IPhaseChecks phased
-                    ? phased.ChecksWithDependencies(m, plan, state.Retries, integrated, call.Token, pull, previous, completed)
+                    ? phased.ChecksWithDependencies(m, plan, state.Retries, integrated, call.Token, pull, previous, completed, pending)
                     : effects.Checks(m, plan, state.Retries, integrated, call.Token, pull, previous);
                 call.Token.ThrowIfCancellationRequested();
                 monitor.Clear(scope + "/provider");
@@ -265,7 +266,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             Wire.Require(runs.All(run => m.Checks.Any(c=>c.Name==run.Name)) &&
                 runs.Select(x=>x.Name).Distinct().Count()==runs.Length, "Unexpected or duplicate CI result.");
             var digest = Wire.Hash(runs);
-            if (!state.Checks.TryGetValue(key, out var recorded) || Wire.Hash(recorded) != digest)
+            state.Checks.TryGetValue(key, out var recorded);
+            if (recorded == null || Wire.Hash(recorded) != digest)
             {
                 state.Checks[key] = runs;
                 Save("checks/" + key);
@@ -283,7 +285,10 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                         monitor.Clear(waitKey);
                         continue;
                     }
-                    issues.Add(monitor.Observe(m, waitKey, expected.Name, "missing"));
+                    var priorJob = recorded?.SingleOrDefault(c => c.Name == expected.Name);
+                    if (priorJob == null && pending.TryGetValue(expected.Name, out var workflow))
+                        issues.Add(monitor.ObserveWorkflow(m, waitKey, expected.Name, workflow));
+                    else issues.Add(monitor.Observe(m, waitKey, expected.Name, "missing", priorJob));
                     continue;
                 }
                 Wire.Require(run.Publisher == expected.Publisher && run.Workflow == expected.Workflow &&

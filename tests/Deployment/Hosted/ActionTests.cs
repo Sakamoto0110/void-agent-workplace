@@ -24,13 +24,16 @@ internal static class ActionTests
         public string Fault = "";
         public int Attempt = 1, Dispatches, Retries, HistoryReads;
         public bool FirstFailed, Merged, Integrated, LatestOmitsA;
+        public bool BeforeJobs;
+        public string WorkflowState = "completed";
         string Event => Integrated ? "workflow_dispatch" : trigger;
         string Sha => Integrated && Fault != "reuse" ? Merge : SourceSha;
         string Branch => Integrated || Fault == "reuse" ? "main" : Topic;
         int RunId => Integrated && Fault != "reuse" ? 72 : 71;
         bool Failed => FirstFailed && Attempt == 1;
 
-        public CheckRun[] Observe(int retry = 0, CheckRun[]? previous = null)
+        public CheckRun[] Observe(int retry = 0, CheckRun[]? previous = null,
+            Dictionary<string, PendingWorkflow>? pending = null)
         {
             HostedWorkflow workflow = new(51, Workflow, Blob, 42, trigger, "workflow_dispatch",
                 trigger == "workflow_dispatch" ? new() { ["stage"] = "candidate" } : new(),
@@ -40,7 +43,7 @@ internal static class ActionTests
             GitHubActions provider = new(this, binding, 23, store, Request);
             var plan = Fault == "reuse" ? Plan with { BaseSha = SourceSha, IntegratedSha = SourceSha } : Plan;
             return provider.Observe(Member, plan, Integrated, new("9", SourceSha, Basis, Merged ? "merged" : "open"),
-                retry, previous, CancellationToken.None);
+                retry, previous, CancellationToken.None, pending: pending);
         }
 
         static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
@@ -54,7 +57,8 @@ internal static class ActionTests
             triggering_actor = new { id = detail && Fault == "trigger" ? 24 : 23 },
             pull_requests = new[] { new { number = detail && Fault == "pull" ? 10 : 9,
                 head = Side(SourceSha, Topic), @base = Side(Basis, "main") } },
-            run_attempt = Attempt, check_suite_id = 65, status = "completed",
+            run_attempt = Attempt, check_suite_id = 65, status = WorkflowState,
+            created_at = "2026-12-01T12:59:00Z", run_started_at = Fault == "no-start" ? null : "2026-12-01T13:00:00Z",
             conclusion = Failed ? "failure" : "success"
         };
 
@@ -122,6 +126,7 @@ internal static class ActionTests
                 List<object> jobs = [Job("B", Attempt)];
                 if (history || !LatestOmitsA || Attempt == 1) jobs.Add(Job("A", 1));
                 if (history && Attempt == 2) jobs.Add(Job("B", 1));
+                if (BeforeJobs) jobs.Clear();
                 return Json(new { total_count = jobs.Count, jobs });
             }
             if (path is "check-runs/201" or "check-runs/202" or "check-runs/203")
@@ -140,8 +145,57 @@ internal static class ActionTests
             CancellationToken cancellationToken = default) => throw new Exception("Unexpected upload.");
     }
 
+    sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    static void WorkflowPrerequisites()
+    {
+        var origin = DateTimeOffset.Parse("2026-12-01T13:00:00Z");
+        var server = new Server("workflow_dispatch") { BeforeJobs = true, WorkflowState = "in_progress" };
+        Dictionary<string, PendingWorkflow> pending = [];
+        Assert.That(server.Observe(pending: pending).Length == 0 && pending.Count == 2 &&
+            pending["A"] == new PendingWorkflow("71", 1, false, origin), "Do not invent jobs for active workflows.");
+        var clock = new Clock(origin.AddMinutes(30));
+        var state = new State { Policy = null!, Request = Request, Prior = null!, PreviousReleases = [] };
+        const string key = "pre/demo/0";
+        Waiting Observe(PendingWorkflow wait) => new CiMonitor(state, clock).ObserveWorkflow(Member, key, "A", wait);
+        var run = pending["A"];
+        Assert.That(Observe(run).Status == "CI_PENDING" && state.CiWaits![key].Deadline == origin.AddHours(6) &&
+            state.CiWaits[key].Kind == "workflow_running", "A slow prerequisite is not a missing job.");
+        clock.Now = origin.AddHours(6);
+        Assert.That(Observe(run with { Since = clock.Now }).Status == "CI_ATTENTION",
+            "Reopening a workflow cannot reset its deadline.");
+        Assert.That(Observe(run with { Attempt = 2, Since = clock.Now }).Status == "CI_PENDING",
+            "A confirmed new attempt needs a fresh clock.");
+        pending.Clear();
+        server.WorkflowState = "queued";
+        Assert.That(server.Observe(pending: pending).Length == 0 && pending["A"].Queued &&
+            pending["A"].Since == origin.AddMinutes(-1), "Workflow queue time must be anchored to creation.");
+        pending.Clear();
+        server.WorkflowState = "in_progress";
+        server.Fault = "no-start";
+        Assert.That(server.Observe(pending: pending).Length == 0 && pending.Count == 0,
+            "An unverified workflow clock cannot extend a wait.");
+        server.Fault = "";
+        server.WorkflowState = "completed";
+        Assert.That(server.Observe(pending: pending).Length == 0 && pending.Count == 0,
+            "A finished workflow cannot defer a missing check.");
+        server.BeforeJobs = false;
+        var jobs = server.Observe(pending: pending);
+        Assert.That(jobs.Length == 2 && jobs.All(c => c.State == "success") && pending.Count == 0 &&
+            server.Dispatches == 1, "Only actual jobs pass, with one workflow dispatch.");
+        new CiMonitor(state, clock).Observe(Member, key, "A", "missing", jobs[0]);
+        clock.Now = clock.Now.AddMinutes(16);
+        Assert.That(Observe(run).Status == "CI_ATTENTION" && state.CiWaits![key].Kind == "missing",
+            "A previously observed job that disappeared must not get a workflow extension.");
+    }
+
     public static void Run()
     {
+        WorkflowPrerequisites();
         var pr = new Server { Fault = "pending" };
         Assert.That(pr.Observe().Length == 0, "A missing preview commit is pending.");
         pr.Fault = "";

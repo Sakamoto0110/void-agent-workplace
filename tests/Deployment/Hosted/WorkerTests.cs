@@ -25,7 +25,8 @@ internal static class WorkerTests
         public bool PublishedEarly;
         const string Workflow = ".github/workflows/build.yml";
         public readonly List<string> Dispatched = [];
-        public bool CandidatePassed;
+        public bool CandidatePassed, WaitingForPrerequisite;
+        public DateTimeOffset WorkflowStarted = DateTimeOffset.UtcNow.AddMinutes(-26);
         public readonly List<(string Member, bool Post, int Run)> GateRuns = [];
         public int Publishing => Policy.Members.Count(m => m.RetainRelease == null);
 
@@ -178,8 +179,12 @@ internal static class WorkerTests
                         id = run, workflow_id = 51, path = Workflow, @event = "workflow_dispatch",
                         head_sha = sha, head_branch = branch, actor = new { id = 42 }, run_attempt = 1,
                         repository = new { id = r.Id }, head_repository = new { id = r.Id },
-                        check_suite_id = run + 10, status, conclusion
+                        check_suite_id = run + 10, status, conclusion, run_started_at = WorkflowStarted
                     });
+                if (WaitingForPrerequisite && status == "in_progress" &&
+                    path == $"actions/runs/{run}/jobs?filter=latest&per_page=100&page=1")
+                    return JsonSerializer.SerializeToElement(new { total_count = 1,
+                        jobs = new[] { new { name = "ci / prerequisites", status = "in_progress" } } });
                 if (path == $"actions/runs/{run}/jobs?filter=latest&per_page=100&page=1")
                     return JsonSerializer.SerializeToElement(new
                     {
@@ -308,9 +313,9 @@ internal static class WorkerTests
         lab.VerifyActivation(lab.Selected());
     }
 
-    static void ResumeActions()
+    static void ResumeActions(bool prerequisite = false)
     {
-        var lab = new Lab("ci");
+        var lab = new Lab("ci") { WaitingForPrerequisite = prerequisite };
         var engine = lab.Repos["engine"];
         using (var first = lab.Start())
         {
@@ -321,9 +326,13 @@ internal static class WorkerTests
         using var resumed = lab.Start();
         var view = resumed.Inspect();
         var paused = view.Attempt!;
+        var wait = paused.CiWaits?["pre/engine/0"];
         Assert.That(paused.Status == "CI_PENDING" && paused.NextCiPollAt != null &&
-            paused.CiWaits?["pre/engine/0"] is { Kind: "running", Run: "71", Attempt: 1 } &&
-            paused.Checks["pre/engine/0"].Single() is { Running: true, Run: "71", Hosted.CheckId: 101 } &&
+            wait is { Run: "71", Attempt: 1 } && (prerequisite
+                ? wait.Kind == "workflow_running" && wait.Deadline == lab.WorkflowStarted.AddHours(6) &&
+                  paused.Checks["pre/engine/0"].Length == 0
+                : wait.Kind == "running" && paused.Checks["pre/engine/0"].Single() is
+                    { Running: true, Run: "71", Hosted.CheckId: 101 }) &&
             lab.Dispatched.SequenceEqual(["delivery/test"]) && lab.Repos.Values.All(r => r.Merges == 0) &&
             lab.Published.Count == 0, "Pending source run and wait must survive worker disposal before any merge.");
 
@@ -637,5 +646,6 @@ internal static class WorkerTests
         paused.Pending = false;
         Completed(paused, paused.Execute("resume"));
         ResumeActions();
+        ResumeActions(prerequisite: true);
     }
 }

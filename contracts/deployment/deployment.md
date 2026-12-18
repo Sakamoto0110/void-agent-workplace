@@ -58,6 +58,14 @@ Every required check must pass on the exact candidate and again on the integrate
 
 Use whole seconds from 1 through 86400. Progress must precede the warning, and the warning must be no later than the execution budget. Preview reports effective values in `ciWaitByMember`. Changing an override changes the policy digest and requires a new request.
 
+GitHub can omit a downstream job from its job list while prerequisite jobs run.
+For an admitted workflow with a verified run ID, attempt, inputs and timestamp,
+the host applies the queue or execution limit to that wait. The journal records
+`workflow_queued` or `workflow_running` separately from observed check results.
+Only a verified job and its check can pass the gate. A completed workflow without
+the required job, an absent workflow or a previously visible job that disappears
+uses the missing-result window. A new observation cannot renew the same deadline.
+
 The trusted host may call `WaitForCiAsync` after an execution returns `CI_PENDING`. It releases the writer between observations, honors the saved next poll, and resumes only the same request and journal revision. Cancellation stops local monitoring and leaves the remote job alone. A restarted host can continue the wait. The status reader only displays recorded evidence.
 
 | Observation | Coordinator response |

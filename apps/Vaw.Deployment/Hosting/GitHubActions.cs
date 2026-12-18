@@ -109,7 +109,8 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
     }
 
     public CheckRun[] Observe(Target member, GitPlan plan, bool integrated, Pull? pull, int retry,
-        CheckRun[]? previous, CancellationToken ct, HandoffContext? context = null)
+        CheckRun[]? previous, CancellationToken ct, HandoffContext? context = null,
+        Dictionary<string, PendingWorkflow>? pending = null)
     {
         Wire.Require(member.Id == binding.Member, "CI binding mismatch.");
         Wire.Require(context != null || binding.Workflows.All(w => w.Handoff == null),
@@ -216,14 +217,14 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
             if (attempt > pin.MinimumAttempt || retry > pin.Retry)
                 files.Put(path, pin with { MinimumAttempt = attempt, Retry = retry }, true);
             checks.AddRange(ReadJobs(member.Checks.Where(c => c.Workflow == wf.Path), wf, pin, run, attempt,
-                sha, plan.BaseSha, plan.TreeSha, trigger, preview, previous, ct));
+                sha, plan.BaseSha, plan.TreeSha, trigger, preview, previous, ct, pending));
         }
         return checks.ToArray();
     }
 
     IEnumerable<CheckRun> ReadJobs(IEnumerable<CheckPolicy> expected, HostedWorkflow wf, RunPin pin, JsonElement run,
         int attempt, string sha, string baseSha, string tree, string trigger, string? preview, CheckRun[]? previous,
-        CancellationToken ct)
+        CancellationToken ct, Dictionary<string, PendingWorkflow>? pending = null)
     {
         var jobs = List($"actions/runs/{pin.Run}/jobs?filter=latest", "jobs", ct).ToArray();
         JsonElement[]? history = null;
@@ -241,7 +242,18 @@ internal sealed partial class GitHubActions(IGitHubApi api, HostedMember binding
                     Field(j, "run_attempt").GetInt32() >= priorRun.Attempt && Id(j) != prior.JobId)
                     ? [] : history.Where(j => Id(j) == prior.JobId).ToArray();
             }
-            if (matches.Length == 0) continue;
+            if (matches.Length == 0)
+            {
+                // A downstream job with "needs" may be absent from the jobs API
+                // until its prerequisites finish. Only the pinned, verified run
+                // can extend this wait. Never manufacture a job or a success.
+                var phase = Text(run, "status");
+                if (pending != null && phase is "queued" or "in_progress" &&
+                    Timestamp(run, phase == "queued" && attempt == 1 ? "created_at" : "run_started_at") is { } since)
+                    pending.Add(required.Name, new(pin.Run!.Value.ToString(CultureInfo.InvariantCulture),
+                        attempt, phase == "queued", since));
+                continue;
+            }
             Wire.Require(matches.Length == 1, "Ambiguous Actions job name.");
             var job = matches[0];
             var url = Text(job, "check_run_url");
