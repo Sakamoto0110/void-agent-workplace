@@ -1,7 +1,11 @@
-# MCP bridge history
+# Private Bridge history
 
-VAW Setup writes the SQLite history snapshot `history.sqlite` here when the
-operator selects **Save SQLite snapshot**. The active database is under
-`.local/setup-bridge` in the same VAW checkout. The reviewed snapshot is the
-versionable copy. The initial snapshot is empty. Later snapshots include message text only for pairings with text
-retention enabled.
+This directory formerly held an empty example database. Leave it free of
+SQLite files. New installations keep the live database at `mcp/bridge.sqlite`
+under the selected VAW runtime.
+
+In [VAW Setup](../../apps/Vaw.Setup/README.md#pair-codex-and-claude),
+**Save SQLite snapshot** writes a filtered export to `mcp/exports/history.sqlite`.
+The export can include retained message text. Keep it private and out of Git.
+Use a separate [recovery backup](../../docs/stabilization-017.md#authority-and-recovery)
+to restore the live database.

@@ -5,6 +5,14 @@
 TestResults/
 /projects/
 /.local/
+/.codex-attachments/
+/VAW Setup.lnk
+/data/bridge/history.sqlite*
+/tools/Vaw.Setup.exe
+/tools/Support/
+/tools/bridge/
+/tools/powershell/
+/tools/runtime/
 /tools/vaw/
 /mcp/
 /registry/

@@ -12,6 +12,18 @@ Manage the Bridge from the main Setup window. Both tools ship together. Keep
 its own dependencies. Run `Vaw.Setup.exe --verify-package` to check WPF, SQLite
 and required companion files without opening the UI or connecting a client.
 
+For direct access from a source checkout, copy `Vaw.Setup.exe`, `Support/`,
+`bridge/`, `powershell/` and `runtime/` from the same verified package to
+`tools/`. Open `tools/Vaw.Setup.exe` directly. Keep `tools/vaw/` intact.
+The desktop copy is independent of shortcuts and does not update itself.
+Refresh all five items together when changing builds.
+
+For deployment, select the source checkout in **Runtime settings** and use
+PowerShell 7.5 or later from Program Files or the installed package at
+`tools/vaw/windows-x64/VAW-Setup-<build>/powershell/pwsh.exe`. The deployment
+host checks the shell location. The fallback copy in `tools/powershell/`
+supports ordinary Setup operations only.
+
 Use **Runtime settings** to select an existing VAW root or another PowerShell
 7.5+ executable. The installation list caches its last verified results when the
 runtime is unavailable. The installation index and receipts remain in VAW.
@@ -32,8 +44,15 @@ pwsh -ExecutionPolicy Bypass -File ./apps/Publish-VawSetup.ps1 -Zip
 The script verifies the version-specific PowerShell archive against the checksum
 from [the PowerShell release](https://github.com/PowerShell/PowerShell/releases/tag/v7.6.9).
 It accepts a previously downloaded copy with `-PowerShellArchive`. The output is
-a standalone Windows x64 folder with an optional ZIP. It carries the permanent
-worktree-closure retirement and the owner hold on workspace deployment.
+a standalone Windows x64 folder with an optional ZIP. Worktree closure is
+permanently retired. The legacy deployment route stays frozen. The portable
+package carries no private owner approval for `deployment/1`.
+
+The SDK can also produce a framework-dependent build under
+`bin/Release/net10.0-windows/` and a self-contained build under its `win-x64/`
+subdirectory. The latter includes the .NET runtime and language resources.
+Keep the published package in `tools/`. Local `bin/` and `obj/` folders can
+be regenerated after tests that load build assemblies have finished.
 
 ## Manage installations
 
@@ -182,6 +201,11 @@ reasoning are outside this log.
 
 ## Monitor MCP
 
+> [!WARNING]
+> The MCP Bridge is experimental. Stability is not guaranteed. A successful
+> tool check confirms discovery. Use **Diagnostics** to confirm that each
+> chat received and answered a message.
+
 **MCP** shows installation access switches, an independent server check
 and local client registration controls. Access can be turned off without
 uninstalling VAW. **Verify MCP tools** starts a short-lived test server.
@@ -308,7 +332,7 @@ retention is enabled.
 New installations use `mcp/bridge.sqlite` in the selected VAW runtime.
 Existing installations keep their original database until an approved cutover.
 Two active database locations block access. Each pairing controls its retention.
-**Save SQLite snapshot** writes a history export under `mcp/exports/`.
+**Save SQLite snapshot** writes a history export to `mcp/exports/history.sqlite`.
 The snapshot omits invitation secrets and transient payloads. Retained text
 can be sensitive. Keep exports private and use a full independent backup
 for disaster recovery.

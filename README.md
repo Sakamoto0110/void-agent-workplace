@@ -12,6 +12,12 @@ Keep existing workspace pins intact. See the [storage and identity contract](doc
 This branch develops version `0.17.0.0` with public projection `0.17.0`.
 Internal provenance always retains all four components.
 
+> [!WARNING]
+> The MCP Bridge between Codex and Claude is experimental. Stability and
+> message delivery are not guaranteed. A saved pairing can outlive a listening
+> session. Check both directions in [Diagnostics](apps/Vaw.Setup/README.md#pair-codex-and-claude)
+> before relying on a handoff.
+
 ## Ownership model
 
 The topology is capability-first:
@@ -314,6 +320,10 @@ and managing VAW project and workspace installations. It includes optional Git
 inventory, artifact reports, and a local MCP bridge for paired Codex and Claude
 conversations.
 
+Open `tools/Vaw.Setup.exe` directly on a machine with a [local installation](tools/README.md).
+Git excludes the installed binaries. For a fresh checkout, follow the
+[Windows build instructions](apps/Vaw.Setup/README.md#build).
+
 ## Repository layout
 
 ```text
@@ -326,6 +336,8 @@ workplaces/      definitions of folders whose projects must stay aligned
 version.json     canonical four-component VAW product version
 src/             deterministic PowerShell implementations
 scripts/         user-facing lifecycle commands
+apps/            source for the desktop client, Bridge and deployment host
+tools/           locally installed executables and supporting files
 tests/           generic synthetic and named-profile integration evidence
 docs/            current human-readable architecture and history
 projects/        ignored roots for independently versioned project families
@@ -356,7 +368,6 @@ management):
 .\tests\WorkspaceCleanup.Tests.ps1
 .\tests\WorkspaceCleanupV2.Tests.ps1
 .\tests\BuildOutput.Tests.ps1
-.\tests\WorktreeClosure.Tests.ps1
 ```
 
 Documentation records are tested with synthetic profiles:
