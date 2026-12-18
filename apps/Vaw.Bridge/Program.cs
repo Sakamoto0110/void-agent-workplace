@@ -7,7 +7,7 @@ using Vaw.Bridge;
 
 if (args is ["--version"])
 {
-    Console.WriteLine("VAW Bridge 1.0.0");
+    Console.WriteLine("VAW Bridge 1.1.0");
     return 0;
 }
 if (args is not [("codex" or "claude"), var runtime] || !Path.IsPathFullyQualified(runtime) ||
@@ -29,9 +29,11 @@ using var serverLease = lease;
 var tools = new ConversationTools(args[0], store);
 var options = new McpServerOptions
 {
-    ServerInfo = new Implementation { Name = "vaw-bridge", Version = "1.0.0" },
+    ServerInfo = new Implementation { Name = "vaw-bridge", Version = "1.1.0" },
     ServerInstructions = """
         Join the VAW pairing with the code supplied by the user, the actual Git checkout and a chat UUID.
+        A workspace invitation can name several repositories. Use your own checkout of any listed
+        repository. Both chats share a single conversation even if their repositories differ.
         Keep the UUID for this conversation. After joining, when the user tells you to message the paired
         agent, send their request with bridge_ask. For a VAW test, send only the requested ping.
         Report pending or answered based on the bridge result. While the user wants this chat listening,
@@ -53,7 +55,7 @@ internal sealed class ConversationTools(string role, BridgeStore store)
 {
     private (string Pair, Guid Chat)? connected;
 
-    [McpServerTool(Name = "bridge_connect"), Description("Connect this conversation to the VAW invitation provided by the user.")]
+    [McpServerTool(Name = "bridge_connect"), Description("Connect using the absolute path to your Git checkout of any repository listed in the VAW invitation.")]
     public async Task<BridgeResponse> Connect(Guid chat, string worktree, CancellationToken cancellationToken, string code = "")
     {
         try

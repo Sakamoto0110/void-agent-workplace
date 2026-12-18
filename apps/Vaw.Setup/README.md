@@ -202,8 +202,13 @@ remains available when the chat closes. Ending the last pairing or disabling
 access hides the shortcut. An unused invitation alone leaves it hidden.
 
 **Installed → Bridge** opens the same window for a linked project or its
-workspace. Choosing a member preselects its repository. Check the selected
-repository and choose **Find open Claude chats**. Select the destination and
+workspace. In a workspace, check the repositories for one invitation or
+choose **Select all**. Each chat uses its own checkout of any selected
+repository. For example, Codex can work in the engine and Claude in the
+editor while sharing a single conversation and history. **Repository
+permissions** controls access independently of the selection.
+
+Choose **Find open Claude chats**. Select the destination and
 choose **Link and test selected chat** to send an invitation and an ACK request
 to that Claude Desktop conversation. Open a conversation with the VAW Bridge
 MCP tools loaded and an empty composer. Setup checks the conversation again
@@ -212,13 +217,22 @@ at dispatch.
 **Send ping** queues another test for the selected pairing. For a chat linked
 from Setup, it also asks the same open Claude conversation to listen. The
 diagnostics identify Setup as the author and show whether Claude returned
-the expected ACK. Use **Manual pairing** to copy the active invitation into
-an existing Codex chat or to send the invitation manually to both chats.
+the expected ACK. Use **Manual pairing → Create invitation → Copy chat
+invitation** to share the code and all eligible paths with the chats. Each
+chat supplies its own UUID and the path of its actual Git checkout.
 
 The bridge uses shared Git worktree identity, a role-specific chat UUID, an
 expiring invitation, and the selected VAW installation. Pausing or removing
 the installation closes access to its pairings. A user registration makes the
-server available in the clients. The invitation governs access per project.
+server available in the clients. The repository set is fixed when the
+invitation is created. To change it, create a new pairing. Disabling any
+selected member suspends the shared channel for both participants. Existing
+single-repository pairings retain their original scope.
+
+Multi-repository invitations require VAW Bridge 1.1.0 or later in both
+clients. Reload CLI clients after changing their registrations. For a
+separately installed Claude Desktop extension, export and install the updated
+bundle through **MCP clients**.
 
 **MCP clients** can register the local executable in the Codex or Claude
 Code CLI and create a `.mcpb` bundle for Claude Desktop. Install that bundle in

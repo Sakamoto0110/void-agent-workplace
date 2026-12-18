@@ -16,7 +16,7 @@ internal sealed partial class BridgeStore
         PairTarget ProbeTarget(SqliteTransaction? tx)
         {
             using (var query = Sql(db, tx, """
-                SELECT p.project,p.invite_until,m.chat FROM pairing p
+                SELECT p.project,p.invite_until,m.chat,p.repository FROM pairing p
                 LEFT JOIN member m ON m.pair=p.id AND m.role='claude'
                 WHERE p.scope=$scope AND p.scope_root=$root COLLATE NOCASE AND p.id=$pair AND p.enabled=1
                 """, ("$scope",scope), ("$root",root), ("$pair",pair)))
@@ -29,7 +29,7 @@ internal sealed partial class BridgeStore
                     throw new InvalidOperationException("The desktop link requires a fresh invitation.");
                 if (newLink is null && claude is null)
                     throw new InvalidOperationException("Wait for the Claude chat to join before sending another ping.");
-                return new(pair, scope, root, project);
+                return new(pair, scope, root, project, record.GetString(3));
             }
         }
         using var tx = BeginAuthorized(db, ProbeTarget, out _);

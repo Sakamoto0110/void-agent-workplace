@@ -10,7 +10,7 @@ using Vaw.Bridge;
 
 namespace Vaw.Setup;
 
-internal sealed class BridgeWindow : Window
+internal sealed partial class BridgeWindow : Window
 {
     private readonly VawClient client;
     private readonly Installation target;
@@ -24,7 +24,6 @@ internal sealed class BridgeWindow : Window
     private readonly TextBox retention = new() { Text = "30", Width = 55 };
     private readonly CheckBox keepText = new() { Content = "Keep message text in history" };
     private readonly CheckBox enabled = new() { Content = "Enable Claude ↔ Codex for this installation" };
-    private readonly CheckBox memberEnabled = new() { Content = "Enable for selected workspace member" };
     private readonly TextBox messages = Dialogs.Readout("");
     private readonly BridgeDiagnostics diagnostics = new();
     private readonly McpControlPanel mcpControl;
@@ -86,24 +85,7 @@ internal sealed class BridgeWindow : Window
             await RefreshAsync();
         });
 
-        root.Children.Add(new TextBlock { Text = target.Type == "workspace" ? "Choose a member repository" : "Repository", FontWeight = FontWeights.SemiBold });
-        root.Children.Add(projects);
-        if (target.Type == "workspace")
-        {
-            root.Children.Add(memberEnabled);
-            projects.SelectionChanged += (_, _) =>
-            {
-                invitation.Clear();
-                UpdateMember();
-            };
-            memberEnabled.Click += async (_, _) => await RunAsync(async () =>
-            {
-                if (projects.SelectedItem is not string member) return;
-                bool allow = memberEnabled.IsChecked == true;
-                await Task.Run(() => store.SetEnabled(target.Id, target.Root, allow, member));
-                await RefreshAsync();
-            });
-        }
+        AddProjectPicker(root);
         var preferences = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         preferences.Children.Add(keepText);
         preferences.Children.Add(new TextBlock { Text = "Retention days", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 5) });
@@ -158,7 +140,10 @@ internal sealed class BridgeWindow : Window
         {
             if (!refreshing)
             {
-                preferredPair = (pairs.SelectedItem as PairRow)?.Pair.Id;
+                var selected = pairs.SelectedItem as PairRow;
+                preferredPair = selected?.Pair.Id;
+                invitation.Clear();
+                if (selected != null) SelectProjects(selected.Pair.Projects);
                 await RunAsync(RefreshAsync);
             }
         };
@@ -190,7 +175,8 @@ internal sealed class BridgeWindow : Window
     {
         if (working) return;
         working = true;
-        projects.IsEnabled = false;
+        projects.IsEnabled = pairs.IsEnabled = access.IsEnabled = enabled.IsEnabled = false;
+        UpdateProjectSelection();
         try { await action(); }
         catch (Exception e)
         {
@@ -200,7 +186,8 @@ internal sealed class BridgeWindow : Window
         finally
         {
             working = false;
-            projects.IsEnabled = true;
+            projects.IsEnabled = pairs.IsEnabled = access.IsEnabled = enabled.IsEnabled = true;
+            UpdateProjectSelection();
             if (requestedMember != null && projects.ItemsSource != null) SelectMember(requestedMember);
         }
     }
@@ -213,15 +200,10 @@ internal sealed class BridgeWindow : Window
             return;
         }
         requestedMember = null;
-        projects.SelectedItem = projects.Items.OfType<string>().FirstOrDefault(path =>
-            string.Equals(path, root, StringComparison.OrdinalIgnoreCase));
-        if (projects.SelectedItem == null)
-        {
-            feedback.Text = "The selected repository is unavailable. Refresh the workspace before continuing.";
-            return;
-        }
-        projects.ScrollIntoView(projects.SelectedItem);
-        if (pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.LinkedTo(root)) is { } linked)
+        var linked = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.LinkedTo(root));
+        if (!SelectProjects(linked?.Pair.Projects ?? [root])) return;
+        projects.ScrollIntoView(projects.Items.OfType<string>().First(path => Paths.Equals(path, root)));
+        if (linked != null)
         {
             pairs.SelectedItem = linked;
             pairs.ScrollIntoView(linked);
@@ -233,30 +215,31 @@ internal sealed class BridgeWindow : Window
         if (target.Type == "workspace")
         {
             var listing = await client.RequestAsync("list");
-            projects.ItemsSource = listing.Items("activations").Select(Installation.From)
-                .Where(row => row.OwnerId == target.Id && row.State == "resolved").Select(row => row.Root).ToArray();
+            SetWorkspaceProjects(listing.Items("activations").Select(Installation.From)
+                .Where(row => row.OwnerId == target.Id && row.State == "resolved").Select(row => row.Root).ToArray());
         }
         else projects.ItemsSource = new[] { target.Root };
         if (requestedMember == null && projects.Items.Count > 0) projects.SelectedIndex = 0;
         await RefreshAsync();
+        if (requestedMember == null && pairs.SelectedItem is PairRow { Pair.Enabled: true } existing)
+            SelectProjects(existing.Pair.Projects);
     }
 
     private async Task CreatePairAsync()
     {
-        var invite = await CreateInvitationAsync(SelectedProject());
+        var invite = await CreateInvitationAsync(SelectedProjects());
         preferredPair = invite.Id;
         invitation.Text = invite.Code;
         feedback.Text = "Invitation is valid for 15 minutes. Each role can join once.";
         await RefreshAsync();
     }
 
-    private string SelectedProject() => projects.SelectedItem as string
-        ?? throw new InvalidOperationException("Select a repository.");
-
-    private Task<Invitation> CreateInvitationAsync(string project)
+    private Task<Invitation> CreateInvitationAsync(IReadOnlyList<string> roots)
     {
         if (!int.TryParse(retention.Text, out int days)) throw new InvalidOperationException("Enter retention in whole days.");
-        return store.CreatePairAsync(target.Id, target.Root, project, keepText.IsChecked == true, days);
+        return roots.Count == 1
+            ? store.CreatePairAsync(target.Id, target.Root, roots[0], keepText.IsChecked == true, days)
+            : store.CreateWorkspacePairAsync(target.Id, target.Root, roots, keepText.IsChecked == true, days);
     }
 
     private async Task DiscoverClaudeAsync()
@@ -274,22 +257,22 @@ internal sealed class BridgeWindow : Window
     {
         if (claudeChats.SelectedItem is not ClaudeChat chat)
             throw new InvalidOperationException("Select an open Claude Desktop conversation.");
-        string project = SelectedProject();
+        var roots = SelectedProjects();
         await Task.Run(() => ClaudeDesktop.CheckReady(chat));
         if (pairs.SelectedItem is PairRow { Pair: { Enabled: true, Claude: not null } current } &&
-            string.Equals(current.Project, project, StringComparison.OrdinalIgnoreCase) &&
+            SameProjects(current.Projects, roots) &&
             await Task.Run(() => store.GetDesktopLink(target.Id, current.Id)) is { } existing &&
             existing.Conversation == chat.Conversation)
         {
             await SendDesktopPingAsync();
             return;
         }
-        Invitation invite = await CreateInvitationAsync(project);
+        Invitation invite = await CreateInvitationAsync(roots);
         var link = new DesktopLink(chat.Conversation, Guid.NewGuid());
         try
         {
             Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, invite.Id, link));
-            string prompt = SetupPrompt(link.Chat, project, request, invite.Code);
+            string prompt = SetupPrompt(link.Chat, roots, request, invite.Code);
             bool submitted = await Task.Run(() => ClaudeDesktop.Send(chat, prompt));
             preferredPair = invite.Id;
             invitation.Text = invite.Code;
@@ -309,6 +292,8 @@ internal sealed class BridgeWindow : Window
     {
         if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Claude: not null } pair })
             throw new InvalidOperationException("Select an active pairing with a linked Claude chat.");
+        if (!SameProjects(pair.Projects, SelectedProjects()))
+            throw new InvalidOperationException("Select the repositories in this pairing before sending a ping.");
         Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, pair.Id));
         DesktopLink? link = await Task.Run(() => store.GetDesktopLink(target.Id, pair.Id));
         feedback.Text = "Ping queued. Diagnostics shows when Claude receives it.";
@@ -319,7 +304,7 @@ internal sealed class BridgeWindow : Window
             {
                 try
                 {
-                    bool submitted = await Task.Run(() => ClaudeDesktop.Send(open, SetupPrompt(link.Chat, pair.Project, request, null)));
+                    bool submitted = await Task.Run(() => ClaudeDesktop.Send(open, SetupPrompt(link.Chat, pair.Projects, request, null)));
                     feedback.Text = submitted ? $"Ping queued. Asked {open.Title} to listen."
                         : "Ping queued. Claude Desktop reported an uncertain prompt submission.";
                 }
@@ -334,30 +319,36 @@ internal sealed class BridgeWindow : Window
         await RefreshAsync();
     }
 
-    private static string SetupPrompt(Guid chat, string project, Guid request, string? code)
+    private static string SetupPrompt(Guid chat, IReadOnlyList<string> roots, Guid request, string? code)
     {
         string invitation = code is null ? "with an empty code" : $"with invitation code {code}";
+        string worktree = roots.Count == 1 ? $"worktree {roots[0]}" : CheckoutInstruction(roots);
         return $"VAW Setup connection test. Use the VAW Bridge MCP (vaw_bridge or vaw-bridge) bridge_connect {invitation}, " +
-            $"chat UUID {chat:D}, and worktree {project}. Call bridge_wait with that chat UUID. " +
+            $"chat UUID {chat:D}, and {worktree}. Call bridge_wait with that chat UUID. " +
             $"Use bridge_reply with exactly ACK only for request {request:D} from VAW Setup. Keep project files untouched.";
     }
 
-    private void UpdateMember()
+    private static string CheckoutInstruction(IReadOnlyList<string> roots) =>
+        "the absolute path of this chat's own Git checkout as worktree. Each chat can use a different repository. " +
+        $"The allowed repository roots are {string.Join(" | ", roots)}. " +
+        "Use the checkout already open in this chat. If unsure, ask the user before connecting. Do not try each path";
+
+    private static string ChatInvitation(string code, IReadOnlyList<string> roots)
     {
-        string? project = projects.SelectedItem as string;
-        memberEnabled.IsEnabled = enabled.IsChecked == true && project is not null;
-        memberEnabled.IsChecked = project is not null && store.IsEnabled(target.Id, target.Root, project);
+        string checkout = roots.Count == 1 ? $"the absolute path to this chat's Git checkout of {roots[0]}" : CheckoutInstruction(roots);
+        return $"Use the VAW MCP tool bridge_connect in this conversation with invitation code {code}, " +
+            $"a UUID unique to this conversation, and {checkout}. " +
+            "Keep the UUID for this conversation, then use bridge_wait to listen if asked.";
     }
 
     private Task CopyInvitationAsync()
     {
-        if (string.IsNullOrWhiteSpace(invitation.Text))
-            throw new InvalidOperationException("Create an invitation first.");
-        if (projects.SelectedItem is not string project)
-            throw new InvalidOperationException("Select a repository.");
-        Clipboard.SetText($"Use the VAW MCP tool bridge_connect in this conversation with invitation code {invitation.Text}, " +
-            $"a UUID unique to this conversation, and the absolute path to this chat's Git checkout of {project}. " +
-            "Keep the UUID for this conversation, then use bridge_wait to listen if asked.");
+        var roots = SelectedProjects();
+        if (string.IsNullOrWhiteSpace(invitation.Text) ||
+            pairs.SelectedItem is not PairRow { Pair: { Enabled: true } pair } ||
+            pair.Id != preferredPair || !SameProjects(pair.Projects, roots))
+            throw new InvalidOperationException("Create an invitation for the selected repositories first.");
+        Clipboard.SetText(ChatInvitation(invitation.Text, roots));
         feedback.Text = "Invitation copied.";
         return Task.CompletedTask;
     }
@@ -366,6 +357,8 @@ internal sealed class BridgeWindow : Window
     {
         if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Codex: not null, Claude: not null } pair })
             throw new InvalidOperationException("Select a pairing with two linked chats.");
+        if (!SameProjects(pair.Projects, SelectedProjects()))
+            throw new InvalidOperationException("Select the repositories in this pairing before copying the test.");
         testId = Guid.NewGuid().ToString();
         testPair = pair.Id;
         Clipboard.SetText($"Using our current VAW Bridge pairing, call bridge_ask with request UUID {testId}. " +
@@ -409,7 +402,9 @@ internal sealed class BridgeWindow : Window
                 rows.FirstOrDefault(row => row.LinkedTo(requestedMember ?? projects.SelectedItem as string)) ??
                 rows.FirstOrDefault();
             pairs.SelectedItem = current;
-            sendPing.IsEnabled = current?.Pair is { Enabled: true, Claude: not null };
+            if (current is null || !current.Pair.Enabled || current.Pair.Id != preferredPair)
+                invitation.Clear();
+            UpdateProjectSelection();
             if (current is null)
             {
                 state.Text = "Choose an open Claude conversation to link and test the bridge.";
@@ -475,7 +470,7 @@ internal sealed class BridgeWindow : Window
                 using var archive = new ZipArchive(file, ZipArchiveMode.Create);
                 var manifest = new
                 {
-                    manifest_version = "0.3", name = "vaw-bridge", version = "1.0.0",
+                    manifest_version = "0.3", name = "vaw-bridge", version = "1.1.0",
                     description = "Link a Claude conversation to an authorized VAW project or workspace.",
                     author = new { name = "Void Agent Workplace" },
                     server = new
@@ -500,9 +495,9 @@ internal sealed class BridgeWindow : Window
     private sealed record PairRow(Pairing Pair)
     {
         public bool LinkedTo(string? project) => Pair.Enabled && (Pair.Codex != null || Pair.Claude != null) &&
-            string.Equals(Pair.Project, project, StringComparison.OrdinalIgnoreCase);
+            project != null && Pair.Projects.Contains(project, Paths);
 
-        public string Label => $"{Path.GetFileName(Pair.Project)}  ·  {Pair.Id[..8]}  ·  {ActiveLabel(Pair)}\n" +
+        public string Label => $"{string.Join(" + ", Pair.Projects.Select(path => Path.GetFileName(path)))}  ·  {Pair.Id[..8]}  ·  {ActiveLabel(Pair)}\n" +
             $"Codex {Pair.Codex ?? "—"}   Claude {Pair.Claude ?? "—"}";
     }
 }

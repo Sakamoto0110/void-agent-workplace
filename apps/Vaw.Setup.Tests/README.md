@@ -9,11 +9,14 @@ Set `$package` to the absolute package folder and `$scratch` to a private test d
 ```powershell
 $fixture = Join-Path $scratch 'workspace-test'
 $shell = Join-Path $package 'powershell/pwsh.exe'
-$assembly = Join-Path $package 'Vaw.Setup.dll'
+# The portable package is single-file. Use the assembly built from the same revision.
+dotnet build apps/Vaw.Setup/Vaw.Setup.csproj -c Release -o "$scratch/setup-test" --artifacts-path "$scratch/setup-artifacts"
+$assembly = Join-Path $scratch 'setup-test/Vaw.Setup.dll'
 $bridge = Join-Path $package 'bridge/Vaw.Bridge.exe'
 pwsh -NoProfile -File tests/Recovery/Stabilization.Tests.ps1 -Fixture $fixture
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/scope-smoke.ps1 -Fixture $fixture -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/administration-smoke.ps1 -AssemblyPath $assembly
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/workspace-picker-smoke.ps1 -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -OutputDirectory "$scratch/renders"
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -Administration -OutputDirectory "$scratch/admin"
 ```
@@ -25,6 +28,17 @@ in-memory records and never runs the requested operations.
 The scope test checks expansion, search, member selection and denied access without creating a database. The renderer binds saved catalog data to the actual controls. It verifies that the selected row fits at both widths and checks the policy action against the runtime version. A bitmap at 120 DPI exercises a different rendering scale. It does not test Windows display scaling, native window chrome or live pointer input. Images can contain project names and absolute paths.
 
 ## Transport and authorization
+
+```powershell
+dotnet build apps/Vaw.Setup.Tests/BridgeFixture.csproj -c Release -o "$scratch/bridge-fixture"
+python -B apps/Vaw.Setup.Tests/workspace-bridge-smoke.py $bridge "$scratch/bridge-fixture/BridgeFixture.dll" --scratch $scratch
+```
+
+The workspace test uses local Git repositories, a disposable membership
+guard and two real stdio peers. It checks repository selection, two-way
+messaging, reconnect, disabled members, Desktop probe receipts and history.
+Use `--legacy <older-bridge.exe>` to check that an older launcher refuses
+multi-repository invitations. It never sends a message to a real conversation.
 
 ```powershell
 python -B apps/Vaw.Setup.Tests/smoke.py $package

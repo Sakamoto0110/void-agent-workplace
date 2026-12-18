@@ -8,6 +8,8 @@ var store = new BridgeStore(args[0]);
 object output = args switch
 {
     [_, "invite", var scope, var root, var project, var keep] => await InviteAsync(scope, root, project, bool.Parse(keep)),
+    [_, "workspace-invite", var scope, var root, .. var projects] => await WorkspaceInviteAsync(scope, root, projects),
+    [_, "linked-projects"] => store.LinkedProjects().Select(link => link.Project).ToArray(),
     [_, "enable", var scope, var root, var enabled] => SetEnabled(scope, root, bool.Parse(enabled)),
     [_, "member", var scope, var root, var project, var enabled] => SetEnabled(scope, root, bool.Parse(enabled), project),
     [_, "list", var scope, var root] => store.List(scope, root),
@@ -20,6 +22,15 @@ object output = args switch
     _ => throw new ArgumentException("Unknown fixture action.")
 };
 Console.WriteLine(JsonSerializer.Serialize(output));
+
+async Task<object> WorkspaceInviteAsync(string scope, string root, string[] projects)
+{
+    try { return await store.CreateWorkspacePairAsync(scope, root, projects, false, 30); }
+    catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+    {
+        return new { Denied = e.Message };
+    }
+}
 
 async Task<Invitation> InviteAsync(string scope, string root, string project, bool keep)
 {

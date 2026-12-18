@@ -9,7 +9,10 @@ using Microsoft.Data.Sqlite;
 namespace Vaw.Bridge;
 
 internal sealed record Pairing(string Id, string Scope, string Project, string Repository, string? Codex, string? Claude,
-    string? CodexSeen, string? ClaudeSeen, string InviteUntil, bool Enabled, bool KeepText, int Days);
+    string? CodexSeen, string? ClaudeSeen, string InviteUntil, bool Enabled, bool KeepText, int Days)
+{
+    public IReadOnlyList<string> Projects { get; init; } = [Project];
+}
 internal sealed record Exchange(string Id, string Pair, string Sender, string Queued, string? Read, string? Replied,
     string? Collected, string? Question, string? Answer, bool SetupProbe = false, string? ProbeResult = null);
 internal sealed record BridgeFailure(string Time, string Role, string Operation, string Detail);
@@ -44,30 +47,8 @@ internal sealed partial class BridgeStore(string vawRoot)
         command.ExecuteNonQuery();
     }
 
-    public async Task<Invitation> CreatePairAsync(string scope, string scopeRoot, string projectRoot, bool keepText, int days)
-    {
-        projectRoot = Path.GetFullPath(projectRoot);
-        EnsureAllowed(scope, scopeRoot, projectRoot);
-        if (days is < 1 or > 3650)
-            throw new InvalidOperationException("Use a retention period from 1 to 3650 days.");
-        string repository = await ReadGitAsync(projectRoot, "--git-common-dir", CancellationToken.None);
-        string project = await ReadGitAsync(projectRoot, "--show-toplevel", CancellationToken.None);
-        if (!project.Equals(projectRoot, PathComparison))
-            throw new InvalidOperationException("Select the Git repository root.");
-        string id = Guid.NewGuid().ToString("N");
-        string code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        using var db = Open(create: true);
-        using var tx = db.BeginTransaction();
-        RequireEnabled(db, tx, scope, scopeRoot, project);
-        using var command = Sql(db, tx, """
-            INSERT INTO pairing(id,scope,scope_root,project,repository,invite_hash,invite_until,keep_text,days)
-            VALUES($id,$scope,$root,$project,$repository,$hash,$until,$keep,$days)
-            """, ("$id",id), ("$scope",scope), ("$root",scopeRoot), ("$project",project), ("$repository",repository),
-            ("$hash",Hash(code)), ("$until",When(DateTimeOffset.UtcNow.AddMinutes(15))), ("$keep",keepText), ("$days",days));
-        command.ExecuteNonQuery();
-        tx.Commit();
-        return new(id, code);
-    }
+    public Task<Invitation> CreatePairAsync(string scope, string scopeRoot, string projectRoot, bool keepText, int days) =>
+        CreateInvitationAsync(scope, scopeRoot, [projectRoot], keepText, days);
 
     public async Task<string> JoinAsync(string role, Guid chat, string code, string checkout, CancellationToken token)
     {
@@ -78,31 +59,51 @@ internal sealed partial class BridgeStore(string vawRoot)
         using var db = Open();
         PairTarget InvitationTarget(SqliteTransaction? tx)
         {
+            bool reconnect = string.IsNullOrWhiteSpace(code);
+            var candidates = new List<PairTarget>();
             using (var query = Sql(db, tx, """
                 SELECT p.id,p.scope,p.scope_root,p.project,p.repository,p.invite_until,m.chat,peer.chat
                 FROM pairing p
                 LEFT JOIN member m ON m.pair=p.id AND m.role=$role
                 LEFT JOIN member peer ON peer.pair=p.id AND peer.role<>$role
-                WHERE p.enabled=1 AND (p.invite_hash=$hash OR ($empty=1 AND m.chat=$chat))
-                ORDER BY p.rowid DESC LIMIT 1
+                WHERE p.enabled=1 AND (($empty=0 AND p.invite_hash=$hash) OR ($empty=1 AND m.chat=$chat))
+                ORDER BY p.rowid DESC
                 """, ("$role",role), ("$hash",Hash(code.Trim().ToUpperInvariant())),
-                ("$empty",string.IsNullOrWhiteSpace(code)), ("$chat",chat.ToString())))
+                ("$empty",reconnect), ("$chat",chat.ToString())))
             using (var record = query.ExecuteReader())
             {
-                if (!record.Read() || !record.GetString(4).Equals(common, PathComparison))
-                    throw new InvalidOperationException("The invitation or Git repository does not match.");
-                bool reconnecting = GetText(record, 6) == chat.ToString();
-                if (!reconnecting && (GetText(record, 6) is not null || GetText(record, 7) == chat.ToString()))
-                    throw new InvalidOperationException("This invitation already has a participant for this role.");
-                if (!reconnecting && string.CompareOrdinal(record.GetString(5), Now()) < 0)
-                    throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
-                return new(record.GetString(0), record.GetString(1), record.GetString(2), record.GetString(3));
+                while (record.Read())
+                {
+                    bool returning = GetText(record, 6) == chat.ToString();
+                    if (!returning && (GetText(record, 6) is not null || GetText(record, 7) == chat.ToString()))
+                        throw new InvalidOperationException("This invitation already has a participant for this role.");
+                    if (!returning && string.CompareOrdinal(record.GetString(5), Now()) < 0)
+                        throw new InvalidOperationException("The invitation expired. Create a new one in VAW Setup.");
+                    candidates.Add(new(record.GetString(0), record.GetString(1), record.GetString(2),
+                        record.GetString(3), record.GetString(4)));
+                }
             }
+
+            if (!reconnect && candidates.Count == 1) return candidates[0];
+            var matches = candidates.Where(candidate =>
+                Routes(db, tx, candidate).Any(r => r.Repository.Equals(common, PathComparison))).Take(2).ToArray();
+            return matches.Length switch
+            {
+                1 => matches[0],
+                0 => throw new InvalidOperationException("The invitation or Git repository does not match."),
+                _ => throw new InvalidOperationException("Multiple pairings match this chat and checkout. Supply the intended invitation code.")
+            };
         }
         using var tx = BeginAuthorized(db, InvitationTarget, out var target);
         string pair = target.Pair;
         if (role == "claude" && ReadDesktopLink(db, tx, pair) is { } desktop && desktop.Chat != chat)
             throw new InvalidOperationException("Use the Claude chat identity supplied by VAW Setup.");
+        // Give a valid invite holder the repository names without joining or
+        // exposing a checkout path. Unknown codes never reach this point.
+        var routes = Routes(db, tx, target);
+        if (!routes.Any(r => r.Repository.Equals(common, PathComparison)))
+            throw new InvalidOperationException("The Git repository does not match this invitation. Use your checkout of " +
+                string.Join(" or ", routes.Select(r => Path.GetFileName(r.Project))) + ".");
         using var update = Sql(db, tx, """
             INSERT INTO member(pair,role,chat,checkout,seen) VALUES($pair,$role,$chat,$checkout,$seen)
             ON CONFLICT(pair,role) DO UPDATE SET checkout=excluded.checkout, seen=excluded.seen
@@ -234,16 +235,23 @@ internal sealed partial class BridgeStore(string vawRoot)
         using var db = Open();
         using var tx = db.BeginTransaction(deferred: true);
         using var command = Sql(db, tx, """
-            SELECT DISTINCT p.scope, p.scope_root, p.project FROM pairing p
+            SELECT p.id, p.scope, p.scope_root, p.project, p.repository FROM pairing p
             WHERE p.enabled=1 AND EXISTS (
                 SELECT 1 FROM member m WHERE m.pair=p.id AND m.role IN ('codex','claude'))
             """);
-        var links = new List<(string Scope, string Root, string Project)>();
+        var pairs = new List<PairTarget>();
         using (var rows = command.ExecuteReader())
-            while (rows.Read()) links.Add((rows.GetString(0), rows.GetString(1), rows.GetString(2)));
-        links.RemoveAll(link => !BridgeEnabled(db, tx, link.Scope, link.Root, link.Project));
+            while (rows.Read()) pairs.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2),
+                rows.GetString(3), rows.GetString(4)));
+        var links = new HashSet<(string Scope, string Root, string Project)>();
+        foreach (var pair in pairs)
+        {
+            Route[] routes = Routes(db, tx, pair);
+            if (routes.All(route => BridgeEnabled(db, tx, pair.Scope, pair.Root, route.Project)))
+                foreach (var route in routes) links.Add((pair.Scope, pair.Root, route.Project));
+        }
         tx.Commit();
-        return links;
+        return links.ToArray();
     }
 
     public IReadOnlyList<Pairing> List(string scope, string root)
@@ -269,15 +277,21 @@ internal sealed partial class BridgeStore(string vawRoot)
         }
 
         // Status is a snapshot. Verify each project once per list, outside the reader.
-        var allowed = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var allowed = new Dictionary<string, bool>(PathComparer);
         for (int i = 0; i < pairs.Count; i++)
         {
             var pair = pairs[i];
-            if (!pair.Enabled) continue;
-            if (!allowed.TryGetValue(pair.Project, out bool granted))
-                allowed[pair.Project] = granted = IsAllowed(scope, root, pair.Project);
-            if (!granted || !BridgeEnabled(db, null, scope, root, pair.Project))
-                pairs[i] = pair with { Enabled = false };
+            var projects = Routes(db, null, new(pair.Id, scope, root, pair.Project, pair.Repository))
+                .Select(route => route.Project).ToArray();
+            bool enabled = pair.Enabled;
+            foreach (string project in projects)
+            {
+                if (!enabled) break;
+                if (!allowed.TryGetValue(project, out bool granted))
+                    allowed[project] = granted = IsAllowed(scope, root, project);
+                enabled = granted && BridgeEnabled(db, null, scope, root, project);
+            }
+            pairs[i] = pair with { Projects = projects, Enabled = enabled };
         }
         return pairs;
     }
@@ -343,6 +357,8 @@ internal sealed partial class BridgeStore(string vawRoot)
             {
                 Prune(db);
                 bool desktop = HasDesktopTables(db);
+                using var groups = Sql(db, null, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pairing_project'");
+                bool hasGroups = groups.ExecuteScalar() != null;
                 using var attach = Sql(db, null, "ATTACH DATABASE $file AS snapshot", ("$file",temporary));
                 attach.ExecuteNonQuery();
                 using var snapshot = Sql(db, null, $"""
@@ -351,6 +367,7 @@ internal sealed partial class BridgeStore(string vawRoot)
                         SELECT id,scope,project,c.chat AS codex,a.chat AS claude,enabled,keep_text,days FROM pairing p
                         LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
                         LEFT JOIN member a ON a.pair=p.id AND a.role='claude';
+                    {(hasGroups ? "CREATE TABLE snapshot.pairing_project AS SELECT pair,project FROM pairing_project;" : "")}
                     CREATE TABLE snapshot.message AS SELECT m.id,m.pair,
                         {(desktop ? "CASE WHEN d.request IS NOT NULL THEN 'setup' ELSE sender END" : "sender")} AS sender,
                         queued,read_at,replied,collected,{(desktop ? "d.result" : "NULL")} AS probe_result,
@@ -428,7 +445,7 @@ internal sealed partial class BridgeStore(string vawRoot)
         }
     }
 
-    private readonly record struct PairTarget(string Pair, string Scope, string Root, string Project);
+    private readonly record struct PairTarget(string Pair, string Scope, string Root, string Project, string Repository);
 
     // No reader or SQLite transaction may survive across the external policy check.
     // Repeat the original selection under the write lock so a concurrent revocation,
@@ -437,14 +454,19 @@ internal sealed partial class BridgeStore(string vawRoot)
         out PairTarget target)
     {
         target = select(null);
-        RequireEnabled(db, null, target.Scope, target.Root, target.Project);
-        EnsureAllowed(target.Scope, target.Root, target.Project);
+        Route[] routes = Routes(db, null, target);
+        foreach (var route in routes)
+        {
+            RequireEnabled(db, null, target.Scope, target.Root, route.Project);
+            EnsureAllowed(target.Scope, target.Root, route.Project);
+        }
         var tx = db.BeginTransaction();
         try
         {
-            if (select(tx) != target)
+            if (select(tx) != target || !routes.SequenceEqual(Routes(db, tx, target)))
                 throw new InvalidOperationException("The pairing changed during authorization. Try again.");
-            RequireEnabled(db, tx, target.Scope, target.Root, target.Project);
+            foreach (var route in routes)
+                RequireEnabled(db, tx, target.Scope, target.Root, route.Project);
             return tx;
         }
         catch
@@ -459,12 +481,12 @@ internal sealed partial class BridgeStore(string vawRoot)
         PairTarget MemberTarget(SqliteTransaction? tx)
         {
             using var query = Sql(db, tx, """
-                SELECT scope,scope_root,project FROM pairing p JOIN member m ON m.pair=p.id
+                SELECT scope,scope_root,project,repository FROM pairing p JOIN member m ON m.pair=p.id
                 WHERE p.id=$pair AND enabled=1 AND role=$role AND chat=$chat
                 """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString()));
             using var record = query.ExecuteReader();
             if (!record.Read()) throw new InvalidOperationException("Join an enabled pairing in VAW Setup.");
-            return new(pair, record.GetString(0), record.GetString(1), record.GetString(2));
+            return new(pair, record.GetString(0), record.GetString(1), record.GetString(2), record.GetString(3));
         }
         var tx = BeginAuthorized(db, MemberTarget, out _);
         try
