@@ -43,6 +43,15 @@ try {
         Confirm-State $controller 'Registered'
         $original = [IO.File]::ReadAllText($profile)
         if ($role -ceq 'codex') {
+            $decision = $original + "`n[mcp_servers.vaw_bridge.tools.bridge_connect]`napproval_mode = `"approve`"`n"
+            [IO.File]::WriteAllText($profile, $decision)
+            $refused = $false
+            try { Set-Registration $controller $false } catch { $refused = $true }
+            if (!$refused) { throw 'Removed an entry after its saved tool preferences changed.' }
+            Confirm-State $controller 'Registered'
+            if ([IO.File]::ReadAllText($profile) -cne $decision) { throw 'Rewrote a saved approval.' }
+            [IO.File]::WriteAllText($profile, $decision.Replace('tools.bridge_connect','tools.unrelated'))
+            Confirm-State $controller 'OtherRegistration'
             $conflict = $original.Replace('"codex"', '"other-role"')
         } else {
             $config = $original | ConvertFrom-Json -AsHashtable

@@ -135,6 +135,7 @@ internal sealed class McpControlPanel : ScrollViewer
         string change = register ? "Register" : "Remove";
         string? launcher = register ? executable : row.Control.RegisteredLauncher;
         string prompt = $"{change} the {McpClientControl.Name} entry for {row.Name}?\n\n{launcher}\n{runtime}\n\n" +
+            (!register && row.Control.ToolPreferences != null ? "This also removes your saved Bridge tool approvals.\n" : "") +
             "This changes the user registration across projects. Reload the client to apply the change.";
         if (MessageBox.Show(owner, prompt, $"{change} MCP registration", MessageBoxButton.OKCancel,
                 MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;

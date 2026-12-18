@@ -10,6 +10,7 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
     internal const string Name = "vaw_bridge";
     private readonly bool codex = role == "codex";
     internal string? RegisteredLauncher { get; private set; }
+    internal string? ToolPreferences { get; private set; }
 
     internal async Task<McpClientStatus> ReadAsync()
     {
@@ -27,9 +28,10 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
     {
         string cli = FindCli() ?? throw new InvalidOperationException("The client CLI was not found.");
         string? reviewed = RegisteredLauncher;
+        string? preferences = ToolPreferences;
         var before = await ReadAsync(cli);
-        if (!register && (reviewed is null || !SamePath(RegisteredLauncher, reviewed)))
-            throw new InvalidOperationException("The registered launcher changed. Refresh before removing it.");
+        if (!register && (reviewed is null || !SamePath(RegisteredLauncher, reviewed) || preferences != ToolPreferences))
+            throw new InvalidOperationException("The registration changed. Refresh before removing it.");
         if (register && before != McpClientStatus.Missing || !register && before is not (McpClientStatus.Registered or McpClientStatus.Disabled))
             throw new InvalidOperationException("The registration changed or is managed elsewhere. Refresh its status.");
         if (register && !File.Exists(bridge)) throw new InvalidOperationException("The packaged VAW Bridge executable is missing.");
@@ -70,6 +72,7 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
 
     internal McpClientStatus InspectCodex(JsonObject response)
     {
+        ToolPreferences = null;
         if (response["config"] is not JsonObject effective || response["layers"] is not JsonArray layers)
             return McpClientStatus.Unknown;
         JsonObject? user = null;
@@ -85,11 +88,12 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
         if (effective["mcp_servers"] is not (null or JsonObject)) return McpClientStatus.Unknown;
         JsonNode? active = effective["mcp_servers"]?[Name];
         if (user is null) return active is null ? McpClientStatus.Missing : McpClientStatus.OtherRegistration;
-        return Matches(user) && active is JsonObject current && SamePath(current.Str("command"), user.Str("command")) &&
-            Matches(current, effective: true)
-            ? (user["enabled"]?.GetValue<bool>() == false || current["enabled"]?.GetValue<bool>() == false
-                ? McpClientStatus.Disabled : McpClientStatus.Registered)
-            : McpClientStatus.OtherRegistration;
+        if (!Matches(user) || active is not JsonObject current || !SamePath(current.Str("command"), user.Str("command")) ||
+            !Matches(current, effective: true) || !JsonNode.DeepEquals(user["tools"], current["tools"]))
+            return McpClientStatus.OtherRegistration;
+        ToolPreferences = user["tools"]?.ToJsonString();
+        return user["enabled"]?.GetValue<bool>() == false || current["enabled"]?.GetValue<bool>() == false
+            ? McpClientStatus.Disabled : McpClientStatus.Registered;
     }
 
     internal McpClientStatus InspectClaude(JsonNode? settings)
@@ -101,11 +105,19 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
             ? McpClientStatus.Registered : McpClientStatus.OtherRegistration;
     }
 
+    // Codex records a user's decision for a particular tool on the server
+    // registration. Recognize these settings without applying or rewriting them.
+    private static bool BridgeToolPreferences(JsonNode? value) => value is JsonObject tools && tools.All(tool =>
+        tool.Key is "bridge_connect" or "bridge_wait" or "bridge_ask" or "bridge_reply" or "bridge_leave" &&
+        tool.Value is JsonObject { Count: 1 } policy && policy["approval_mode"] is JsonValue mode &&
+        mode.TryGetValue<string>(out var setting) && setting is "approve" or "prompt" or "auto");
+
     private bool Matches(JsonObject entry, bool effective = false)
     {
         bool HasUnsupportedField(string field) => field switch
         {
             "type" or "command" or "args" or "env" or "enabled" => false,
+            "tools" when codex => !BridgeToolPreferences(entry[field]),
             "environment_id" when effective => entry.Str(field) != "local",
             "startup_timeout_sec" or "tool_timeout_sec" when effective => entry[field] is not null,
             _ => true

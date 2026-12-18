@@ -192,6 +192,10 @@ runtime's `tools/vaw/windows-x64/VAW-Setup-*/bridge` directory and its legacy eq
 The removal prompt shows the exact launcher and runtime. A different
 registration with the same name stays protected. A client restart may
 be necessary after registration changes. Claude Desktop manages its extension.
+Codex may record approval preferences for specific Bridge tools. Setup checks
+the effective preferences against the user registration and keeps them intact
+when reading status or opening chats. Removing the registration also removes
+its preferences. If they change after review, refresh before removing it.
 
 ## Pair Codex and Claude
 
