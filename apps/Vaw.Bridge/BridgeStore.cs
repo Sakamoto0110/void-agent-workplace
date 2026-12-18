@@ -17,7 +17,15 @@ internal sealed record Exchange(string Id, string Pair, string Sender, string Qu
     string? Collected, string? Question, string? Answer, bool SetupProbe = false, string? ProbeResult = null);
 internal sealed record BridgeFailure(string Time, string Role, string Operation, string Detail);
 internal sealed record Invitation(string Id, string Code);
-internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null);
+internal sealed record BridgeRepository(string Name, string Root);
+internal sealed record BridgeScope(string Kind, string Id, string Root, BridgeRepository[] Repositories);
+internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Checkout { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BridgeScope? Scope { get; init; }
+}
 
 internal sealed partial class BridgeStore(string vawRoot)
 {
@@ -50,7 +58,8 @@ internal sealed partial class BridgeStore(string vawRoot)
     public Task<Invitation> CreatePairAsync(string scope, string scopeRoot, string projectRoot, bool keepText, int days) =>
         CreateInvitationAsync(scope, scopeRoot, [projectRoot], keepText, days);
 
-    public async Task<string> JoinAsync(string role, Guid chat, string code, string checkout, CancellationToken token)
+    public async Task<(string Pair, BridgeResponse Connection)> JoinAsync(
+        string role, Guid chat, string code, string checkout, CancellationToken token)
     {
         if (chat == Guid.Empty || !Path.IsPathFullyQualified(checkout))
             throw new InvalidOperationException("Supply a chat UUID and the absolute path to its Git checkout.");
@@ -101,16 +110,26 @@ internal sealed partial class BridgeStore(string vawRoot)
         // Give a valid invite holder the repository names without joining or
         // exposing a checkout path. Unknown codes never reach this point.
         var routes = Routes(db, tx, target);
-        if (!routes.Any(r => r.Repository.Equals(common, PathComparison)))
+        var member = routes.SingleOrDefault(r => r.Repository.Equals(common, PathComparison));
+        if (member == null)
             throw new InvalidOperationException("The Git repository does not match this invitation. Use your checkout of " +
                 string.Join(" or ", routes.Select(r => Path.GetFileName(r.Project))) + ".");
+        // A workspace can authorize only one member. Preserve the distinction
+        // between its registered root, the selected member and a linked checkout.
+        var kind = routes.Length == 1 && target.Root.Equals(member.Project, PathComparison) ? "project" : "workspace";
+        var response = new BridgeResponse("connected", Project: member.Project)
+        {
+            Checkout = project,
+            Scope = new(kind, target.Scope, target.Root, routes.Select(route =>
+                new BridgeRepository(Path.GetFileName(route.Project), route.Project)).ToArray())
+        };
         using var update = Sql(db, tx, """
             INSERT INTO member(pair,role,chat,checkout,seen) VALUES($pair,$role,$chat,$checkout,$seen)
             ON CONFLICT(pair,role) DO UPDATE SET checkout=excluded.checkout, seen=excluded.seen
             """, ("$pair",pair), ("$role",role), ("$chat",chat.ToString()), ("$checkout",project), ("$seen",Now()));
         update.ExecuteNonQuery();
         tx.Commit();
-        return pair;
+        return (pair, response);
     }
 
     public void Send(string pair, string role, Guid chat, Guid request, string text)

@@ -56,3 +56,14 @@ python -B apps/Vaw.Setup.Tests/native-client-smoke.py $bridge
 ```
 
 The controller test checks registration ownership, name collisions, removal, both distribution paths and the exposed MCP tools. The native test checks the Codex app-server inventory and Claude Code connection health. Neither test drives Claude Desktop. A successful handshake does not establish chat membership or permission to exchange messages.
+
+### Regression for invitation scope discovery
+
+During the two-repository desktop qualification, both directions exchanged
+messages but `bridge_connect` returned `project: null`. A participant could
+mistake its starting checkout for the complete scope or assume every workspace
+member was included. `workspace-bridge-smoke.py` exercises the MCP response
+with a standalone project and workspace selections of one, two and four
+repositories. Two peers entering different repositories must see identical
+authorized sets. A subsequent invitation for another repository must not
+change what those peers see when reconnecting.

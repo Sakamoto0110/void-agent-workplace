@@ -19,6 +19,10 @@ param([string]$ScopeId, [string]$ScopeRoot, [string]$ProjectRoot)
 $ErrorActionPreference = 'Stop'
 $folder = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $workspace = Join-Path $folder 'Test Workspace'
+if ($ScopeId -ceq 'solo' -and $ScopeRoot -eq (Join-Path $folder 'Outside') -and $ProjectRoot -eq $ScopeRoot) {
+    'allowed'
+    exit 0
+}
 $allowed = @('Engine','Editor','Tools','CLI','Unselected') | ForEach-Object { Join-Path $workspace $_ }
 if ($ScopeId -cne 'test' -or $ScopeRoot -ne $workspace -or $ProjectRoot -notin $allowed -or
     (Test-Path -LiteralPath (Join-Path $ProjectRoot 'deny-bridge'))) { exit 1 }
@@ -31,6 +35,18 @@ def connect(peer, chat, path, code="", *, denied=False):
     if not denied:
         assert response["state"] == "connected", response
     return response
+
+
+def check_scope(response, owner, checkout, member, selected):
+    scope = response["scope"]
+    assert scope["id"] == owner[0] and Path(scope["root"]) == owner[1]
+    assert scope["kind"] == ("project" if owner[1] == member else "workspace")
+    assert Path(response["checkout"]) == checkout and Path(response["project"]) == member
+    repos = scope["repositories"]
+    assert len(repos) == len(selected) and {Path(row["root"]) for row in repos} == selected
+    assert all(row["name"] == Path(row["root"]).name for row in repos)
+    assert ".git" not in json.dumps(scope)
+    return scope
 
 
 def exchange(sender, origin, receiver, destination):
@@ -86,10 +102,10 @@ def exercise(folder, bridge, fixture, legacy):
         hint = json.dumps(connect(codex, first, unselected, code, denied=True))
         assert "Engine" in hint and "Editor" in hint and "Unselected" not in hint
         connect(codex, first, outside, code, denied=True)
-        connect(codex, first, engine, code)
+        initial = check_scope(connect(codex, first, engine, code), owner, engine, engine, selected)
         assert set(map(Path, administer("linked-projects"))) == selected
         connect(claude, first, editor, code, denied=True)
-        connect(claude, second, editor, code)
+        assert check_scope(connect(claude, second, editor, code), owner, editor, editor, selected) == initial
         exchange(codex, first, claude, second)
         exchange(claude, second, codex, first)
         history = administer("history", "test", pair["Id"])
@@ -105,10 +121,10 @@ def exercise(folder, bridge, fixture, legacy):
     with contextlib.closing(Peer(bridge, "codex", runtime)) as codex, \
             contextlib.closing(Peer(bridge, "claude", runtime)) as claude:
         newer = administer("invite", *owner, unselected, "false")
-        connect(codex, first, unselected, newer["Code"])
+        check_scope(connect(codex, first, unselected, newer["Code"]), owner, unselected, unselected, {unselected})
         connect(claude, second, editor, newer["Code"], denied=True)
-        connect(codex, first, engine)
-        connect(claude, second, editor)
+        assert check_scope(connect(codex, first, engine), owner, engine, engine, selected) == initial
+        assert check_scope(connect(claude, second, editor), owner, editor, editor, selected) == initial
         exchange(codex, first, claude, second)
         assert len(administer("history", "test", pair["Id"])) == 3
         assert administer("history", "test", newer["Id"]) == []
@@ -139,7 +155,7 @@ def exercise(folder, bridge, fixture, legacy):
     probe = administer("desktop-probe", *owner, group["Id"], "fixture", chat)
     with contextlib.closing(Peer(bridge, "claude", runtime)) as peer:
         connect(peer, str(uuid.uuid4()), cli, group["Code"], denied=True)
-        connect(peer, chat, cli, group["Code"])
+        check_scope(connect(peer, chat, cli, group["Code"]), owner, cli, cli, roots)
         assert roots.issubset(map(Path, administer("linked-projects")))
         incoming = peer.tool("bridge_wait", chat=chat, waitSeconds=0)
         assert incoming["requestId"] == probe
@@ -151,6 +167,12 @@ def exercise(folder, bridge, fixture, legacy):
         rows = db.execute("SELECT project FROM pairing_project WHERE pair=?", (group["Id"],))
         assert {Path(row[0]) for row in rows} == roots
     print("PASS four repositories, scoped Desktop chat, ACK and snapshot", flush=True)
+    solo = ("solo", outside)
+    invite = administer("invite", *solo, outside, "false")
+    with contextlib.closing(Peer(bridge, "codex", runtime)) as peer:
+        response = connect(peer, str(uuid.uuid4()), outside, invite["Code"])
+        check_scope(response, solo, outside, outside, {outside})
+    print("PASS connect identifies standalone projects and exact one-, two- and four-member workspace scopes", flush=True)
 
 
 if __name__ == "__main__":
