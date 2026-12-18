@@ -51,8 +51,7 @@ function Move-ToolEntry($Source, $Destination) {
     else { [IO.File]::Move($Source, $Destination) }
 }
 
-if ((Split-Path -Parent $BuildDirectory) -ine (Join-Path $root '.local') -or
-    (Split-Path -Leaf $BuildDirectory) -cnotmatch '^build-[a-f0-9]{12}$') { throw 'Unexpected build location.' }
+if ($BuildDirectory -ine (Join-Path $root '.local/build-tools')) { throw 'Unexpected build location.' }
 $manifest = Join-Path $tools $inventory
 foreach ($path in $BuildDirectory,$selector,$backup,$manifest,$legacyArchive) { Assert-VawLocalPath $path }
 if (Test-Path -LiteralPath $backup) { throw "Inspect the interrupted update in '$backup' before rebuilding." }

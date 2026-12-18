@@ -56,6 +56,7 @@ preserves the previous binary and its selector in
 `recovery/deployment-host/previous/` under the VAW root. No client runs that copy.
 Review installations that pin the previous host digest before deploying.
 Building leaves deployment approvals, MCP registrations and project settings
-unchanged. Only the temporary build directory under `.local/` is cleaned.
+unchanged. The build owns `.local/build-tools/` only for its duration. If that
+directory already exists, the build stops and preserves its contents.
 Avoid deleting ignored files under `tools/`. A normal rebuild under `apps/`
 leaves installed files unchanged.

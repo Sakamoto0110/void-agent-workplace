@@ -20,14 +20,18 @@ if ($LASTEXITCODE -or $changes) { throw 'Build installed tools from a clean chec
 $shell = Join-Path $PSScriptRoot 'powershell'
 $cache = Join-Path $PSScriptRoot 'vaw'
 $lock = Join-Path $cache 'build.lock'
-$work = Join-Path $root ('.local/build-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
+# Generated source paths are embedded in the binaries. A stable, exclusive
+# directory keeps an identical rebuild from rotating the host recovery pair.
+$work = Join-Path $root '.local/build-tools'
 foreach ($path in $shell,$lock,$work) { Assert-VawLocalPath $path }
 [IO.Directory]::CreateDirectory($cache) | Out-Null
-if (Test-Path -LiteralPath $work) { throw 'Build directory already exists.' }
 if ($DotNetArchive) { $DotNetArchive = (Get-Item -LiteralPath $DotNetArchive).FullName }
 $lease = [IO.FileStream]::new($lock, 'OpenOrCreate', 'ReadWrite', 'None', 4096, 'DeleteOnClose')
+$created = $false
 try {
+    if (Test-Path -LiteralPath $work) { throw "Inspect the existing build directory before retrying: $work" }
     [IO.Directory]::CreateDirectory($work) | Out-Null
+    $created = $true
     if (![IO.Directory]::Exists($shell)) {
         $archive = Get-VawVerifiedArchive $work $VawShellArchive $VawShellUrl $VawShellHash SHA256 $PowerShellArchive
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -46,7 +50,7 @@ try {
 } finally {
     try {
         Assert-VawLocalPath $work
-        if ([IO.Directory]::Exists($work) -and (Resolve-Path -LiteralPath $work).ProviderPath -ieq $work) {
+        if ($created -and [IO.Directory]::Exists($work) -and (Resolve-Path -LiteralPath $work).ProviderPath -ieq $work) {
             Remove-Item -LiteralPath $work -Recurse -Force
         }
     } finally { $lease.Dispose() }
