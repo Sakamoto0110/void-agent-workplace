@@ -13,6 +13,7 @@ $package = Join-Path $BuildDirectory 'package'
 $deployment = Join-Path $BuildDirectory 'deployment'
 $selector = Join-Path $root 'registry/deployment-host/current.json'
 $backup = Join-Path $root 'recovery/tooling-update'
+$legacyArchive = Join-Path $root 'recovery/tooling-legacy.zip'
 $inventory = 'vaw/desktop-files.json'
 $entries = @('Vaw.Setup.exe', 'Support', 'bridge', 'runtime')
 . "$PSScriptRoot/Toolchain.ps1"
@@ -38,6 +39,13 @@ function Assert-DesktopIdle {
     if ($running) { throw "Close the installed tools before updating: $($running.Path -join ', ')" }
 }
 
+function Assert-Inventory($Actual, $Expected) {
+    if ($Actual.Count -ne $Expected.Count) { throw 'Desktop file inventory changed. Inspect the installed tools.' }
+    foreach ($file in $Actual.Keys) {
+        if ($Actual[$file] -cne $Expected[$file]) { throw "Inspect the extra or modified file before updating: $file" }
+    }
+}
+
 function Move-ToolEntry($Source, $Destination) {
     if ([IO.Directory]::Exists($Source)) { [IO.Directory]::Move($Source, $Destination) }
     else { [IO.File]::Move($Source, $Destination) }
@@ -46,9 +54,20 @@ function Move-ToolEntry($Source, $Destination) {
 if ((Split-Path -Parent $BuildDirectory) -ine (Join-Path $root '.local') -or
     (Split-Path -Leaf $BuildDirectory) -cnotmatch '^build-[a-f0-9]{12}$') { throw 'Unexpected build location.' }
 $manifest = Join-Path $tools $inventory
-foreach ($path in $BuildDirectory,$selector,$backup,$manifest) { Assert-VawLocalPath $path }
+foreach ($path in $BuildDirectory,$selector,$backup,$manifest,$legacyArchive) { Assert-VawLocalPath $path }
 if (Test-Path -LiteralPath $backup) { throw "Inspect the interrupted update in '$backup' before rebuilding." }
 Assert-DesktopIdle
+$existing = Get-DesktopFiles $tools
+$legacy = $false
+if (Test-Path -LiteralPath $manifest) {
+    $recorded = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+    if ($recorded -isnot [Collections.IDictionary] -or !$recorded['Vaw.Setup.exe']) { throw 'Invalid desktop inventory.' }
+    Assert-Inventory $existing $recorded
+} elseif ($existing.Count) {
+    # Preserve the entire first, untracked installation once. It may contain local edits.
+    $legacy = $true
+    if (Test-Path -LiteralPath $legacyArchive) { throw "Inspect the existing legacy archive: $legacyArchive" }
+}
 $install = @{ Revision = $Revision; Executable = Join-Path $deployment 'Vaw.Deployment.Agent.exe' }
 if (Get-VawDeploymentHost -RuntimeRoot $root) {
     $install.PreviousSelectorSha256 = (Get-FileHash -LiteralPath $selector).Hash.ToLowerInvariant()
@@ -73,12 +92,10 @@ if ($LASTEXITCODE -or $probe -cne 'VAW deployment/1 GitHub CLI') { throw 'Deploy
 
 # Refuse to discard private state or edits in a previously installed package.
 $incoming = Get-DesktopFiles $package
-$existing = Get-DesktopFiles $tools
-$recorded = if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable }
-foreach ($file in $existing.Keys) {
-    if ($recorded) { $known = $existing[$file] -ceq $recorded[$file] }
-    else { $known = $incoming.ContainsKey($file) } # Earlier packages had no manifest.
-    if (!$known) { throw "Inspect the extra or modified file before updating: $tools\$file" }
+if ($legacy) {
+    foreach ($file in $existing.Keys) {
+        if (!$incoming.ContainsKey($file)) { throw "Inspect the extra file before updating: $tools\$file" }
+    }
 }
 [IO.Directory]::CreateDirectory("$package/vaw") | Out-Null
 $incoming | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $package $inventory)
@@ -101,6 +118,7 @@ try {
         Move-ToolEntry $next $target
         $moves.Push(@($target, $next))
     }
+    Assert-Inventory (Get-DesktopFiles $backup) $existing
     $check = Start-Process -FilePath "$tools/Vaw.Setup.exe" -ArgumentList '--verify-package' -WindowStyle Hidden -Wait -PassThru
     if ($check.ExitCode) { throw "Installed Setup check failed ($($check.ExitCode))." }
     & "$root/operations/Install-DeploymentHost.ps1" @install
@@ -119,6 +137,11 @@ try {
     throw
 }
 Assert-VawLocalPath $backup
+Assert-Inventory (Get-DesktopFiles $backup) $existing
+if ($legacy) {
+    [IO.Compression.ZipFile]::CreateFromDirectory($backup, $legacyArchive, [IO.Compression.CompressionLevel]::Fastest, $false)
+    Write-Host "Saved the untracked desktop installation to $legacyArchive"
+}
 if ((Resolve-Path -LiteralPath $backup).ProviderPath -ieq $backup) {
     Remove-Item -LiteralPath $backup -Recurse -Force
 }

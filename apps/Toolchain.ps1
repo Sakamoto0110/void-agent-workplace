@@ -73,12 +73,21 @@ function Select-VawBuildSdk($Root, $Work, $Archive) {
     $destination = Join-Path $base $version
     Assert-VawLocalPath $destination
     $sdk = $null
-    foreach ($candidate in @("$destination/dotnet.exe", "$base/10.0.403/dotnet.exe",
-            (Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue).Source)) {
+    $candidates = @((Join-Path $destination 'dotnet.exe'))
+    if (!$Archive) {
+        $candidates += Join-Path $base '10.0.403/dotnet.exe'
+        $candidates += (Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+    }
+    foreach ($candidate in $candidates) {
         if (!$candidate -or ![IO.File]::Exists($candidate)) { continue }
-        Assert-VawLocalPath $candidate
-        $available = & $candidate --list-sdks
-        if ($LASTEXITCODE) { throw "Cannot list SDKs using '$candidate'." }
+        if ($candidate.StartsWith("$base\", [StringComparison]::OrdinalIgnoreCase)) { Assert-VawLocalPath $candidate }
+        try {
+            $available = & $candidate --list-sdks
+            if ($LASTEXITCODE) { throw "dotnet exited with $LASTEXITCODE" }
+        } catch {
+            Write-Warning "Could not list SDKs using '$candidate'. $_"
+            continue
+        }
         $sdk = $available | ForEach-Object {
             if ($_ -match '^(10\.0\.\d+) \[') { [Version]$Matches[1] }
         } | Sort-Object -Descending | Select-Object -First 1
