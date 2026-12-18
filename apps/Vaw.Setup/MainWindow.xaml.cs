@@ -210,7 +210,11 @@ public partial class MainWindow : Window
                 !Path.GetFileName(shell.Text.Trim()).Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Select an existing pwsh.exe, or leave the field empty.");
             bool same = settings.Root.Equals(root.Text.Trim(), StringComparison.OrdinalIgnoreCase);
-            settings = new(root.Text.Trim(), shell.Text.Trim(), same ? settings.Installations : null, same ? settings.Checked : null);
+            settings = settings with
+            {
+                Root = root.Text.Trim(), PowerShell = shell.Text.Trim(),
+                Installations = same ? settings.Installations : null, Checked = same ? settings.Checked : null
+            };
             settings.Write();
             InvalidateDiscovery();
             foreach (var window in bridgeWindows.Values.ToArray()) window.Close();

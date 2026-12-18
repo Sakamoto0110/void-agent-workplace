@@ -22,6 +22,7 @@ function New-DeploymentPanelTest($Target,[bool]$InspectionOnly,[scriptblock]$Bac
         $r.operation = $Operation
         $script:requests.Add($r)
         $report = & $script:testBackend $r
+        if ($report -is [Threading.Tasks.Task[Text.Json.Nodes.JsonObject]]) { return $report }
         $obj = [Text.Json.Nodes.JsonNode]::Parse(($report | ConvertTo-Json -Depth 50 -Compress)).AsObject()
         return [Threading.Tasks.Task]::FromResult[Text.Json.Nodes.JsonObject]($obj)
     }

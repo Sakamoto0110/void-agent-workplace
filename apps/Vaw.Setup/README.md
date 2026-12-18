@@ -101,8 +101,10 @@ or start a previously approved plan while its single-use decision remains valid.
 Setup checks the selected source runtime, host and decision again before starting.
 Inspection-only installations and held or stale bindings cannot dispatch.
 
-Keep the window open during execution. The host tracks GitHub while Setup reads
-the local journal every 20 seconds. **Build & CI** shows checks and package
+Keep the window open during execution. Setup reads the local journal once a
+minute without disabling controls. Turn off **Auto-refresh (1 min)** to update
+the view manually with **Refresh**. Setup remembers the preference. The host
+continues monitoring GitHub either way. **Build & CI** shows checks and package
 evidence. **Releases** lists receipts and **History** shows recorded transitions.
 At **BUILD PENDING**, seal the exact integrated packages before selecting
 **Resume**. At **AWAITING APPROVAL**, review the integrated snapshot and its

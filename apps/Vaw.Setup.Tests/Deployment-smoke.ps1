@@ -198,10 +198,29 @@ Assert-DeploymentTest ($cards[1].Child.Children[3].Children[2].Text -eq 'CI   Ti
 $poll = $script:panelType.GetMethod('PollJournalAsync',[Reflection.BindingFlags]'NonPublic,Instance')
 function Invoke-JournalTick { [void]$poll.Invoke($waiting,$null).GetAwaiter().GetResult() }
 $waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::LoadedEvent,$waiting))
+$timer = $script:panelType.GetField('journalTimer',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($waiting)
+$auto = $waiting.FindName('AutoRefresh')
+Assert-DeploymentTest ($timer.Interval -eq [TimeSpan]::FromMinutes(1) -and
+    $auto -is [Windows.Controls.CheckBox] -and $auto.IsChecked) 'Expected automatic refresh every minute by default.'
+$controls = @($waiting.FindName('Refresh'),$auto,$waiting.FindName('Close'))
+$script:enabledChanges = [Collections.Generic.List[string]]::new()
+$trackEnabled = [Windows.DependencyPropertyChangedEventHandler]{ param($sender,$change) $script:enabledChanges.Add($sender.Name) }
+foreach ($control in $controls) {
+    Assert-DeploymentTest $control.IsEnabled "Expected $($control.Name) to be enabled before polling."
+    $control.Add_IsEnabledChanged($trackEnabled)
+}
 $before = $script:requests.Count
 $unchanged = $cards[0]
-Invoke-JournalTick
+try { Invoke-JournalTick }
+finally { foreach ($control in $controls) { $control.Remove_IsEnabledChanged($trackEnabled) } }
+Assert-DeploymentTest (!$script:enabledChanges.Count) "Background refresh toggled $($script:enabledChanges -join ', ')."
 Assert-DeploymentTest ($script:requests.Count -eq $before+1 -and [object]::ReferenceEquals($cards[0],$unchanged)) 'Background read replaced an unchanged page.'
+$auto.IsChecked = $false
+Invoke-JournalTick
+Assert-DeploymentTest ($script:requests.Count -eq $before+1) 'Polling continued while automatic refresh was off.'
+[void]$waiting.RefreshAsync().GetAwaiter().GetResult()
+Assert-DeploymentTest ($script:requests.Count -eq $before+2 -and !$auto.IsChecked) 'Manual refresh failed or changed the polling preference.'
+$auto.IsChecked = $true
 $report.state.status = 'PR_PENDING'
 $report.state.error = 'Review pending.'
 $report.state.checks['pre/engine/0'][0].hosted = @{
@@ -209,6 +228,7 @@ $report.state.checks['pre/engine/0'][0].hosted = @{
     workflowHead='1'*40; previewSha='a'*40; checkedSha='b'*40; tree='c'*40
 }
 Invoke-JournalTick
+Assert-DeploymentTest ($script:requests.Count -eq $before+3) 'Re-enabling automatic refresh did not resume polling.'
 $ci = $waiting.FindName('Builds').Children[0].Child.Children
 $fields = @{}
 foreach ($line in $ci) {
@@ -228,7 +248,7 @@ Assert-DeploymentTest ($cards[1].Child.Children[1].Children[3].Text -eq 'Draft' 
     $release[7].Children[1].Text -ceq ('5'*64) -and !$waiting.FindName('Resume').IsEnabled) 'Draft receipt was unclear or enabled a held action.'
 $waiting.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent,$waiting))
 Invoke-JournalTick
-Assert-DeploymentTest ($script:requests.Count -eq $before+3 -and
+Assert-DeploymentTest ($script:requests.Count -eq $before+4 -and
     !@($script:requests | Where-Object operation -ne 'deployment-view').Count) 'Polling outlived the view or dispatched an operation.'
 
 # Inject both sides of the CLI interaction. No real account, browser or request.

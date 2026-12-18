@@ -82,6 +82,7 @@ internal sealed partial class DeploymentPanel
         if (host == null || reading || preparing || Dispatching || preview != null ||
             current is not { } report || Blocked(report, verb) != null) return;
         int revision = lifetime;
+        readRevision++;
         preparing = true;
         LockControls(true);
         NoticeText("Loading the plan and checking GitHub identity…", "Accent");

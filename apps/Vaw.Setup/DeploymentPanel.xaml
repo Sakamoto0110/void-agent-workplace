@@ -49,7 +49,12 @@
           <Border Background="{StaticResource Field}" CornerRadius="5" Padding="12,5" HorizontalAlignment="Right">
             <TextBlock x:Name="Status" Text="Inspecting" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
           </Border>
-          <TextBlock x:Name="Observed" Style="{StaticResource MutedText}" Margin="0,5,0,0" FontSize="12"/>
+          <StackPanel Orientation="Horizontal" Margin="0,5,0,0" HorizontalAlignment="Right">
+            <TextBlock x:Name="Observed" Style="{StaticResource MutedText}" FontSize="12" VerticalAlignment="Center"/>
+            <CheckBox x:Name="AutoRefresh" Content="Auto-refresh (1 min)" IsChecked="True"
+                      Margin="16,0,0,0" FontSize="13" VerticalAlignment="Center"
+                      ToolTip="Read the local journal every minute. Turning this off keeps manual refresh and GitHub monitoring available."/>
+          </StackPanel>
         </StackPanel>
         <StackPanel>
           <TextBlock x:Name="Subject" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>

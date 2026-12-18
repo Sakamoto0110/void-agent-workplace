@@ -96,6 +96,20 @@ Assert-ReviewBlocked $panel 'Unverified account'
 Invoke-DeploymentButton $panel CheckGitHub
 $deploy = $panel.FindName('Deploy')
 Assert-DeploymentTest ($deploy.IsEnabled -and $deploy.Visibility -eq 'Visible') 'Active owner could not request a review.' $panel
+# A late timer failure must not invalidate a newer manual reading.
+$panel.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::LoadedEvent,$panel))
+$savedView = $script:view
+$delayed = [Threading.Tasks.TaskCompletionSource[Text.Json.Nodes.JsonObject]]::new()
+$script:view = $delayed.Task
+$pending = $panelType.GetMethod('PollJournalAsync',$private).Invoke($panel,$null)
+$script:view = $savedView
+Assert-DeploymentTest (!$pending.IsCompleted -and $deploy.IsEnabled -and $panel.FindName('Refresh').IsEnabled) 'Polling locked an available action.'
+$oldReport = $currentField.GetValue($panel)
+[void]$panel.RefreshAsync().GetAwaiter().GetResult()
+$newReport = $currentField.GetValue($panel)
+$delayed.SetException([IO.IOException]::new('Stale read'))
+Assert-DeploymentTest ($pending.Wait(2000) -and $deploy.IsEnabled -and $newReport -ne $oldReport -and
+    $newReport -eq $currentField.GetValue($panel)) 'A late poll overwrote the manual reading.' $panel
 foreach ($case in @(@($view,'held',$true),@($view,'hostedExecution','not_configured'),
     @($view.localBinding,'state','stale'),@($view.localBinding,'ownerId','other'))) {
     $map,$key,$value = $case

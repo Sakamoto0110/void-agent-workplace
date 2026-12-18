@@ -18,8 +18,9 @@ internal sealed partial class DeploymentPanel : UserControl
     private readonly Func<string, string, bool> confirm;
     private readonly Button[] commands;
     private readonly DispatcherTimer journalTimer = new(DispatcherPriority.Background)
-        { Interval = TimeSpan.FromSeconds(20) };
+        { Interval = TimeSpan.FromMinutes(1) };
     private int lifetime;
+    private int readRevision;
     private DeploymentReport? current;
     private bool reading;
     internal bool Dispatching { get; private set; }
@@ -45,11 +46,18 @@ internal sealed partial class DeploymentPanel : UserControl
             scope.Id + (subject == scope.Id ? "" : "   /   " + subject);
         Pages.Visibility = Visibility.Collapsed;
         journalTimer.Tick += async (_, _) => await PollJournalAsync();
-        Loaded += (_, _) => journalTimer.Start();
+        bool loaded = false;
+        void UpdateTimer() => journalTimer.IsEnabled = loaded && AutoRefresh.IsChecked == true;
+        AutoRefresh.Checked += (_, _) => UpdateTimer();
+        AutoRefresh.Unchecked += (_, _) => UpdateTimer();
+        Loaded += (_, _) => { loaded = true; UpdateTimer(); };
         Unloaded += (_, _) =>
         {
-            journalTimer.Stop();
+            loaded = false;
+            UpdateTimer();
             lifetime++;
+            readRevision++;
+            reading = false;
             gitHubCheck?.Cancel();
             ForgetPlan();
             current = null;
@@ -119,11 +127,13 @@ internal sealed partial class DeploymentPanel : UserControl
     private async Task ReadAsync(string? key, bool background = false)
     {
         if (reading || preparing || preview != null || Dispatching && runningAttempt == null) return;
-        int revision = lifetime;
-        reading = true;
-        LockControls(true);
+        // Manual reads and reviews supersede any pending timer result. Keep the
+        // last verified view interactive while a background request is in flight.
+        int revision = ++readRevision;
         if (!background)
         {
+            reading = true;
+            LockControls(true);
             current = null;
             Pages.Visibility = Visibility.Collapsed;
             Empty.Visibility = Visibility.Visible;
@@ -138,11 +148,12 @@ internal sealed partial class DeploymentPanel : UserControl
             var input = new JsonObject { ["id"] = scope.Id, ["path"] = scope.Root };
             if (!string.IsNullOrEmpty(key)) input["key"] = key;
             var answer = await request("deployment-view", input);
-            if (revision != lifetime) return;
+            if (revision != readRevision || background && Attempts.IsDropDownOpen) return;
             if (runningAttempt != null && answer.Str("key") != runningAttempt) return;
-            var report = new DeploymentReport(answer, scope.Id, key);
-            Observed.Text = $"Journal read at {DateTime.Now:T}   ·   Refreshes every 20 s";
+            Observed.Text = $"Journal read at {DateTime.Now:T}";
             if (background && current != null && JsonNode.DeepEquals(current.View, answer)) return;
+            var report = new DeploymentReport(answer, scope.Id, key);
+            reading = true; // Suppress selection events while replacing the attempt list.
             Attempts.ItemsSource = report.Attempts;
             Attempts.SelectedValue = report.Key;
             var binding = answer["localBinding"] as JsonObject;
@@ -175,7 +186,8 @@ internal sealed partial class DeploymentPanel : UserControl
         }
         catch (Exception ex)
         {
-            if (revision != lifetime) return;
+            if (revision != readRevision) return;
+            reading = true;
             current = null;
             Observed.Text = "";
             Attempts.ItemsSource = null;
@@ -189,9 +201,11 @@ internal sealed partial class DeploymentPanel : UserControl
         }
         finally
         {
-            reading = false;
-            if (revision == lifetime) LockControls(false);
-            else if (journalTimer.IsEnabled) await PollJournalAsync();
+            if (revision == readRevision && reading)
+            {
+                reading = false;
+                LockControls(false);
+            }
         }
     }
 
@@ -204,6 +218,7 @@ internal sealed partial class DeploymentPanel : UserControl
         int revision = lifetime;
         string? failure = null;
         bool submitted = false;
+        readRevision++;
         Dispatching = true;
         LockControls(true);
         try

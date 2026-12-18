@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -45,6 +46,16 @@ public partial class MainWindow
                 deployments.MinWidth = 720;
                 deployments.MinHeight = 500;
                 var page = DeploymentPanel.ForInstallation(Client, scope, project.Id, inspectionOnly);
+                page.AutoRefresh.IsChecked = settings.DeploymentAutoRefresh;
+                page.AutoRefresh.Click += (_, _) =>
+                {
+                    settings = settings with { DeploymentAutoRefresh = page.AutoRefresh.IsChecked == true };
+                    try { settings.Write(); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Status.Text = "Could not save the auto-refresh preference. " + ex.Message;
+                    }
+                };
                 deployments.Content = page;
                 deployments.Loaded += async (_, _) => await Task.WhenAll(page.RefreshAsync(), page.RefreshGitHubAsync());
                 deployments.Closing += (_, args) => args.Cancel = page.Dispatching;

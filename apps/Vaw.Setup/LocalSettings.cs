@@ -29,6 +29,7 @@ internal sealed record Installation(string Id, string Root, string Type, string 
 
 internal sealed record LocalSettings(string Root = "", string PowerShell = "", Installation[]? Installations = null, DateTimeOffset? Checked = null)
 {
+    public bool DeploymentAutoRefresh { get; init; } = true;
     internal static readonly string Folder = ResolveFolder();
     private static readonly string FilePath = Path.Combine(Folder, "settings.json");
 
