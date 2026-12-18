@@ -1,4 +1,4 @@
-param([string]$EvidenceRoot)
+param([string]$EvidenceRoot,[switch]$BarrierOnly,[string]$LegacySchemaPath)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $repository=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -7,7 +7,7 @@ $runRoot=Join-Path ([IO.Path]::GetFullPath($EvidenceRoot)) ('run-'+[Guid]::NewGu
 [IO.Directory]::CreateDirectory($runRoot)|Out-Null
 Import-Module (Join-Path $repository 'src/VoidAgent.Baseline/VoidAgent.Baseline.psm1') -Force
 $module=Get-Module VoidAgent.Baseline
-$implementationHashes=@(foreach($name in @('VoidAgent.Baseline.psm1','Propagation.ps1')){$path=Join-Path $repository ('src/VoidAgent.Baseline/'+$name);@{path=$path;sha256=(Get-FileHash $path).Hash.ToLowerInvariant()}})
+$implementationHashes=@(foreach($name in @('VoidAgent.Baseline.psm1','Propagation.ps1','Admission.ps1')){$path=Join-Path $repository ('src/VoidAgent.Baseline/'+$name);@{path=$path;sha256=(Get-FileHash $path).Hash.ToLowerInvariant()}})
 $script:assertions=0
 function Write-Json($Path,$Value){[IO.Directory]::CreateDirectory((Split-Path -Parent $Path))|Out-Null;$Value|ConvertTo-Json -Depth 64|Set-Content -LiteralPath $Path}
 function Assert-Equal($Expected,$Actual,$Message){$script:assertions++;if($Expected -cne $Actual){throw "$Message Expected '$Expected', got '$Actual'."}}
@@ -86,6 +86,10 @@ $plan=@{schemaVersion=1;contractId='void.baseline-propagation/1';scopeId=$policy
 $planPath=Join-Path $runRoot 'plan.json';Write-Json $planPath $plan
 $propagation=@{PlanPath=$planPath;PlanSha256=(Get-FileHash $planPath).Hash.ToLowerInvariant()}
 try{
+ if ($BarrierOnly) {
+     . (Join-Path $PSScriptRoot 'BaselineBarrier.ps1')
+     return
+ }
  $first=Invoke-VoidAgentBaselinePropagation @common @propagation -ExpectedGeneration 1
  Assert-Equal 'completed' $first.status 'Initial propagation.'
  Assert-Equal 2 @($first.workspaces|Where-Object status -eq adopted).Count 'Every current workspace participates.'

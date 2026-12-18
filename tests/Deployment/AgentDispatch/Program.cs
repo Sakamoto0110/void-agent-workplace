@@ -100,9 +100,21 @@ foreach (bool workspace in new[] { true, false })
     Denied("run approval used for publication", () => resumed.CheckGrant(digest));
     Install(resumed.Plan);
     resumed.CheckGrant(Wire.Hash(resumed.Plan));
+    Wire.Require(!resumed.Plan.Recovery && Prepare("rollback").Plan.Recovery, "Unbound recovery direction.");
+    using (var writer = new Writer(scoped))
+    {
+        var recovering = journal.Latest!;
+        recovering.Status = "RECOVERY_REQUIRED";
+        recovering.Recovering = true;
+        journal.Append(writer, recovering, "RECOVERY_REQUIRED");
+    }
+    var resumeRecovery = Prepare("resume");
+    Wire.Require(resumeRecovery.Plan.Recovery, "Recovery resume lost its direction.");
+    Denied("promotion approval used for recovery", () => resumeRecovery.CheckGrant(Wire.Hash(resumed.Plan)));
     using (var writer = new Writer(scoped))
     {
         var final = journal.Latest!;
+        final.Recovering = false;
         final.Status = "ABORTED";
         journal.Append(writer, final, "ABORTED");
     }

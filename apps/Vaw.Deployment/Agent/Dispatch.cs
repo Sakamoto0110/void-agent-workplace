@@ -9,7 +9,7 @@ internal sealed record AgentOwner(string Contract, string RuntimeRoot, string Ow
     string Root, AgentMember[] Members);
 internal sealed record ReviewedPlan(string Scope, string Root, string Operation, string Attempt,
     long AccountId, string RequestSha256, string PolicySha256, string BindingSha256,
-    string InstallationSha256, string ControlsSha256, string JournalDigest, string? Snapshot);
+    string InstallationSha256, string ControlsSha256, string JournalDigest, string? Snapshot, bool Recovery);
 internal sealed record AgentGrant(ReviewedPlan Plan, string Reference, DateTimeOffset IssuedAt,
     DateTimeOffset ExpiresAt, Guid Nonce);
 internal sealed record AgentResult(string Status, string Phase, string Attempt, string Digest,
@@ -102,7 +102,8 @@ internal sealed class Dispatch
             ?? throw new InvalidDataException("Missing pinned recipe " + path);
         Plan = new(owner, record.Root, operation, request.Key, account, Wire.Hash(request), request.PolicyHash,
             Recipe(DeploymentWorker.CliBindingPath(governance)), Recipe(AgentInstallation.RecipePath(governance)),
-            Wire.Hash(controls), journal.Previous, snapshot);
+            Wire.Hash(controls), journal.Previous, snapshot,
+            operation == "rollback" || (operation == "resume" && previous?.Recovering == true));
     }
 
     static JsonElement Json(byte[] bytes) => JsonSerializer.Deserialize<JsonElement>(bytes, Wire.Format);
@@ -179,7 +180,10 @@ internal sealed class Dispatch
             return previous?.Approval ?? new(owner, request.Key, snapshot.Identity, request.PolicyHash, grant.Reference);
         }
         var installation = new AgentInstallation(files, policy, request, authority, Recheck, Publish,
-            Plan.InstallationSha256, governance, shell, stop);
+            Plan.InstallationSha256, governance, shell, stop)
+        {
+            Decision = new(grant.Nonce.ToString("N"), digest, Wire.Hash(grant))
+        };
         stop.ThrowIfCancellationRequested();
         installation.Guard(policy, request, Plan.Operation);
         // Create-only redemption prevents a second process from using a grant,

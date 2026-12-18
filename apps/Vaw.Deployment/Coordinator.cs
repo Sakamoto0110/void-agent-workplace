@@ -1,5 +1,14 @@
 namespace Vaw.Deployment;
 
+// The installation has positively identified a missing integrated build input.
+// Invalid inputs, process errors and uncertain effects must not use this route.
+internal sealed class IntegratedBuildPending(string member, string commit, string tree) : Exception
+{
+    internal string Member => member;
+    internal string Commit => commit;
+    internal string Tree => tree;
+}
+
 public sealed class Coordinator(Store files, string governance, IEffects effects, Action<string>? checkpoint = null,
     TimeProvider? timeProvider = null)
 {
@@ -77,6 +86,8 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
             book.Release(lease);
             return state;
         }
+        if (state.Status == "BUILD_PENDING")
+            Wire.Require(action is "resume" or "rollback", "Resume or roll back the existing integrated build wait.");
         if (action == "retry")
         {
             Wire.Require(state.Status == "CI_FAILED" && !state.Recovering &&
@@ -200,8 +211,24 @@ public sealed class Coordinator(Store files, string governance, IEffects effects
                 Effect($"qualify-{phase}/{id}", () =>
                 {
                     SourceGuard(m);
-                    var pack = m.RetainRelease == null ? effects.Build(m, plan, integrated, products)
-                        : state.Prior.Snapshot.Packages[id];
+                    Package pack;
+                    try
+                    {
+                        pack = m.RetainRelease == null ? effects.Build(m, plan, integrated, products)
+                            : state.Prior.Snapshot.Packages[id];
+                    }
+                    catch (IntegratedBuildPending wait)
+                    {
+                        Wire.Require(integrated && wait.Member == id && wait.Commit == plan.IntegratedSha &&
+                            wait.Tree == plan.TreeSha && state.Intent == "qualify-integrated/" + id &&
+                            !products.ContainsKey(id), "Unbound integrated build wait.");
+                        // The hook returned before writing any output. Keep every confirmed
+                        // merge and earlier build receipt, but no outstanding mutation.
+                        Fence(state.Intent!);
+                        state.Intent = null;
+                        throw new Waiting("BUILD_PENDING",
+                            $"Waiting for integrated artifacts of {id} at {plan.IntegratedSha} (tree {plan.TreeSha}).");
+                    }
                     Qualify(m, pack, integrated, products);
                     products[id] = pack;
                     return Wire.Hash(pack);

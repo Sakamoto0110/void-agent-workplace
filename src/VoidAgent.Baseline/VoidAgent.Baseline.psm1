@@ -405,16 +405,49 @@ function Get-BaselineSnapshot {
     return $snapshot
 }
 
+function Get-BaselineSelector {
+    param($Context,[switch]$Probe)
+    $path = Join-Path $Context.Store 'current.json'
+    if (-not (Test-Path -LiteralPath $path)) {
+        if ($Context['BarrierId'] -or $Probe) { throw 'baseline_not_active' }
+        return $null
+    }
+    $record = Read-BaselineJson (Get-BaselinePath $path -MustExist)
+    $guard = $null
+    if ($record.contractId -ceq 'void.baseline-admission/1') {
+        # A closed selector never contains an activation payload. Earlier readers
+        # reject its contract before dispatch, even after a host restart.
+        if ($record.Count -ne 3 -or $record.schemaVersion -ne 1 -or $record.leaseSha256 -cnotmatch '\A[0-9a-f]{64}\z') { throw 'baseline_barrier_selector_invalid' }
+        $leasePath = Join-Path $Context.Store ('admission/' + $record.leaseSha256 + '.json')
+        $guard = Read-BaselineJson (Get-BaselinePath $leasePath -MustExist)
+        if ($guard.Count -ne 6 -or $guard.contractId -cne 'void.baseline-admission/1' -or
+            $guard.scopeId -cne $Context.Policy.scopeId -or $guard.policyHash -cne $Context.PolicyHash -or
+            $guard.activationSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $guard.ownerSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
+            $guard.registrationHash -cnotmatch '\A[0-9a-f]{64}\z' -or (Get-BaselineDigest $guard) -cne $record.leaseSha256) { throw 'baseline_barrier_lease_invalid' }
+        if ($Context['BarrierId']) {
+            if ((Get-BaselineDigest $Context.BarrierId) -cne $guard.ownerSha256) { throw 'baseline_barrier_owner_mismatch' }
+        }
+        elseif (-not $Probe) { throw 'baseline_barrier_closed' }
+        $historyPath = Join-Path $Context.Store ('activations/' + $guard.activationSha256 + '.json')
+        $record = Read-BaselineJson (Get-BaselinePath $historyPath -MustExist) 'state'
+        if ((Get-BaselineDigest $record) -cne $guard.activationSha256 -or $record.payload.policyHash -cne $Context.PolicyHash) { throw 'baseline_barrier_activation_changed' }
+    }
+    else {
+        Assert-BaselineShape $record 'state'
+        $historyPath = Join-Path $Context.Store ('activations/' + (Get-BaselineDigest $record) + '.json')
+        $history = Read-BaselineJson (Get-BaselinePath $historyPath -MustExist) 'state'
+        if ((Get-BaselineDigest $history) -cne (Get-BaselineDigest $record)) { throw 'baseline_activation_history_mismatch' }
+    }
+    if ($record.recordType -cne 'activation' -or $record.scopeId -cne $Context.Policy.scopeId) { throw 'baseline_current_record_invalid' }
+    return @{record=$record;guard=$guard}
+}
+
 function Get-BaselineCurrent {
     param($Context)
-    $path = Join-Path $Context.Store 'current.json'
-    if (-not (Test-Path -LiteralPath $path)) { return $null }
-    $record = Read-BaselineJson (Get-BaselinePath $path -MustExist) 'state'
-    if ($record.recordType -cne 'activation' -or $record.scopeId -cne $Context.Policy.scopeId) { throw 'baseline_current_record_invalid' }
-    $historyPath = Join-Path $Context.Store ('activations/' + (Get-BaselineDigest $record) + '.json')
-    $history = Read-BaselineJson (Get-BaselinePath $historyPath -MustExist) 'state'
-    if ((Get-BaselineDigest $history) -cne (Get-BaselineDigest $record)) { throw 'baseline_activation_history_mismatch' }
-    return $record.payload
+    $selector = Get-BaselineSelector $Context
+    if ($null -eq $selector) { return $null }
+    if ($Context['BarrierId'] -and -not $selector.guard) { throw 'baseline_barrier_required' }
+    return $selector.record.payload
 }
 
 function New-VoidAgentBaselineSnapshot {
@@ -516,12 +549,15 @@ function Assert-BaselineApproval {
 
 function Set-VoidAgentBaseline {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$SnapshotId,[Parameter(Mandatory)][ValidateRange(0,[long]::MaxValue)][long]$ExpectedGeneration,[Parameter(Mandatory)][string]$Reason)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$SnapshotId,[Parameter(Mandatory)][ValidateRange(0,[long]::MaxValue)][long]$ExpectedGeneration,[Parameter(Mandatory)][string]$Reason,[string]$BarrierId)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
+    $context.BarrierId = $BarrierId
     Get-BaselinePath $context.Store -MustExist | Out-Null
     $lock = Enter-BaselineLock (Join-Path $context.Store 'locks/authority.lock')
     try {
-        $current = Get-BaselineCurrent $context
+        $selector = Get-BaselineSelector $context
+        $current = if ($selector) { $selector.record.payload }
+        if ($BarrierId -and -not $selector.guard) { throw 'baseline_barrier_required' }
         $generation = if ($null -eq $current) { 0L } else { [long]$current.generation }
         if ($ExpectedGeneration -ne $generation) { throw "baseline_generation_conflict: expected $ExpectedGeneration, actual $generation" }
         $snapshot = Get-BaselineSnapshot $context $SnapshotId -Verify
@@ -532,7 +568,11 @@ function Set-VoidAgentBaseline {
         Assert-BaselineShape $record 'state'
         Assert-BaselineContext $context
         Write-BaselineImmutable (Join-Path $context.Store ('activations/' + (Get-BaselineDigest $record) + '.json')) $record
-        Write-BaselineState (Join-Path $context.Store 'current.json') $record
+        if ($BarrierId) {
+            if ($selector.guard.registrationHash -cne (Get-BaselineRegistrationDigest (Get-BaselineRegisteredWorkspaces $context))) { throw 'baseline_barrier_registration_changed' }
+            Write-BaselineGuardedSelector $context $record $selector.guard.registrationHash
+        }
+        else { Write-BaselineState (Join-Path $context.Store 'current.json') $record }
         return @{status='active';generation=$payload.generation;snapshotId=$SnapshotId;scopeId=$context.Policy.scopeId}
     }
     finally { $lock.Dispose() }
@@ -646,6 +686,7 @@ function Register-VoidAgentBaselineWorkspace {
     $source = Get-BaselineWorkspaceSource $workspace $consumer
     $lock = Enter-BaselineLock (Join-Path $context.Store 'locks/authority.lock')
     try {
+        Get-BaselineCurrent $context | Out-Null
         $path = Join-Path $context.Store ('workspaces/' + $workspace.id + '/registration.json')
         if (Test-Path -LiteralPath $path) {
             $existing = Get-BaselineWorkspace $context $workspace.id
@@ -783,8 +824,10 @@ function Enter-BaselineWorkspaceLocks {
 
 function Sync-VoidAgentBaselineWorkspace {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000,[string]$BarrierId)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
+    $context.BarrierId = $BarrierId
+    if ($BarrierId -and ($null -eq $ExpectedGeneration -or -not $ExpectedSnapshotId)) { throw 'baseline_barrier_target_required' }
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
     Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
     $locks = Enter-BaselineWorkspaceLocks $context $workspace $LockTimeoutMilliseconds
@@ -818,14 +861,16 @@ function Sync-VoidAgentBaselineWorkspace {
 
 function Invoke-VoidAgentBaselineOperation {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Operation,[string]$ArgumentsPath,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[Parameter(Mandatory)][string]$WorkspaceId,[Parameter(Mandatory)][string]$Operation,[string]$ArgumentsPath,[Nullable[long]]$ExpectedGeneration,[string]$ExpectedSnapshotId,[ValidateRange(0,10000)][int]$LockTimeoutMilliseconds=10000,[string]$BarrierId)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
+    $context.BarrierId = $BarrierId
     $workspace = Get-BaselineWorkspace $context $WorkspaceId
     Assert-VoidAgentActivationAllowsWork -Path $workspace.root -RuntimeRoot $script:baselineRuntimeRoot
     $consumer = Get-BaselineConsumer $context $workspace.consumerId
     $operations = @($consumer.operations | Where-Object { $_.id -ceq $Operation })
     if ($operations.Count -ne 1) { throw "baseline_operation_unknown: $Operation" }
     $operationDefinition = $operations[0]
+    if ($BarrierId -and ($null -eq $ExpectedGeneration -or -not $ExpectedSnapshotId -or $operationDefinition.kind -ceq 'publish')) { throw 'baseline_barrier_operation_forbidden' }
     $arguments = if ($ArgumentsPath) { Read-BaselineJson (Get-BaselinePath $ArgumentsPath -MustExist) } else { @{} }
     if ($arguments -isnot [Collections.IDictionary]) { throw 'baseline_arguments_object_required' }
     $argumentsSchema = Get-BaselinePin $context $operationDefinition.argumentsSchema
@@ -916,6 +961,7 @@ function Disable-VoidAgentBaselineWorkspace {
     Assert-VoidAgentActivationAllowsWork -Path $context.Store -RuntimeRoot $script:baselineRuntimeRoot
     $lock = Enter-BaselineLock (Join-Path $context.Store 'locks/authority.lock')
     try {
+        Get-BaselineCurrent $context | Out-Null
         $workspace = Get-BaselineWorkspace $context $WorkspaceId -AllowRetired
         $existing = Get-BaselineRetirement $context $WorkspaceId
         if ($null -ne $existing) { return @{status='retired';workspaceId=$WorkspaceId;reason=$existing.reason;alreadyRetired=$true} }
@@ -932,9 +978,11 @@ function Disable-VoidAgentBaselineWorkspace {
 
 function Get-VoidAgentBaseline {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath)
+    param([Parameter(Mandatory)][string]$PolicyPath,[Parameter(Mandatory)][string]$LocationsPath,[string]$BarrierId)
     $context = Get-BaselineContext $PolicyPath $LocationsPath
-    $current = Get-BaselineCurrent $context
+    $context.BarrierId = $BarrierId
+    $selector = Get-BaselineSelector $context
+    $current = if ($selector) { $selector.record.payload }
     $generation = if ($null -eq $current) { 0L } else { [long]$current.generation }
     $snapshotId = if ($null -eq $current) { $null } else { $current.snapshotId }
     $states = @()
@@ -966,8 +1014,10 @@ function Get-VoidAgentBaseline {
 }
 
 . (Join-Path $PSScriptRoot 'Propagation.ps1')
+. (Join-Path $PSScriptRoot 'Admission.ps1')
 
 Export-ModuleMember -Function @(
+    'Get-VoidAgentBaselineBarrier', 'Set-VoidAgentBaselineBarrier',
     'New-VoidAgentBaselineSnapshot', 'Test-VoidAgentBaselineSnapshot',
     'Approve-VoidAgentBaseline', 'Set-VoidAgentBaseline', 'Get-VoidAgentBaseline',
     'Register-VoidAgentBaselineWorkspace', 'Sync-VoidAgentBaselineWorkspace', 'Disable-VoidAgentBaselineWorkspace',

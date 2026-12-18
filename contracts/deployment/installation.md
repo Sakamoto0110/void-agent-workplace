@@ -14,7 +14,7 @@ An installation hook is **trusted local code**. Review it like a build service. 
 
 ## Protocol
 
-The host launches a fresh noninteractive PowerShell 7 process with profiles disabled and a minimal environment. The working directory is the hook's directory. The host accepts a PowerShell executable under Program Files or in the selected VAW Setup package. The request cannot specify an executable. No GitHub CLI credentials are forwarded. A hook must finish its work before returning and must never start a detached worker. Build calls have a six-hour ceiling. Other calls have a ten-minute ceiling. CI clocks are independent.
+The host launches a fresh noninteractive PowerShell 7 process with profiles disabled and a minimal environment. The working directory is the hook's directory. The host accepts a PowerShell executable under Program Files or in the selected VAW Setup package. The request cannot specify an executable. No GitHub CLI credentials are forwarded. A hook must finish its work before returning and must never start a detached worker. Build and consumer adoption calls have a six-hour ceiling. Other calls have a ten-minute ceiling. CI clocks are independent. Each active call remains subject to revocation and expiry.
 
 Read one UTF-8 JSON document from standard input to EOF. The fields are shown below. All paths in nested documents use the same store-relative convention.
 
@@ -42,6 +42,18 @@ Write one UTF-8 JSON object with exactly **nonce** and **result** to standard ou
 | adopt | consumer, target | Resolve the selected artifacts into the named consumer and return true on success. Require the target to be current and the barrier closed. |
 | observe | consumer | Report the live generation and products from the actual resolver or running consumer. |
 | verify | selection, identity | True only after functional activation checks for that exact selection. |
+
+The installed dispatcher adds an input field named **decision** to select, set-barrier and adopt. It contains the nonce of the consumed owner decision in compact hexadecimal, the planSha256 and the receiptSha256. The host hashes its canonical redemption bytes. An installation that needs native proof must match the receipt to the active, unexpired approval, scope, request, policy and operation. Promotion must match the approved integrated snapshot. Keep the native evidence independently of the expiring live grant. The receipt conveys no permission to start another operation.
+
+### Waiting for an integrated build
+
+An integrated build may signal a missing worker handoff before writing any output. Exit with code 75 and return a single JSON object with nonce, status set to BUILD_PENDING, attempt, requestSha256, member, commit and tree. Match the requested integrated Git commit and tree exactly. An incomplete or invalid sealed bundle must fail qualification. A candidate call cannot use this signal. Other unsuccessful exits remain failures.
+
+The coordinator persists the wait and releases the process while keeping the attempt reserved. Stage the independently produced artifacts for that exact integration and seal the manifest last. Review a fresh resume against the saved journal or request rollback. Resuming verifies the recorded merge and continues qualification. Neither the wait nor a successful import authorizes publication.
+
+### Native baseline admission
+
+Acquire the baseline barrier with the current generation, snapshot and request identity. The guarded selector references immutable activation history. Ordinary governed readers, including earlier adapters, reject it until the matching operation completes. Reuse that identity after interruption. Select under the barrier and propagate in dependency order. The native service verifies registration, sources, step receipts and outputs before reopening. Restore a previously approved snapshot at a new generation during recovery. Never rewrite the selector by hand. Direct product processes outside these entrypoints are outside this admission protocol.
 
 The [wire records](../../apps/Vaw.Deployment/Contracts.cs) use camelCase. Preserve case-sensitive dictionary keys and snapshot order when converting to and from a native baseline. The host computes the snapshot identity over the canonical serialized snapshot. An observation for one consumer has the following shape with an illustrative digest.
 

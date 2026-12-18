@@ -67,6 +67,8 @@ public sealed partial class AgentInstallation
     }
 
     sealed record Reply<T>(string Nonce, T Result);
+    sealed record BuildWait(string Nonce, string Status, string Attempt, string RequestSha256,
+        string Member, string Commit, string Tree);
 
     T Invoke<T>(string verb, object input)
     {
@@ -92,7 +94,7 @@ public sealed partial class AgentInstallation
         {
             // A queued CI run has its own deadlines. Bound local hooks separately.
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            deadline.CancelAfter(TimeSpan.FromMinutes(verb == "build" ? 360 : 10));
+            deadline.CancelAfter(TimeSpan.FromMinutes(verb is "build" or "adopt" ? 360 : 10));
             var transfer = ExchangeAsync(process, message, deadline.Token);
             while (!transfer.IsCompleted && !process.WaitForExit(5000))
             {
@@ -100,6 +102,25 @@ public sealed partial class AgentInstallation
                 Recheck();
             }
             byte[] response = transfer.WaitAsync(deadline.Token).GetAwaiter().GetResult();
+            // Exit 75 alone is never evidence of a clean wait. Check the full request
+            // and the selected merge identity before releasing a local build intent.
+            if (verb == "build" && process.ExitCode == 75)
+            {
+                Recheck();
+                var wait = Wire.Parse<BuildWait>(response);
+                using var envelope = JsonDocument.Parse(message);
+                var job = envelope.RootElement.GetProperty("input");
+                var plan = job.GetProperty("plan");
+                Wire.Require(wait.Nonce == nonce && wait.Status == "BUILD_PENDING" &&
+                    wait.Attempt == request.Key && wait.RequestSha256 == approval.RequestSha256 &&
+                    job.GetProperty("phase").GetString() == "integrated" &&
+                    wait.Member == job.GetProperty("member").GetProperty("id").GetString() &&
+                    operation == "qualify-integrated/" + wait.Member &&
+                    wait.Commit == job.GetProperty("commit").GetString() &&
+                    wait.Commit == plan.GetProperty("integratedSha").GetString() &&
+                    wait.Tree == plan.GetProperty("treeSha").GetString(), "Unbound integrated build reply.");
+                throw new IntegratedBuildPending(wait.Member, wait.Commit, wait.Tree);
+            }
             Wire.Require(process.ExitCode == 0, $"Installation hook failed during {verb}.");
             Recheck();
             var reply = Wire.Parse<Reply<T>>(response);

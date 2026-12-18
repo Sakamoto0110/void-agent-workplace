@@ -4,7 +4,9 @@ using Vaw.Deployment;
 
 // The GitHub side is in memory. All hook calls use the real installation
 // adapter, real PowerShell processes and an isolated repository and consumer.
-if (args.Length != 1) throw new ArgumentException("Supply the trusted PowerShell 7 executable.");
+bool waitOnly = args is [_, "--wait-only"];
+bool rollbackWait = args is [_, "--rollback-wait"];
+if (args.Length != 1 && !waitOnly && !rollbackWait) throw new ArgumentException("Supply the trusted PowerShell 7 executable.");
 var directory = Directory.CreateTempSubdirectory("vaw-installation-");
 var files = new Store(directory.FullName);
 const string governance = "Catalog/.governance";
@@ -124,10 +126,48 @@ State Step(string action, string expected)
     Console.WriteLine($"PASS {result.Status} at {result.Phase}");
     return result;
 }
-var waiting = Step("run", "AWAITING_APPROVAL");
+const string waitFile = state + "/build-wait.json";
+var plan = destination.Prepare("main", "delivery/catalog", head, "merge", "test");
+foreach (var mode in new[] { "candidate", "wrong-tree", "wrong-nonce", "empty" })
+{
+    files.Put(waitFile, mode, true);
+    var integrated = mode != "candidate";
+    host.Guard(policy, request, integrated ? "qualify-integrated/catalog" : "qualify-candidate/catalog");
+    Reject<InvalidDataException>(() => host.Build(member, plan, integrated, new Dictionary<string, Package>()));
+}
+Console.WriteLine("PASS candidate, stale and malformed build wait replies refused");
+files.Put(waitFile, "integrated", true);
+var pending = Step("run", "BUILD_PENDING");
+Wire.Require(pending.Intent == null && !pending.Terminal && pending.Approval == null &&
+    pending.Receipts["merge/catalog"] == destination.Merged && !pending.Receipts.ContainsKey("qualify-integrated/catalog") &&
+    pending.Integrated.Count == 0 && pending.Releases.Count == 0 && destination.CurrentRelease(member).Version == "1.0",
+    "A local wait changed the public channel or confirmed an unavailable package.");
+var stale = new Journal(files, governance, request.Key).Previous;
+destination.Host = Open(pin.Sha256);
+coordinator = new Coordinator(files, governance, destination);
+var stillPending = Step("resume", "BUILD_PENDING");
+Wire.Require(stillPending.Intent == null && stillPending.Approval == null && stillPending.Integrated.Count == 0 &&
+    stillPending.Receipts.Count == pending.Receipts.Count, "A repeated wait changed the receipts.");
+Reject<InvalidDataException>(() => coordinator.Execute(policy, request, "resume", stale));
+Reject<InvalidDataException>(() => coordinator.Execute(policy, request, "retry"));
+if (rollbackWait)
+{
+    var restored = Step("rollback", "ROLLED_BACK");
+    Wire.Require(restored.Approval == null && restored.Releases.Count == 0 && destination.MergeCount == 1 &&
+        destination.VerifyRecovered(plan) && destination.CurrentRelease(member).Version == "1.0" &&
+        !destination.BarrierClosed() && destination.Selected() is { Generation: 1 } original &&
+        original.Snapshot.Identity == prior.Snapshot.Identity, "Wait rollback did not preserve the prior selection.");
+    Console.WriteLine("PASS explicit rollback while waiting for integrated artifacts");
+    return;
+}
+File.Delete(files.Resolve(waitFile));
+var waiting = Step("resume", "AWAITING_APPROVAL");
 Wire.Require(destination.CurrentRelease(member).Version == "1.0" &&
+    waiting.Approval == null && waiting.Releases.Count == 0 && destination.MergeCount == 1 &&
     waiting.Candidates.Single().Value.Commit == head && waiting.Integrated.Single().Value.Commit == destination.Merged,
     "Wrong source or premature publication.");
+Console.WriteLine("PASS durable build wait, stale resume refusal, single merge and independent approval gate");
+if (waitOnly) return;
 publish = new(policy.Scope, request.Key, waiting.Target.Identity, request.PolicyHash, "local test");
 destination.Host = Open(pin.Sha256);
 var completed = Step("resume", "COMPLETED");
@@ -194,7 +234,8 @@ sealed class Remote(AgentInstallation installation, Package prior, string head, 
     public string Push(GitPlan p) { pushed = true; return head; }
     public GitObservation Observe(GitPlan p) =>
         new(integrated && !reverted ? Merged : basis, pushed ? head : null, pushed, integrated, reverted, null);
-    public string Integrate(GitPlan p) { Check("merge/catalog"); integrated = true; return Merged; }
+    public int MergeCount { get; private set; }
+    public string Integrate(GitPlan p) { Check("merge/catalog"); MergeCount++; integrated = true; return Merged; }
     public string Rollback(GitPlan p) { Check("recover/git/catalog"); reverted = true; return basis; }
     public bool VerifyRecovered(GitPlan p) => reverted;
 }

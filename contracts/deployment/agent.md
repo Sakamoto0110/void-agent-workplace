@@ -69,6 +69,8 @@ The source-only decision recorder requires explicit owner authorization for the 
 
 Read the JSON outcome and the journal. A zero exit reports a terminal state. Only `COMPLETED` represents a successful delivery. Exit 2 requires inspection. Exit 1 reports a refused command or execution error. Exit 130 stops local observation. Waits and remote writes already sent can outlive the process.
 
+At `BUILD_PENDING`, read the member, commit and tree in the recorded reason. Have the isolated build worker seal that exact integrated import. Review a new resume for the same attempt or choose rollback. The completed merges stay recorded throughout the wait. There is no automatic publication or CI polling during this state.
+
 At `AWAITING_APPROVAL`, run `deployment prepare -Operation resume` with the same inputs. Review the actual integrated snapshot and obtain a new decision for that digest before `deployment resume`. Use the same sequence for retry, abort, rollback or supersede. Each action is bound to the latest journal revision and requires its own grant. A terminal resume can release a stranded reservation after an interruption. A rollback of a completed deployment additionally requires that its generation is still selected.
 
 ## Installing the host

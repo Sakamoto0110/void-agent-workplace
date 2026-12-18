@@ -14,6 +14,10 @@ public sealed partial class AgentInstallation : IHostedDeploymentInstallation
     readonly string installationSha256, governance, shell;
     readonly CancellationToken stop;
     string? operation;
+    // A receipt identifies the consumed decision, never a credential or a new
+    // grant. Only the dispatcher can bind it to a real installation process.
+    internal sealed record Redemption(string Nonce, string PlanSha256, string ReceiptSha256);
+    internal Redemption? Decision { get; init; }
 
     public static string RecipePath(string governance) => governance + "/state/deployment-config/installation.ps1";
     string Assets => governance + "/state/deployment-assets";
@@ -167,7 +171,9 @@ public sealed partial class AgentInstallation : IHostedDeploymentInstallation
                 current.Snapshot.Identity == request.PreviousSnapshot && GetApproval(snapshot) != null),
             "Activation precondition changed.");
         var selection = new Selection(checked(expectedGeneration + 1), snapshot);
-        Wire.Require(Invoke<bool>("select", new { current, selection, identity = snapshot.Identity }),
+        var identity = snapshot.Identity;
+        Wire.Require(Invoke<bool>("select", Decision is null ? new { current, selection, identity } :
+            new { current, selection, identity, decision = Decision }),
             "Installation refused selection.");
     }
 
@@ -177,7 +183,8 @@ public sealed partial class AgentInstallation : IHostedDeploymentInstallation
     {
         var phase = operation?.StartsWith("recover/", StringComparison.Ordinal) == true ? "recover" : "promote";
         RequireEffect(phase + (closed ? "/close" : "/open"));
-        Wire.Require(Invoke<bool>("set-barrier", new { closed }), "Installation refused barrier change.");
+        Wire.Require(Invoke<bool>("set-barrier", Decision is null ? new { closed } :
+            new { closed, decision = Decision }), "Installation refused barrier change.");
     }
 
     void CheckConsumer(Consumer consumer, Selection selection)
@@ -194,7 +201,8 @@ public sealed partial class AgentInstallation : IHostedDeploymentInstallation
         RequireEffect((restoring ? "recover" : "promote") + "/adopt/" + consumer.Id);
         Wire.Require(BarrierClosed() && Wire.Hash(Selected()) == Wire.Hash(target),
             "Adoption requires a closed barrier and current selection.");
-        Wire.Require(Invoke<bool>("adopt", new { consumer, target }), "Installation refused adoption.");
+        Wire.Require(Invoke<bool>("adopt", Decision is null ? new { consumer, target } :
+            new { consumer, target, decision = Decision }), "Installation refused adoption.");
     }
 
     // A consumer reports the hashes of the actual loaded or resolved files.

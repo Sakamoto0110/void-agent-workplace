@@ -65,6 +65,22 @@ $result = switch -CaseSensitive ($message.verb) {
             $data.inputs.Count -ne 0 -or $data.plan.treeSha -cnotmatch '^[a-f0-9]{40}$') {
             throw 'Unexpected build input.'
         }
+        $wait = "$state/build-wait.json"
+        if ([IO.File]::Exists((Resolve-CatalogFile $wait))) {
+            $mode = Read-CatalogFile $wait
+            if ($mode -ceq 'candidate' -or $data.phase -ceq 'integrated') {
+                $pending = [ordered]@{
+                    nonce=$message.nonce; status='BUILD_PENDING'; attempt=$message.attempt
+                    requestSha256=$message.requestSha256; member=$data.member.id
+                    commit=$data.commit; tree=$data.plan.treeSha
+                }
+                if ($mode -ceq 'wrong-tree') { $pending.tree = '0' * 40 }
+                if ($mode -ceq 'wrong-nonce') { $pending.nonce = '0' * 32 }
+                if ($mode -ceq 'empty') { exit 75 }
+                [Console]::Out.Write((ConvertTo-Json -InputObject $pending -Compress))
+                exit 75
+            }
+        }
         # Read a blob directly from the pinned tree. The checkout may have pending changes.
         $repo = Resolve-CatalogFile 'Catalog/catalog.json'
         $git = [IO.Path]::Combine($env:ProgramFiles, 'Git', 'cmd', 'git.exe')

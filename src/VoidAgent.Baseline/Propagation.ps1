@@ -261,10 +261,16 @@ function Invoke-VoidAgentBaselinePropagation {
         [Parameter(Mandatory)][string]$PlanSha256,
         [Parameter(Mandatory)][ValidateRange(0,[long]::MaxValue)][long]$ExpectedGeneration,
         [string]$SnapshotId,
-        [string]$Reason='Propagate the approved baseline.'
+        [string]$Reason='Propagate the approved baseline.',
+        [string]$BarrierId,
+        [string]$ConsumerId,
+        [string]$ExpectedSnapshotId
     )
     $context = Get-BaselineContext $PolicyPath $LocationsPath
+    $context.BarrierId = $BarrierId
     $plan = Read-BaselinePropagationPlan $context $PlanPath $PlanSha256
+    if ($ConsumerId -and (-not $BarrierId -or -not $plan.recipes.Contains($ConsumerId))) { throw 'baseline_barrier_unknown_consumer' }
+    if ($BarrierId -and $SnapshotId) { throw 'baseline_barrier_select_separately' }
     Get-BaselinePath $context.Store -MustExist | Out-Null
     $requested = if ($SnapshotId) { $SnapshotId } else { $null }
     $runId = Get-BaselineDigest @{policySha256=$context.PolicyHash;planSha256=$PlanSha256;expectedGeneration=$ExpectedGeneration;requestedSnapshotId=$requested}
@@ -276,6 +282,8 @@ function Invoke-VoidAgentBaselinePropagation {
     }
     $receipt = $null
     try {
+        $admission = Get-BaselineCurrent $context
+        if ($BarrierId -or $ExpectedSnapshotId) { Assert-BaselineTarget $admission $ExpectedGeneration $ExpectedSnapshotId }
         $receiptPath = Join-Path $directory 'receipt.json'
         if (Test-Path -LiteralPath $receiptPath) {
             $receipt = Read-BaselineJson (Get-BaselinePath $receiptPath -MustExist) 'propagation-receipt'
@@ -321,6 +329,13 @@ function Invoke-VoidAgentBaselinePropagation {
             }
             $state = $states[$workspace.id]
             if ($workspace.purpose -cne 'current') { $state.status='skipped'; $state.summary='Explicit noncurrent workspace is outside propagation.'; continue }
+            # A bounded installation call adopts one consumer. Keep the same
+            # run and revalidate completed prerequisites across invocations.
+            if ($ConsumerId -and $workspace.consumerId -cne $ConsumerId -and $state.status -ceq 'adopted') {
+                try { Assert-BaselineWorkspaceAdopted $context $workspace $state $current }
+                catch { $state.status='blocked'; $state.summary=$_.Exception.Message }
+                continue
+            }
             $state.status='pending'; $state.summary='Awaiting recipe admission.'
             if (-not $plan.recipes.Contains($workspace.consumerId)) { $state.status='blocked'; $state.summary='No propagation recipe for the enrolled consumer.'; continue }
             if ($state.steps.Count -eq 0) { $state.steps=@($plan.recipes[$workspace.consumerId].steps | ForEach-Object { New-BaselinePropagationStep $_ }) }
@@ -329,6 +344,7 @@ function Invoke-VoidAgentBaselinePropagation {
         $receipt.missingConsumers = @($context.Policy.consumers | Where-Object { $_.required -and @($registered | Where-Object consumerId -CEQ $_.id | Where-Object purpose -CEQ 'current').Count -eq 0 } | ForEach-Object { $_.id })
         Write-BaselinePropagationReceipt $context $receipt $directory
         foreach ($recipe in $plan.ordered) {
+            if ($ConsumerId -and $recipe.id -cne $ConsumerId) { continue }
             foreach ($workspace in @($registered | Where-Object { $_.purpose -ceq 'current' -and $_.consumerId -ceq $recipe.id })) {
                 $state = $states[$workspace.id]
                 $dependencyFailed = $false
@@ -344,6 +360,7 @@ function Invoke-VoidAgentBaselinePropagation {
                     $consumer = Get-BaselineConsumer $context $workspace.consumerId
                     $source = Get-BaselineWorkspaceSource $workspace $consumer
                     $guard = @{PolicyPath=$PolicyPath;LocationsPath=$LocationsPath;WorkspaceId=$workspace.id;ExpectedGeneration=$receipt.targetGeneration;ExpectedSnapshotId=$receipt.targetSnapshotId;LockTimeoutMilliseconds=0}
+                    if ($BarrierId) { $guard.BarrierId = $BarrierId }
                     if ($state.steps.Count -ne $recipe.steps.Count) { throw 'baseline_propagation_receipt_recipe_mismatch' }
                     for ($stepIndex=0; $stepIndex -lt $recipe.steps.Count; $stepIndex++) {
                         $definition = $recipe.steps[$stepIndex]
