@@ -3,7 +3,10 @@
 param(
     [string]$OutputRoot,
     [string]$PowerShellArchive,
-    [switch]$Zip
+    [switch]$Zip,
+    [string]$ArtifactsPath,
+    [switch]$UseInstalledPowerShell,
+    [string]$DeploymentOutput
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,33 +21,20 @@ if (!$OutputRoot) {
 }
 $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw "The output already exists: '$output'." }
-$archiveName = 'PowerShell-7.6.9-win-x64.zip'
-$checksum = 'CE7484804C0F0AD4DDA10C958E71ACDAF7EEBFB22505C1B480F89E0E9F1DA94D'
-if (!$PowerShellArchive) {
-    $downloadRoot = Join-Path $root '.local/downloads/vaw'
-    [IO.Directory]::CreateDirectory($downloadRoot) | Out-Null
-    $PowerShellArchive = Join-Path $downloadRoot $archiveName
-    if (!(Test-Path -LiteralPath $PowerShellArchive -PathType Leaf)) {
-        $download = Join-Path $downloadRoot ([Guid]::NewGuid().ToString('N') + '.tmp')
-        try {
-            $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/$archiveName" -OutFile $download
-            if ((Get-FileHash -LiteralPath $download).Hash -ne $checksum) {
-                throw 'The downloaded PowerShell archive differs from the published SHA-256.'
-            }
-            Move-Item -LiteralPath $download -Destination $PowerShellArchive
-        } finally {
-            if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
-        }
-    }
+. "$PSScriptRoot/Toolchain.ps1"
+if ($UseInstalledPowerShell) {
+    if ($PowerShellArchive) { throw 'Choose one source for PowerShell.' }
+    $shell = Join-Path $root 'tools/powershell'
+    Assert-VawPortableShell $shell
+} else {
+    $PowerShellArchive = Get-VawVerifiedArchive (Join-Path $root '.local/downloads/vaw') $VawShellArchive $VawShellUrl $VawShellHash SHA256 $PowerShellArchive
 }
-if ((Get-FileHash -LiteralPath $PowerShellArchive).Hash -ne $checksum) {
-    throw "Portable PowerShell archive '$PowerShellArchive' differs from the published SHA-256."
-}
-
 $bundle = @('-c','Release','-r','win-x64','--self-contained',"-p:Version=$version",
     '-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
     '-p:EnableCompressionInSingleFile=true','-p:DebugType=embedded')
+if ($ArtifactsPath) {
+    $bundle += @('--artifacts-path', [IO.Path]::GetFullPath($ArtifactsPath), '--disable-build-servers', '-p:ContinuousIntegrationBuild=true')
+}
 & dotnet publish (Join-Path $PSScriptRoot 'Vaw.Setup/Vaw.Setup.csproj') @bundle -o $output
 if ($LASTEXITCODE) { throw 'VAW Setup publish failed.' }
 & dotnet publish (Join-Path $PSScriptRoot 'Vaw.Bridge/Vaw.Bridge.csproj') @bundle -o (Join-Path $output 'bridge')
@@ -52,7 +42,16 @@ if ($LASTEXITCODE) { throw 'VAW Bridge publish failed.' }
 foreach ($folder in $output,(Join-Path $output 'bridge')) {
     if (Get-ChildItem -LiteralPath $folder -Filter '*.dll' -File) { throw "Loose DLL in $folder." }
 }
-Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath (Join-Path $output 'powershell')
+if ($DeploymentOutput) {
+    if (Test-Path -LiteralPath $DeploymentOutput) { throw 'Deployment output already exists.' }
+    & dotnet publish (Join-Path $PSScriptRoot 'Vaw.Deployment.Agent/Vaw.Deployment.Agent.csproj') @bundle -o $DeploymentOutput
+    if ($LASTEXITCODE) { throw 'VAW deployment host publish failed.' }
+}
+if ($UseInstalledPowerShell) {
+    Copy-Item -LiteralPath $shell -Destination (Join-Path $output 'powershell') -Recurse -Force
+} else {
+    Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath (Join-Path $output 'powershell')
+}
 
 $runtime = Join-Path $output 'runtime'
 [IO.Directory]::CreateDirectory($runtime) | Out-Null
@@ -107,4 +106,4 @@ if ($Zip) {
     $zipPath = $output + '.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($output, $zipPath, [IO.Compression.CompressionLevel]::Fastest, $true)
 }
-[pscustomobject]@{ version=$version; executable=(Join-Path $output 'Vaw.Setup.exe'); bundledPowerShell=$archiveName; archive=$zipPath } | ConvertTo-Json
+[pscustomobject]@{ version=$version; executable=(Join-Path $output 'Vaw.Setup.exe'); bundledPowerShell=$VawShellArchive; archive=$zipPath } | ConvertTo-Json
