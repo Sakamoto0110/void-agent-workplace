@@ -8,7 +8,17 @@ namespace Vaw.Setup;
 
 internal static partial class ClaudeDesktop
 {
-    private static async Task ChooseFoldersAsync(ClaudeChat target, string[] additionalPaths, Action checkAccess,
+    private sealed record PickerOwner(int ProcessId, nint WindowHandle, string[] Titles,
+        Func<AutomationElement, bool> MatchesDocument);
+
+    private static Task ChooseFoldersAsync(ClaudeChat target, string[] additionalPaths, Action checkAccess,
+        CancellationToken token) =>
+        SelectFolderPathsAsync(new PickerOwner(target.ProcessId, target.WindowHandle,
+            ["Adicionar pastas a esta sessão", "Add folders to this session"],
+            window => ReadDocuments(window).Any(row => row.Conversation == target.Conversation)),
+            additionalPaths, checkAccess, token);
+
+    private static async Task SelectFolderPathsAsync(PickerOwner target, string[] additionalPaths, Action checkAccess,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -27,7 +37,7 @@ internal static partial class ClaudeDesktop
             token.ThrowIfCancellationRequested();
             var remaining = limit - timer.Elapsed;
             if (remaining <= TimeSpan.Zero)
-                throw new TimeoutException("Claude did not expose its Add folders to this session dialog.");
+                throw new TimeoutException("Claude did not expose the expected folder dialog.");
             try
             {
                 // Only discovery may be abandoned on timeout. Never schedule a late write or click.
@@ -47,6 +57,7 @@ internal static partial class ClaudeDesktop
 
         token.ThrowIfCancellationRequested();
         checkAccess();
+        token.ThrowIfCancellationRequested();
         if (!picker.IsCurrent(target) || !FolderMessages.SetText(picker.Edit, selection))
             throw new InvalidOperationException("Could not set the folders in the selected Claude dialog.");
 
@@ -58,11 +69,12 @@ internal static partial class ClaudeDesktop
             throw new InvalidOperationException("The Claude chat, folder picker or selection changed. Check the dialog manually.");
         token.ThrowIfCancellationRequested();
         checkAccess();
+        token.ThrowIfCancellationRequested();
         if (!picker.IsCurrent(target) || !FolderMessages.HasText(picker.Edit, selection) || !FolderMessages.Click(picker.Confirm))
             throw new InvalidOperationException("Claude did not confirm the folder selection. Check the session before retrying.");
     }
 
-    private static FolderPicker? FindFolderPicker(ClaudeChat target)
+    private static FolderPicker? FindFolderPicker(PickerOwner target)
     {
         var window = AutomationElement.FromHandle(target.WindowHandle);
         if (target.WindowHandle == 0 || window.Current.NativeWindowHandle != target.WindowHandle ||
@@ -72,7 +84,7 @@ internal static partial class ClaudeDesktop
             .Cast<AutomationElement>().Where(item => !item.Current.IsOffscreen).ToArray();
         if (dialogs.Length == 0) return null;
         if (dialogs.Length != 1 || dialogs[0].Current.ProcessId != target.ProcessId ||
-            dialogs[0].Current.Name is not ("Adicionar pastas a esta sessão" or "Add folders to this session"))
+            !target.Titles.Contains(dialogs[0].Current.Name, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("An unexpected dialog is open in Claude. No dialog was confirmed.");
 
         var dialog = dialogs[0];
@@ -94,14 +106,14 @@ internal static partial class ClaudeDesktop
         var picker = new FolderPicker(handle, FindControl("Edit", "1152"), FindControl("Button", "1"));
         if (picker.Edit == 0 || picker.Confirm == 0) return null;
         // The modal disables the composer, so validate the current document without locating the editor.
-        if (!ReadDocuments(window).Any(row => row.Conversation == target.Conversation) || !picker.IsCurrent(target))
+        if (!target.MatchesDocument(window) || !picker.IsCurrent(target))
             throw new InvalidOperationException("The folder picker no longer belongs to the selected Claude chat.");
         return picker;
     }
 
     private sealed record FolderPicker(nint Dialog, nint Edit, nint Confirm)
     {
-        internal bool IsCurrent(ClaudeChat target) =>
+        internal bool IsCurrent(PickerOwner target) =>
             FolderMessages.GetWindow(Dialog, 4 /* GW_OWNER */) == target.WindowHandle &&
             FolderMessages.IsChild(Dialog, Edit) && FolderMessages.IsChild(Dialog, Confirm) &&
             FolderMessages.Ready(Dialog, target.ProcessId) && FolderMessages.Ready(Edit, target.ProcessId) &&

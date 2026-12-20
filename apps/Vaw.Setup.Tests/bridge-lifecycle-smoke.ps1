@@ -83,6 +83,19 @@ function Set-BridgeSnapshot([string]$State) {
         $allowed,$access,$rows,$selection,$history,$failures))
     $windowType.GetMethod('ApplyStatus',$flags).Invoke($window,[object[]]@(,$snapshot))
 }
+[void][Windows.Interop.WindowInteropHelper]::new($window).EnsureHandle()
+$prompt=$windowType.GetMethod('EnvironmentPrompt',$flags).Invoke($window,[object[]]@('C:\Demo',$projects))
+$footer=$prompt.Content.Children[0]
+$buttons=$footer.Children[2].Children
+$body=$prompt.Content.Children[1].Content
+if ($buttons.Count -ne 2 -or $buttons[0].Content -cne 'Yes' -or $buttons[0].IsDefault -or
+    $buttons[1].Content -cne 'Cancel' -or !$buttons[1].IsCancel -or !$buttons[1].IsDefault -or
+    $body.Children[3].Text -cne 'C:\Demo' -or $body.Children[5].Text -cne ($projects -join [Environment]::NewLine) -or
+    !$body.Children[3].IsReadOnly -or !$body.Children[5].IsReadOnly) {
+    throw 'Manual Claude verification must show every folder with a safe default action.'
+}
+$prompt.Close()
+'PASS Manual Claude prompt exposes the workspace root, four project folders and Yes / Cancel'
 $canvas=[Windows.Controls.ContentControl]::new()
 foreach($name in 'Background','Foreground','FontSize','FontFamily'){$canvas.$name=$window.$name}
 $canvas.HorizontalContentAlignment=$canvas.VerticalContentAlignment='Stretch'

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json.Nodes;
 
@@ -6,6 +7,32 @@ namespace Vaw.Setup;
 internal static class CodexPairedChat
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+    private sealed record PendingThread(string Executable, string Directory, CancellationToken Lifetime);
+    private static readonly ConcurrentDictionary<Guid, PendingThread> Pending = new();
+
+    // Release in the launcher's finally block. A completed launch must never
+    // remain eligible for cleanup, even when its cancellation token fires later.
+    internal static void Release(Guid thread) => Pending.TryRemove(thread, out _);
+
+    internal static async Task<bool> DeleteCanceledAsync(string codexExe, string cwd, Guid thread)
+    {
+        // Only the start receipt produced by this process can authorize a single
+        // cleanup. Never resolve a name, a recent chat or a saved pairing.
+        if (!Pending.TryGetValue(thread, out var attempt) || !attempt.Lifetime.IsCancellationRequested ||
+            !Paths.Equals(attempt.Executable, codexExe) || !Paths.Equals(attempt.Directory, Absolute(cwd)) ||
+            !Pending.TryRemove(new KeyValuePair<Guid, PendingThread>(thread, attempt))) return false;
+        try
+        {
+            var result = await VawClient.RunAsync(attempt.Executable, ["delete", "--force", thread.ToString("D")],
+                attempt.Directory, timeout: TimeSpan.FromSeconds(10));
+            return result.ExitCode == 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or TimeoutException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     private static string? Absolute(string? path)
     {
@@ -69,7 +96,8 @@ internal static class CodexPairedChat
     }
 
     internal static async Task<Guid> CreateAsync(string executable, string root, string[] roots,
-        string? fullWorkspaceRoot, string title, string code, CancellationToken token, string? workspaceStart = null)
+        string? fullWorkspaceRoot, string title, string code, CancellationToken token, string? workspaceStart = null,
+        Action<Guid>? created = null)
     {
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(title) || title.Any(char.IsControl) ||
             Absolute(root) is not { } checkout || roots is not { Length: > 0 })
@@ -229,8 +257,15 @@ internal static class CodexPairedChat
             threadId = thread.Str("id");
             if (!Guid.TryParseExact(threadId, "D", out var chat) || chat == Guid.Empty ||
                 !MatchesThread(thread) || !AtRoot(start.Str("cwd")) || !SameRoots(start["runtimeWorkspaceRoots"], selected) ||
+                thread?["turns"] is not null and not JsonArray { Count: 0 } ||
                 start["sandbox"].Str("type") != "readOnly" || start["sandbox"]?["networkAccess"]?.GetValue<bool>() != false)
                 throw new InvalidDataException();
+            if (created != null)
+            {
+                if (!Pending.TryAdd(chat, new(executable, cwd, token))) throw new InvalidDataException();
+                try { created(chat); }
+                catch { Release(chat); throw; }
+            }
 
             stage = "finish the pairing turn";
             arguments = PairedChatLauncher.ConnectionArgs(threadId, root, code);

@@ -1,6 +1,11 @@
 using Microsoft.Data.Sqlite;
+using System.IO;
 
 namespace Vaw.Bridge;
+
+// The Bridge UUID is allocated before the first turn. Desktop and its CLI
+// session can each assign a separate identity when opening an environment.
+internal sealed record NativeClaudeSession(Guid DesktopId, Guid CliId, string EnvironmentId);
 
 internal sealed record PairedChatResult(string PairId, Guid CodexThread, Guid ClaudeSession,
     string Title, string CodexRoot, string ClaudeRoot)
@@ -8,6 +13,7 @@ internal sealed record PairedChatResult(string PairId, Guid CodexThread, Guid Cl
     // CodexRoot and ClaudeRoot are always Git checkouts used by bridge_connect.
     // A workspace start changes the client's cwd, never the authorized routes.
     internal string? WorkspaceRoot { get; init; }
+    internal NativeClaudeSession? NativeClaude { get; init; }
     internal string CodexDirectory => WorkspaceRoot ?? CodexRoot;
     internal string ClaudeDirectory => WorkspaceRoot ?? ClaudeRoot;
 }
@@ -50,6 +56,21 @@ internal sealed partial class BridgeStore
         }
         // Recheck every selected repository before starting another paid turn.
         using var grant = BeginAuthorized(db, Select, out _, token);
+    }
+
+    // Polling only observes the second join. ConfirmLaunch reauthorizes the
+    // complete scope and both exact memberships before enabling traffic.
+    internal bool HasClaudeJoin(string pair, Guid chat, string checkout)
+    {
+        if (chat == Guid.Empty || !File.Exists(Database)) return false;
+        using var db = Open();
+        if (!HasTable(db, null, "pending_launch")) return false;
+        using var query = Sql(db, null, """
+            SELECT m.checkout FROM pairing p JOIN pending_launch l ON l.pair=p.id
+            JOIN member m ON m.pair=p.id AND m.role='claude' AND m.chat=$chat
+            WHERE p.id=$pair AND p.enabled=1 AND p.invite_until>$now
+            """, ("$pair",pair), ("$chat",chat.ToString()), ("$now",Now()));
+        return query.ExecuteScalar() is string joined && PathComparer.Equals(joined, checkout);
     }
 
     private PairTarget LaunchTarget(SqliteConnection db, SqliteTransaction? tx, string scope, string root,
@@ -110,6 +131,24 @@ internal sealed partial class BridgeStore
                 """, ("$pair",launch.PairId));
             mark.ExecuteNonQuery();
         }
+        if (launch.NativeClaude is { } native)
+        {
+            // Also check for an existing binding in this write transaction.
+            // Another window may have linked the same session during startup.
+            if (!ValidNativeSession(native) || DesktopBindings(db, tx,
+                    $"https://claude.ai/epitaxy/local_{native.DesktopId:D}", native.DesktopId, native.CliId)
+                .Any(id => id != launch.PairId))
+                throw new InvalidOperationException("The Claude Desktop session is invalid or already paired.");
+            using var record = Sql(db, tx, """
+                CREATE TABLE IF NOT EXISTS native_claude_launch(
+                    pair TEXT PRIMARY KEY REFERENCES paired_launch(pair) ON DELETE CASCADE,
+                    desktop_id TEXT NOT NULL, cli_id TEXT NOT NULL, environment_id TEXT NOT NULL);
+                INSERT INTO native_claude_launch(pair,desktop_id,cli_id,environment_id)
+                    VALUES($pair,$desktop,$cli,$environment);
+                """, ("$pair",launch.PairId), ("$desktop",native.DesktopId.ToString()),
+                ("$cli",native.CliId.ToString()), ("$environment",native.EnvironmentId));
+            record.ExecuteNonQuery();
+        }
         token.ThrowIfCancellationRequested();
         tx.Commit();
     }
@@ -118,33 +157,62 @@ internal sealed partial class BridgeStore
     {
         using var db = Open();
         using var tx = BeginAuthorized(db, t => LaunchTarget(db, t, scope, root, launch, starting: false), out var target, token);
-        using var workspace = Sql(db, tx, $"SELECT {WorkspaceColumn(db, tx)} FROM paired_launch l WHERE l.pair=$pair",
-            ("$pair", launch.PairId));
-        if (!PathComparer.Equals(launch.WorkspaceRoot, workspace.ExecuteScalar() as string))
-            throw new InvalidOperationException("The saved starting folder changed. Refresh Bridge.");
+        using var query = SavedLaunchQuery(db, tx);
+        query.Parameters["$pair"].Value = launch.PairId;
+        using (var row = query.ExecuteReader())
+        {
+            if (!row.Read() || !PathComparer.Equals(launch.WorkspaceRoot, GetText(row, 5)))
+                throw new InvalidOperationException("The saved starting folder changed. Refresh Bridge.");
+            if (!TryReadNativeSession(row, out var native) || native != launch.NativeClaude)
+                throw new InvalidOperationException("The saved Claude session or environment changed. Refresh Bridge.");
+        }
         var allowed = Routes(db, tx, target).Select(route => route.Project).ToHashSet(PathComparer);
         if (!allowed.Contains(launch.CodexRoot) || !allowed.Contains(launch.ClaudeRoot))
             throw new InvalidOperationException("The saved repositories no longer belong to this pairing.");
         return allowed.ToArray();
     }
 
-    // Read the mode and the original scope in the same snapshot as the launch.
-    private static string WorkspaceColumn(SqliteConnection db, SqliteTransaction? tx) =>
-        HasTable(db, tx, "workspace_launch")
-            ? "(SELECT p.scope_root FROM pairing p JOIN workspace_launch w ON w.pair=p.id WHERE p.id=l.pair)"
-            : "NULL";
+    // Databases from earlier versions can lack either optional table.
+    private static SqliteCommand SavedLaunchQuery(SqliteConnection db, SqliteTransaction tx)
+    {
+        bool workspace = HasTable(db, tx, "workspace_launch");
+        bool native = HasTable(db, tx, "native_claude_launch");
+        var query = Sql(db, tx, $"""
+            SELECT l.title,l.codex,l.claude,l.codex_root,l.claude_root,
+                {(workspace ? "(SELECT p.scope_root FROM pairing p JOIN workspace_launch w ON w.pair=p.id WHERE p.id=l.pair)" : "NULL")},
+                {(native ? "n.desktop_id,n.cli_id,n.environment_id" : "NULL,NULL,NULL")}
+            FROM paired_launch l
+            {(native ? "LEFT JOIN native_claude_launch n ON n.pair=l.pair" : "")}
+            WHERE l.pair=$pair
+            """);
+        query.Parameters.Add("$pair", SqliteType.Text);
+        return query;
+    }
+
+    private static bool ValidNativeSession(NativeClaudeSession session) =>
+        session.DesktopId != Guid.Empty && session.CliId != Guid.Empty &&
+        !string.IsNullOrWhiteSpace(session.EnvironmentId) && !session.EnvironmentId.Any(char.IsControl);
+
+    private static bool TryReadNativeSession(SqliteDataReader row, out NativeClaudeSession? session)
+    {
+        session = null;
+        if (row.IsDBNull(6) && row.IsDBNull(7) && row.IsDBNull(8)) return true;
+        if (!Guid.TryParseExact(GetText(row, 6), "D", out var desktop) ||
+            !Guid.TryParseExact(GetText(row, 7), "D", out var cli) || GetText(row, 8) is not { } environment)
+            return false;
+        session = new(desktop, cli, environment);
+        return ValidNativeSession(session);
+    }
 
     internal Dictionary<string, PairedChatResult> LaunchedChats(IReadOnlyList<Pairing> pairs)
     {
         var result = new Dictionary<string, PairedChatResult>();
         if (pairs.Count == 0) return result;
         using var db = Open();
-        if (!HasTable(db, null, "paired_launch")) return result;
-        using var query = Sql(db, null, $"""
-            SELECT title,codex,claude,codex_root,claude_root,{WorkspaceColumn(db, null)}
-            FROM paired_launch l WHERE l.pair=$pair
-            """);
-        var id = query.Parameters.Add("$pair", SqliteType.Text);
+        using var tx = db.BeginTransaction(deferred: true);
+        if (!HasTable(db, tx, "paired_launch")) return result;
+        using var query = SavedLaunchQuery(db, tx);
+        var id = query.Parameters["$pair"];
         foreach (var pair in pairs.Where(p => p.Enabled && p.Codex != null && p.Claude != null))
         {
             id.Value = pair.Id;
@@ -152,10 +220,12 @@ internal sealed partial class BridgeStore
             if (row.Read() && row.GetString(1) == pair.Codex && row.GetString(2) == pair.Claude &&
                 Guid.TryParse(pair.Codex, out var codex) && Guid.TryParse(pair.Claude, out var claude) &&
                 PathComparer.Equals(pair.CodexCheckout, row.GetString(3)) && PathComparer.Equals(pair.ClaudeCheckout, row.GetString(4)) &&
-                pair.Projects.Contains(row.GetString(3), PathComparer) && pair.Projects.Contains(row.GetString(4), PathComparer))
+                pair.Projects.Contains(row.GetString(3), PathComparer) && pair.Projects.Contains(row.GetString(4), PathComparer) &&
+                TryReadNativeSession(row, out var native))
                 result.Add(pair.Id, new(pair.Id, codex, claude, row.GetString(0), row.GetString(3), row.GetString(4))
                 {
-                    WorkspaceRoot = row.IsDBNull(5) ? null : row.GetString(5)
+                    WorkspaceRoot = GetText(row, 5),
+                    NativeClaude = native
                 });
         }
         return result;

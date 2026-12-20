@@ -61,11 +61,18 @@ $cli=[IO.Path]::Combine($owner,'CLI')
 $store=[Activator]::CreateInstance($assemblyFile.GetType('Vaw.Bridge.BridgeStore',$true),[object[]]@($runtime))
 $store.SetEnabled('test',$owner,$true)
 $launcher=$assemblyFile.GetType('Vaw.Setup.PairedChatLauncher',$true)
-$launch=$launcher.GetMethod('LaunchAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
+# Test the two CLI transports without touching a real Desktop window. The public
+# workspace entry must reject this missing preflight before any invitation.
+$entry=$launcher.GetMethod('LaunchAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
+$launch=$launcher.GetMethod('LaunchCoreAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
 $stop=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(75))
 $workspaceStart=[bool](Test-Path -LiteralPath "$PSScriptRoot\workspace-start")
 $values=[object[]]@($runtime,'test',$owner,[string[]]@($engine,$editor),$engine,$editor,$Title,$false,30,
-    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true,$workspaceStart)
+    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true,$workspaceStart,$null)
+if ($workspaceStart) {
+    try { $null=$entry.Invoke($null,$values); throw 'Missing environment accepted' }
+    catch { if ($_.Exception.GetBaseException().Message -notlike 'Verify the workspace environment*') { throw } }
+} else { $launch=$entry }
 if (Test-Path -LiteralPath "$PSScriptRoot\shared-root") {
     $values[3]=[string[]]@($engine)
     $values[5]=$engine

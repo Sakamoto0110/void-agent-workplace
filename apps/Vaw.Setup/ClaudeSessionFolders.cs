@@ -8,9 +8,64 @@ internal sealed record ClaudeFolderReport(string Summary, string Details, bool W
     internal DateTimeOffset Observed { get; } = DateTimeOffset.Now;
 }
 
-internal static class ClaudeSessionFolders
+internal static partial class ClaudeSessionFolders
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+
+    internal static Guid? VerifyNative(Guid desktop, string root, string[] projects, string environment) =>
+        CheckNative(desktop, null, root, projects, environment).CliId;
+
+    internal static ClaudeFolderReport InspectNative(Guid desktop, Guid cliId, string root, string[] projects, string environment) =>
+        CheckNative(desktop, cliId, root, projects, environment).Report;
+
+    private sealed record NativeFolders(Guid CliId, string[] Folders);
+
+    // A native environment must list every repository explicitly, even inside the
+    // workspace. Only report paths from the trusted pairing, never unknown additions.
+    private static (Guid? CliId, ClaudeFolderReport Report) CheckNative(Guid desktop, Guid? expectedCli,
+        string root, string[] projects, string environment)
+    {
+        try
+        {
+            root = Absolute(root);
+            var wanted = projects.Select(Absolute).ToHashSet(Paths);
+            if (wanted.Count == 0 || wanted.Count != projects.Length || wanted.Contains(root) ||
+                !Regular(new DirectoryInfo(root)) || wanted.Any(path => !Regular(new DirectoryInfo(path))))
+                throw InvalidRecord();
+
+            var session = ReadRecord(desktop, record =>
+            {
+                if (!Guid.TryParseExact(environment, "D", out var id) || id == Guid.Empty ||
+                    Text(record, "startedFromEnvironmentId") != environment ||
+                    !Guid.TryParseExact(Text(record, "cliSessionId"), "D", out var cli) || cli == Guid.Empty ||
+                    (expectedCli.HasValue && expectedCli != cli) || !Paths.Equals(Absolute(Text(record, "originCwd")), root))
+                    throw InvalidRecord();
+                // A request to add a directory does not establish that Desktop granted it.
+                var folders = ParseFolders(record, desktop, native: true);
+                if (!Paths.Equals(folders[0], root)) throw InvalidRecord();
+                return new NativeFolders(cli, folders);
+            });
+            if (session == null)
+                return (null, new("Session unavailable", "No readable local record for this Claude session.", true));
+
+            var actual = session.Folders.Skip(1).ToHashSet(Paths);
+            int missing = wanted.Count(path => !actual.Contains(path));
+            int extra = actual.Count(path => !wanted.Contains(path));
+            var details = new List<string> { "Saved Claude environment verified at launch", $"Starting folder  ·  {root}" };
+            foreach (var path in wanted)
+                details.Add($"{(actual.Contains(path) ? "Additional folder" : "Missing")}  ·  {path}");
+            string summary = $"{wanted.Count - missing} of {wanted.Count} project folders";
+            if (missing > 0) summary += $"  ·  {missing} missing";
+            if (extra > 0) summary += $"  ·  {extra} extra";
+            bool warning = missing != 0 || extra != 0;
+            return (warning ? null : session.CliId, new(summary, string.Join("\n", details), warning));
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or IOException
+            or UnauthorizedAccessException or NotSupportedException)
+        {
+            return (null, new("Could not verify folders", "Check the Claude session, saved environment and workspace folders.", true));
+        }
+    }
 
     // Report only the recorded folders and verified directory layout. Neither a
     // Bridge join nor a nested path proves a separate Desktop permission.
@@ -105,29 +160,41 @@ internal static class ClaudeSessionFolders
         }
     }
 
-    private static bool Regular(DirectoryInfo directory) =>
+    internal static bool Regular(DirectoryInfo directory) =>
         (directory.Parent is not { } parent || Regular(parent)) &&
         directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
+    private static IEnumerable<DirectoryInfo> Children(DirectoryInfo directory, string pattern = "*") =>
+        Regular(directory) ? directory.EnumerateDirectories(pattern)
+            .Where(child => !child.Attributes.HasFlag(FileAttributes.ReparsePoint)) : [];
+
+    internal static IEnumerable<DirectoryInfo> Profiles()
+    {
+        if (Environment.GetEnvironmentVariable("LOCALAPPDATA") is { } local && Path.IsPathFullyQualified(local))
+            foreach (var profile in Children(new DirectoryInfo(Path.Combine(local, "Claude-Data")), "claude_*"))
+                yield return profile;
+        if (Environment.GetEnvironmentVariable("APPDATA") is { } roaming && Path.IsPathFullyQualified(roaming))
+            yield return new DirectoryInfo(Path.Combine(roaming, "Claude"));
+    }
+
+    internal static HashSet<Guid> ExistingDesktopIds()
+    {
+        var result = new HashSet<Guid>();
+        foreach (var scope in SessionDirectories())
+        foreach (var file in scope.EnumerateFiles("local_*.json"))
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name)[6..], "D", out var id))
+                result.Add(id);
+        return result;
+    }
+
+    private static IEnumerable<DirectoryInfo> SessionDirectories() =>
+        Profiles().SelectMany(profile => Children(new DirectoryInfo(Path.Combine(profile.FullName, "claude-code-sessions"))))
+            .SelectMany(account => Children(account));
+
     private static IEnumerable<string> SessionFiles(string name)
     {
-        static IEnumerable<DirectoryInfo> Children(DirectoryInfo directory, string pattern = "*") =>
-            Regular(directory) ? directory.EnumerateDirectories(pattern)
-                .Where(child => !child.Attributes.HasFlag(FileAttributes.ReparsePoint)) : [];
-
-        static IEnumerable<DirectoryInfo> Profiles()
-        {
-            if (Environment.GetEnvironmentVariable("LOCALAPPDATA") is { } local && Path.IsPathFullyQualified(local))
-                foreach (var profile in Children(new DirectoryInfo(Path.Combine(local, "Claude-Data")), "claude_*"))
-                    yield return profile;
-            if (Environment.GetEnvironmentVariable("APPDATA") is { } roaming && Path.IsPathFullyQualified(roaming))
-                yield return new DirectoryInfo(Path.Combine(roaming, "Claude"));
-        }
-
         // Enumerate only the two account levels. Never scan session contents to find a match.
-        foreach (var profile in Profiles())
-        foreach (var account in Children(new DirectoryInfo(Path.Combine(profile.FullName, "claude-code-sessions"))))
-        foreach (var scope in Children(account))
+        foreach (var scope in SessionDirectories())
         {
             var file = new FileInfo(Path.Combine(scope.FullName, name));
             if (file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint)) yield return file.FullName;
@@ -174,7 +241,7 @@ internal static class ClaudeSessionFolders
         }
     }
 
-    private static string[] ParseFolders(JsonElement record, Guid session)
+    private static string[] ParseFolders(JsonElement record, Guid session, bool native = false)
     {
         if (session == Guid.Empty || Text(record, "recordKind") != "ccd" ||
             Text(record, "sessionId") != $"local_{session:D}")
@@ -184,11 +251,20 @@ internal static class ClaudeSessionFolders
             throw InvalidRecord();
 
         var folders = new HashSet<string>(Paths);
-        foreach (var field in new[] { "startAddedFolders", "requestedAdditionalFolders" })
-            foreach (var folder in Entries(record, field))
+        foreach (var folder in Entries(record, "startAddedFolders"))
+            folders.Add(Absolute(Text(folder, "path")));
+        if (native)
+        {
+            if (!folders.SetEquals(Entries(record, "startListedFolders").Select(item => Absolute(Text(item)))))
+                throw InvalidRecord();
+        }
+        else
+        {
+            foreach (var folder in Entries(record, "requestedAdditionalFolders"))
                 folders.Add(Absolute(Text(folder, "path")));
-        foreach (var folder in Entries(record, "startListedFolders"))
-            folders.Add(Absolute(Text(folder)));
+            foreach (var folder in Entries(record, "startListedFolders"))
+                folders.Add(Absolute(Text(folder)));
+        }
 
         // Native additions are recorded as deltas, including revocations made after handoff.
         foreach (var update in Entries(record, "sessionPermissionUpdates"))
@@ -234,7 +310,7 @@ internal static class ClaudeSessionFolders
         return value.ValueKind == JsonValueKind.String ? value.GetString()! : throw InvalidRecord();
     }
 
-    private static string Absolute(string path)
+    internal static string Absolute(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.Any(char.IsControl) || path.IndexOfAny(['"', '*', '?', '|', '<', '>']) >= 0 ||
             path.AsSpan(2).Contains(':') || path.StartsWith(@"\\.\", StringComparison.Ordinal))

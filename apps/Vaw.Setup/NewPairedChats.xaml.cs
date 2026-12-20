@@ -86,7 +86,7 @@ public partial class NewPairedChats : UserControl
             workspace ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceNotice.Visibility = workspace ? Visibility.Visible : Visibility.Collapsed;
         FolderHint.Text = workspace
-            ? "Claude uses the workspace root. For separate folder entries, start in one project and include the others."
+            ? "VAW selects or creates a Local Claude environment and checks all project folders before starting either chat."
             : "Keep Claude Desktop open while Setup checks the session folders.";
         if (!workspace)
         {

@@ -156,17 +156,57 @@ internal sealed partial class BridgeWindow
             feedback.Text = "Checking Codex and Claude Code sign-in…";
             await PairedChatLauncher.CheckSignInAsync(clients.Codex, clients.Claude, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
-            feedback.Text = $"Creating “{title}” and verifying both Bridge connections…";
+            ClaudeWorkspace? prepared = null;
+            if (startAtWorkspaceRoot)
+            {
+                feedback.Text = $"Checking the Claude environment and {roots.Length} project folders…";
+                try
+                {
+                    prepared = await Task.Run(() => ClaudeDesktop.PrepareEnvironmentAsync(target.Root, roots, true, cancel.Token));
+                }
+                catch (Exception) when (!cancel.IsCancellationRequested)
+                {
+                    if (!ConfirmClaudeEnvironment(target.Root, roots))
+                    {
+                        feedback.Text = "Canceled. No chats or invitation were created.";
+                        return;
+                    }
+                    feedback.Text = "Rechecking the saved Claude environment…";
+                    try
+                    {
+                        prepared = await Task.Run(() => ClaudeDesktop.PrepareEnvironmentAsync(target.Root, roots, false, cancel.Token));
+                    }
+                    catch (Exception) when (!cancel.IsCancellationRequested)
+                    {
+                        throw new InvalidOperationException("Could not verify the selected Local environment and every project folder. No chats were created.");
+                    }
+                }
+                cancel.Token.ThrowIfCancellationRequested();
+                var refreshed = await client.RequestAsync("list").WaitAsync(cancel.Token);
+                if (!CompleteWorkspace(refreshed.Items("activations").Select(Installation.From).ToArray(), roots))
+                    throw new InvalidOperationException("Workspace membership changed. No chats were created.");
+            }
+            feedback.Text = prepared == null ? $"Creating “{title}” and verifying both Bridge connections…" :
+                $"Verified {roots.Length} folders. Creating “{title}”… Keep Claude open and check for a Bridge approval.";
             var launch = await Task.Run(() => PairedChatLauncher.LaunchAsync(client.Runtime, target.Id, target.Root, roots,
                 codex.Root, claude.Root, title, keep, days, clients.Codex, clients.Claude, PackagedExecutable,
-                cancel.Token, fullWorkspace, startAtWorkspaceRoot));
+                cancel.Token, fullWorkspace, startAtWorkspaceRoot, prepared));
             confirmed = true;
             preferredPair = launch.PairId;
             invitation.Clear();
             SelectProjects(roots);
             newChats.ChatName.Clear();
             if (!cancel.IsCancellationRequested)
+            {
+                bool named = true;
+                if (prepared != null && launch.NativeClaude is { } native)
+                {
+                    feedback.Text = "Paired. Setting the Claude session name…";
+                    named = await Task.Run(() => ClaudeDesktop.NameNewSessionAsync(prepared, native.DesktopId, title, cancel.Token));
+                }
                 await OpenSavedChatsAsync(launch, clients.Claude, cancel.Token);
+                if (!named) feedback.Text += " Claude could not confirm the requested chat name.";
+            }
             else feedback.Text = "Paired. Use Reopen chats to open the saved sessions.";
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
