@@ -53,3 +53,22 @@ $record.startListedFolders = @()
 $record.cliSessionId = [guid]::NewGuid().ToString()
 Assert-InvalidRecord
 'PASS Desktop session roots, duplicate entries, additions, removals, path drift and identity checks'
+
+# Claude's folder picker attaches child folders to the prompt. Classify them
+# before touching the composer. These are existing folders in the test checkout.
+$missing = $reader.GetMethod('Missing', [Reflection.BindingFlags]'NonPublic,Static')
+$apps = [IO.Path]::GetDirectoryName($PSScriptRoot)
+$workspace = [IO.Path]::GetDirectoryName($apps)
+$children = [string[]]@('Vaw.Setup','Vaw.Setup.Tests','Vaw.Bridge','Vaw.Deployment' |
+    ForEach-Object { [IO.Path]::Combine($apps, $_) })
+$other = [IO.Path]::Combine($workspace,'docs')
+$all = [string[]](@($apps) + $children)
+$pending = $missing.Invoke($null, @($apps,$all,[string[]]@($apps)))
+if ($pending.Length) { throw 'The picker would attach a workspace member to the prompt' }
+$pending = $missing.Invoke($null, @($workspace,[string[]](@($workspace)+$children),[string[]]@($workspace)))
+if ($pending.Length) { throw 'Nested repositories must be covered by the verified workspace' }
+$pending = $missing.Invoke($null, @($apps,[string[]]($all + $other),[string[]]@($apps)))
+if ($pending.Length -ne 1 -or $pending[0] -ne $other) { throw 'An external folder needs a separate grant' }
+$pending = $missing.Invoke($null, @($children[0],$children,[string[]]@($children[0])))
+if ($pending.Length -ne 3 -or $pending -notcontains $children[1]) { throw 'Sibling paths with a common prefix are independent' }
+'PASS Workspace children require no picker, while external directories and sibling repositories still do'

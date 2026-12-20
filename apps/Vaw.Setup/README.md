@@ -348,7 +348,9 @@ Claude Code receives the additional folders through `--add-dir`. The
 resumes by session ID. Leave that session visible and the composer empty.
 Setup checks the matching local session record in read-only mode and uses
 Claude's [Add folder](https://code.claude.com/docs/en/desktop#add-folders-to-a-session)
-picker for any missing folders. The picker integration recognizes English
+picker only for missing folders outside the working directory. For a member
+already under the verified session directory, Setup checks the directory
+without attaching it to the composer. The picker integration recognizes English
 and Brazilian Portuguese on Windows. It targets the exact conversation
 and owned dialog, leaves trust prompts to the user and checks the saved
 session folders again. A client UI or metadata change may require manual

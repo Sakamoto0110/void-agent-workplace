@@ -7,6 +7,32 @@ internal static class ClaudeSessionFolders
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
+    // Adding a child of the active cwd in Claude Desktop inserts a prompt
+    // attachment. Only independent folders need a session permission.
+    internal static string[] Missing(string root, string[] expected, string[] current)
+    {
+        var wanted = expected.ToHashSet(Paths);
+        if (!current.Contains(root, Paths) || !wanted.Contains(root) || !wanted.IsSupersetOf(current))
+            throw new InvalidOperationException("Check the Claude starting folder and session folders.");
+        return expected.Except(current, Paths).Where(path => !InsideWorkingDirectory(root, path)).ToArray();
+    }
+
+    private static bool InsideWorkingDirectory(string root, string path)
+    {
+        string relative = Path.GetRelativePath(root, path);
+        if (Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)) return false;
+
+        // A junction or symlink can point outside the apparent workspace.
+        for (var directory = new DirectoryInfo(path); directory != null; directory = directory.Parent)
+        {
+            if (!directory.Exists || directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidOperationException("Cannot verify a missing or linked workspace folder.");
+            if (Paths.Equals(directory.FullName, Path.TrimEndingDirectorySeparator(root))) return true;
+        }
+        throw new InvalidOperationException("Cannot verify the workspace folder.");
+    }
+
     internal static string[]? Read(Guid session, string root)
     {
         try

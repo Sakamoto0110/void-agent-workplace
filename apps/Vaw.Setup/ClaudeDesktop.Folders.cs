@@ -24,21 +24,20 @@ internal static partial class ClaudeDesktop
             var current = ClaudeSessionFolders.Read(session, root);
             if (current != null)
             {
-                if (!expected.IsSupersetOf(current))
-                    throw new InvalidOperationException("Claude has folders outside this pairing. Review the session.");
-                if (expected.SetEquals(current))
+                string[] missing = ClaudeSessionFolders.Missing(root, roots, current);
+                if (missing.Length == 0)
                 {
                     checkAccess();
                     return;
                 }
                 if (!submitted && FindSession(session) is { } chat)
                 {
-                    string[] missing = expected.Except(current, StringComparer.OrdinalIgnoreCase).ToArray();
                     CheckReady(chat);
                     checkAccess();
                     await OpenFolderMenuAsync(chat, token);
                     await ChooseFoldersAsync(chat, missing, checkAccess, token);
                     submitted = true;
+                    timer.Restart();
                 }
             }
             await Task.Delay(250, token);

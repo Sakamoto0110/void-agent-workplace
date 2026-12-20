@@ -180,7 +180,7 @@ internal static class PairedChatLauncher
         if (failures.Count != 0)
             return $"Paired. Could not confirm {string.Join(" and ", failures)}. Check the apps and use Reopen chats.";
         if (launch.WorkspaceRoot != null)
-            return $"Paired at the workspace root. Claude confirmed all {roots.Length} member folders.";
+            return $"Both chats start in {Path.GetFileName(scopeRoot)}. The Bridge covers {roots.Length} repositories.";
         return roots.Length == 1 ? "Paired. Sent both chats to the desktop apps."
             : $"Paired. Sent the thread to Codex. Claude confirmed {roots.Length} session folders.";
     }
