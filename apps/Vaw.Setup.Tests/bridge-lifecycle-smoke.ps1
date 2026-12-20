@@ -5,8 +5,9 @@ param([Parameter(Mandatory)][string]$AssemblyPath, [string]$RenderDirectory)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework
 $asm=[Reflection.Assembly]::LoadFrom($AssemblyPath)
-$app=[Vaw.Setup.App]::new()
-$app.InitializeComponent()
+# Pump the test dispatcher without running the real Setup startup handler.
+$theme=Get-Content -LiteralPath "$PSScriptRoot/../Vaw.Setup/App.xaml" -Raw
+$app=[Windows.Markup.XamlReader]::Parse($theme.Replace('x:Class="Vaw.Setup.App"',''))
 $owner=[Windows.Window]::new()
 $owner.ShowActivated=$false
 $owner.ShowInTaskbar=$false

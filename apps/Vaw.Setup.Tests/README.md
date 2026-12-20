@@ -81,6 +81,7 @@ python -B apps/Vaw.Setup.Tests/protocol-smoke.py $bridge $helper --scratch $scra
 python -B apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.py $bridge $helper --previous $prior --scratch $scratch
 python -B apps/Vaw.Setup.Tests/paired-chat-smoke.py $assembly $bridge --scratch $scratch
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.ps1 -AssemblyPath $assembly -RenderDirectory "$scratch/bridge-layout"
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-agent-sync.ps1 -AssemblyPath $assembly -BridgePath $bridge
 & $shell -NoProfile -File apps/Vaw.Setup.Tests/bridge-extension-smoke.ps1 -AssemblyPath $assembly -BridgeExecutable $bridge -Scratch "$scratch/extension"
 & $shell -NoProfile -File tests/Recovery/BridgeMaintenance.Tests.ps1 -SetupAssembly $assembly -Bridge $bridge -Fixture "$scratch/maintenance"
 ~~~
@@ -92,3 +93,10 @@ the next client receives the unread request. The launcher test uses CLI doubles
 with isolated user data. The STA tests exercise WPF controls without an
 interactive desktop or real chats. The Desktop bundle test extracts the binary
 and verifies tool discovery, without installing it into a user profile.
+
+The agent synchronization test keeps the Bridge offscreen and starts two
+stdio servers against a temporary repository and database. The actual timer
+must detect invitations, participants, an active wait, a complete exchange
+and closure by the agent without losing the selected pairing. It also
+exercises the main window polling methods and checks that changing the
+status text preserves the existing MCP card and menu availability.
