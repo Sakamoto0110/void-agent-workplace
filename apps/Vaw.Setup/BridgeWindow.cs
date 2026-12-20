@@ -17,7 +17,8 @@ internal sealed partial class BridgeWindow : Window
     private readonly ListBox projects = new() { Height = 85 };
     private readonly ListBox pairs = new() { DisplayMemberPath = nameof(PairRow.Label), Visibility = Visibility.Collapsed };
     private readonly ListHeightGrip pairGrip = new();
-    private readonly ListBox claudeChats = new() { Height = 72, DisplayMemberPath = nameof(ClaudeChat.Label) };
+    private readonly ListBox claudeChats = new()
+        { Height = 72, DisplayMemberPath = nameof(ClaudeChat.Label), IsSynchronizedWithCurrentItem = false };
     private readonly TextBlock state = new() { Margin = new Thickness(0, 3, 0, 4), Text = "Loading pairings…" };
     private readonly TextBlock codexStatus = new();
     private readonly TextBlock claudeStatus = new();
@@ -42,6 +43,7 @@ internal sealed partial class BridgeWindow : Window
     private readonly Button createInvitation;
     private readonly Button copyInvitation;
     private readonly Button copyTest;
+    private readonly Button findChats;
     private readonly Button link;
     private bool closed;
     private bool polling;
@@ -75,12 +77,14 @@ internal sealed partial class BridgeWindow : Window
         FontSize = 14;
         Style = (Style)owner.FindResource(typeof(Window));
         sendPing = Button("Send ping", () => RunAsync(SendDesktopPingAsync));
+        sendPing.ToolTip = "Test the selected pairing. An open linked chat may also pick up older requests.";
         endPair = Button("End pairing", () => RunAsync(EndPairAsync));
         endPair.ToolTip = "Permanently close the selected pairing for both chats.";
         reload = Button("Refresh", () => RunAsync(LoadAsync));
         createInvitation = Button("Create invitation", () => RunAsync(CreatePairAsync));
         copyInvitation = Button("Copy chat invitation", () => RunAsync(CopyInvitationAsync));
         copyTest = Button("Copy round-trip test", () => RunAsync(CopyTestAsync));
+        findChats = Button("Find open Claude chats", () => RunAsync(DiscoverClaudeAsync));
         link = Button("Link and test selected chat", () => RunAsync(LinkClaudeAndTestAsync));
 
         var layout = new DockPanel { Margin = new Thickness(18, 14, 18, 12) };
@@ -203,12 +207,12 @@ internal sealed partial class BridgeWindow : Window
         desktop.Children.Add(claudeChats);
         var desktopActions = new WrapPanel();
         claudeChats.Margin = new Thickness(0, 0, 0, 6);
-        desktopActions.Children.Add(Button("Find open Claude chats", () => RunAsync(DiscoverClaudeAsync)));
+        desktopActions.Children.Add(findChats);
         claudeChats.SelectionChanged += (_, _) => UpdateProjectSelection();
         desktopActions.Children.Add(link);
         desktop.Children.Add(desktopActions);
         connection.Children.Add(Section("Claude Desktop conversation",
-            "Find an open Claude chat, then send an invitation and test its reply.", desktop));
+            "Find unpaired Claude Code chats in the selected folders. Use Pairings above for linked chats.", desktop));
         historyPanel.Children.Add(historyDetails);
         var actions = new WrapPanel();
         actions.Children.Add(copyTest);
@@ -417,17 +421,45 @@ internal sealed partial class BridgeWindow : Window
         int.TryParse(retention.Text, out int days) && days is >= 1 and <= 3650
             ? days : throw new InvalidOperationException("Enter a retention period of 1 to 3650 whole days in History.");
 
+    private void ClearClaudeChats()
+    {
+        claudeChats.ItemsSource = null;
+        claudeChats.Visibility = Visibility.Collapsed;
+    }
+
+    private string? ConversationWorkspace(IReadOnlyList<string> roots) =>
+        offeredWorkspace != null && SameProjects(roots, projects.Items.Cast<string>().ToArray())
+            ? offeredWorkspace : null;
+
+    private bool MatchesConversation(ClaudeChat chat, IReadOnlyList<string> roots, string? workspace, string? pair = null) =>
+        ClaudeSessionFolders.Match(chat.Conversation, roots, workspace) is { } identity &&
+        store.DesktopAvailable(chat.Conversation, identity.Session, identity.CliSession, pair);
+
     private async Task DiscoverClaudeAsync()
     {
-        string? selected = (claudeChats.SelectedItem as ClaudeChat)?.Conversation;
-        var candidates = await Task.Run(ClaudeDesktop.Discover);
+        ClearClaudeChats();
+        var roots = SelectedProjects();
+        var workspace = await VerifyConversationWorkspaceAsync(roots);
         if (closed) return;
+        var candidates = await Task.Run(() => ClaudeDesktop.Discover()
+            .Where(chat => MatchesConversation(chat, roots, workspace)).ToArray());
+        if (closed || !SameProjects(roots, ProjectSelection())) return;
         claudeChats.ItemsSource = candidates;
-        claudeChats.Visibility = candidates.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        claudeChats.SelectedItem = candidates.FirstOrDefault(chat => chat.Conversation == selected);
-        feedback.Text = candidates.Count == 0
-            ? "Open the desired conversation in Claude Desktop, then search again."
+        claudeChats.SelectedIndex = -1;
+        claudeChats.Visibility = candidates.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        feedback.Text = candidates.Length == 0
+            ? "No unpaired chats verified for these folders. Open a matching Claude Code chat or use Manual pairing."
             : "Select the Claude conversation that should receive the invitation.";
+    }
+
+    private async Task<string?> VerifyConversationWorkspaceAsync(IReadOnlyList<string> roots)
+    {
+        var workspace = ConversationWorkspace(roots);
+        if (workspace == null) return null;
+        var listing = await client.RequestAsync("list");
+        if (!CompleteWorkspace(listing.Items("activations").Select(Installation.From).ToArray(), roots))
+            throw new InvalidOperationException("The workspace changed. Refresh and select the repositories again.");
+        return workspace;
     }
 
     private async Task LinkClaudeAndTestAsync()
@@ -435,16 +467,19 @@ internal sealed partial class BridgeWindow : Window
         if (claudeChats.SelectedItem is not ClaudeChat chat)
             throw new InvalidOperationException("Select an open Claude Desktop conversation.");
         var roots = SelectedProjects();
-        await Task.Run(() => ClaudeDesktop.CheckReady(chat));
+        ClearClaudeChats();
+        var workspace = await VerifyConversationWorkspaceAsync(roots);
         if (closed) return;
-        if (pairs.SelectedItem is PairRow { Pair: { Enabled: true, Claude: not null } current } &&
-            SameProjects(current.Projects, roots) &&
-            await Task.Run(() => store.GetDesktopLink(target.Id, current.Id)) is { } existing &&
-            existing.Conversation == chat.Conversation)
+        void VerifyTarget(string? pair)
         {
-            await SendDesktopPingAsync();
-            return;
+            if (!MatchesConversation(chat, roots, workspace, pair))
+                throw new InvalidOperationException("The chat, its folders or its pairing changed. Find open Claude chats again.");
         }
+        await Task.Run(() =>
+        {
+            VerifyTarget(null);
+            ClaudeDesktop.CheckReady(chat);
+        });
         if (closed) return;
         Invitation invite = await CreateInvitationAsync(roots);
         var link = new DesktopLink(chat.Conversation, Guid.NewGuid());
@@ -454,7 +489,11 @@ internal sealed partial class BridgeWindow : Window
             Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, invite.Id, link));
             if (closed) throw new OperationCanceledException();
             string prompt = SetupPrompt(link.Chat, roots, request, invite.Code);
-            bool submitted = await Task.Run(() => ClaudeDesktop.Send(chat, prompt));
+            bool submitted = await Task.Run(() =>
+            {
+                VerifyTarget(invite.Id);
+                return ClaudeDesktop.Send(chat, prompt);
+            });
             if (closed) return;
             preferredPair = invite.Id;
             invitation.Text = invite.Code;
@@ -477,7 +516,8 @@ internal sealed partial class BridgeWindow : Window
         if (closed) return;
         Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, pair.Id));
         DesktopLink? link = await Task.Run(() => store.GetDesktopLink(target.Id, pair.Id));
-        feedback.Text = "Ping queued. Diagnostics shows when Claude receives it.";
+        feedback.Text = pair.ClaudeListening ? "Ping queued. Diagnostics shows when Claude receives it."
+            : "Ping queued. No Claude listener was observed. Older requests may arrive first.";
         if (link is not null && !closed)
         {
             ClaudeChat? open = (await Task.Run(ClaudeDesktop.Discover)).FirstOrDefault(chat => chat.Conversation == link.Conversation);
@@ -485,7 +525,14 @@ internal sealed partial class BridgeWindow : Window
             {
                 try
                 {
-                    bool submitted = await Task.Run(() => ClaudeDesktop.Send(open, SetupPrompt(link.Chat, pair.Projects, request, null)));
+                    var workspace = await VerifyConversationWorkspaceAsync(pair.Projects);
+                    if (closed) return;
+                    bool submitted = await Task.Run(() =>
+                    {
+                        if (!MatchesConversation(open, pair.Projects, workspace, pair.Id))
+                            throw new InvalidOperationException("Could not verify this chat's scope. No prompt sent.");
+                        return ClaudeDesktop.Send(open, SetupPrompt(link.Chat, pair.Projects, request, null));
+                    });
                     feedback.Text = submitted ? $"Ping queued. Asked {open.Title} to listen."
                         : "Ping queued. Claude Desktop reported an uncertain prompt submission.";
                 }

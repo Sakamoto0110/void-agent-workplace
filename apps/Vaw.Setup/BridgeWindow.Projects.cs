@@ -62,6 +62,7 @@ internal sealed partial class BridgeWindow
         projects.ItemTemplate = new DataTemplate { VisualTree = check };
         projects.SelectionChanged += (_, _) =>
         {
+            ClearClaudeChats();
             invitation.Clear();
             UpdateProjectSelection();
         };
@@ -112,10 +113,13 @@ internal sealed partial class BridgeWindow
         bool ready = !closed && !stale && !working;
         enabled.IsEnabled = ready;
         access.IsEnabled = !stale;
-        bool canInvite = ready && enabled.IsChecked == true && selected.Length > 0 &&
+        bool allowed = !stale && enabled.IsChecked == true && selected.Length > 0 &&
             selected.All(root => memberAccess.GetValueOrDefault(root));
+        if (!allowed && claudeChats.ItemsSource != null) ClearClaudeChats();
+        bool canInvite = ready && allowed;
         if (ready && selected.Length > 0 && !canInvite) selectionCount.Text += "  ·  Access blocked";
         createInvitation.IsEnabled = canInvite;
+        findChats.IsEnabled = canInvite;
         link.IsEnabled = canInvite && claudeChats.SelectedItem is ClaudeChat;
         copyInvitation.IsEnabled = canInvite && pair != null && pair.Id == preferredPair && CanCopy(pair) &&
             !string.IsNullOrEmpty(invitation.Text) && SameProjects(pair.Projects, selected);

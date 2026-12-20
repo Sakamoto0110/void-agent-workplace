@@ -94,12 +94,15 @@ internal sealed class McpControlPanel : ScrollViewer
         int read = history.Count(row => row.Read is not null && row.Replied is null);
         int replied = history.Count(row => row.Replied is not null && row.Collected is null);
         int complete = history.Count(row => row.Collected is not null);
-        string state = pair.Closed ? "Pairing closed" : pair.Expired ? "Invitation expired" :
-            pair.Starting ? "Starting chats" : !pair.Enabled ? "Access blocked" :
-            pair.Codex is null || pair.Claude is null ? "Awaiting a participant" : "Both chats joined";
-        activity.Text = $"{state}\n" +
-            $"Codex · {(pair.CodexListening ? "Listening" : Timestamp(pair.CodexSeen))}\n" +
-            $"Claude · {(pair.ClaudeListening ? "Listening" : Timestamp(pair.ClaudeSeen))}\n" +
+        string? inactive = BridgePresence.Inactive(pair);
+        string Participant(string name, string? chat, bool listening, string? seen)
+        {
+            string state = inactive ?? BridgePresence.Role(chat != null, listening);
+            string contact = seen == null ? "" : $"  ·  Last contact {Timestamp(seen)}";
+            return $"{name}  ·  {state}{contact}\n";
+        }
+        activity.Text = Participant("Codex", pair.Codex, pair.CodexListening, pair.CodexSeen) +
+            Participant("Claude", pair.Claude, pair.ClaudeListening, pair.ClaudeSeen) +
             $"{queued} queued  ·  {read} awaiting reply  ·  {replied} replies waiting for read  ·  {complete} complete  ·  {failures} recent errors";
     }
 

@@ -263,9 +263,9 @@ groups and Claude environments remain independent of the authorized Git roots.
 | State | Next step |
 | --- | --- |
 | Starting chats | Wait for both initial joins and the launch confirmation. Messages are blocked until then. |
-| Waiting for a participant | Use the same invitation before it expires. A manual invitation lasts 15 minutes. |
-| Joined | The identity is saved. Reopen the conversation and ask it to listen if needed. |
-| Listening | A wait is in progress. A lost process can leave this indicator visible for up to six seconds, plus the panel refresh interval. |
+| Not joined | Use the same invitation before it expires. A manual invitation lasts 15 minutes. |
+| ○ Paired only | The identity is saved. Setup observed no active wait for this side. Open the chat and ask it to listen when needed. |
+| ● Listening | The chat was waiting for Bridge traffic at the time shown under Pairings. A lost process can leave this indicator visible for up to six seconds, plus the panel refresh interval. |
 | Access blocked | Check the installation, selected member permissions and owner policy. **Refresh** forces a new check. |
 | Invitation expired | Close the incomplete row and issue a fresh invitation. A completed join survives expiry. |
 | Closed | The connection has ended for both participants. Use a new invitation to pair again. |
@@ -375,14 +375,20 @@ for reopening.
 
 ### Link existing conversations
 
-Choose **Find open Claude chats**. Select the destination and
-choose **Link and test selected chat** to send an invitation and an ACK request
-to that Claude Desktop conversation. Open a conversation with the VAW Bridge
-MCP tools loaded and an empty composer. Setup checks the conversation again
-at dispatch.
+Select the invitation repositories and choose **Find open Claude chats**.
+Setup shows unpaired Claude Code conversations whose verified starting folder
+and additional folders belong to that selection. A chat at the workspace root
+requires the full set of registered repositories. Changing the selection clears
+the results. Use **Manual pairing** for chats without verifiable local folders.
 
-**Send ping** queues another test for the selected pairing. For a chat linked
-from Setup, it also asks the same open Claude conversation to listen. The
+Select a destination explicitly, even if there is only one result. Choose
+**Link and test selected chat** to send an invitation and an ACK request.
+The chat needs the VAW Bridge MCP tools and an empty composer. Setup checks
+the conversation, folders and pairing again before sending.
+
+**Send ping** queues another test for the selected pairing. Older queued
+requests can arrive first. For a chat linked from Setup, it also asks the
+same open Claude conversation to listen if its scope still matches. The
 diagnostics identify Setup as the author and show whether Claude returned
 the expected ACK. Use **Manual pairing → Create invitation → Copy chat
 invitation** to share the code and all eligible paths with the chats. Each
@@ -469,6 +475,8 @@ pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-packa
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -AdjustSelection
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -Management
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder> --diagnostics-ui
+pwsh -STA -File ./apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.ps1 -AssemblyPath <setup-build>/Vaw.Setup.dll
+pwsh -STA -File ./apps/Vaw.Setup.Tests/bridge-agent-sync.ps1 -AssemblyPath <setup-build>/Vaw.Setup.dll -BridgePath <portable-package-folder>/bridge/Vaw.Bridge.exe
 ```
 
 This uses disposable repositories and real MCP processes with test peers.

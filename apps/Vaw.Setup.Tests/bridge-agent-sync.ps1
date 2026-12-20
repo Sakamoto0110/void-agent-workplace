@@ -104,6 +104,56 @@ function Send-AgentTool($Peer,[int]$Id,[string]$Name,[hashtable]$Parameters){
     Send-AgentRequest $Peer @{id=$Id;method='tools/call';params=@{name=$Name;arguments=$Parameters}}
 }
 
+function Test-DesktopScopes([bool]$Joined) {
+    $oldLocal,$oldRoaming=$env:LOCALAPPDATA,$env:APPDATA
+    try {
+        $env:LOCALAPPDATA=$env:APPDATA=Join-Path $base 'profile'
+        $sessions=[IO.Directory]::CreateDirectory("$env:APPDATA\Claude\claude-code-sessions\user\account")
+        $workspace=[IO.Directory]::CreateDirectory("$base\SampleWorkspace").FullName
+        $member=[IO.Directory]::CreateDirectory("$workspace\Sample").FullName
+        $sibling=[IO.Directory]::CreateDirectory("$workspace\Other").FullName
+        $desktopId=[guid]::NewGuid()
+        $path=Join-Path $sessions.FullName "local_$desktopId.json"
+        $url="https://claude.ai/epitaxy/local_$desktopId"
+        $chat=[Activator]::CreateInstance($asm.GetType('Vaw.Setup.ClaudeChat'),@(0,[IntPtr]::Zero,$url,'Sample'))
+        $match=$windowType.GetMethod('MatchesConversation',$flags)
+        function Assert-ChatScope([bool]$Expected,[string[]]$Roots,$WorkspaceRoot=$null,$Pair=$null) {
+            if ($match.Invoke($window,@($chat,$Roots,$WorkspaceRoot,$Pair)) -ne $Expected) {
+                throw "Unexpected Desktop candidate for $Roots and workspace '$WorkspaceRoot'"
+            }
+        }
+        function Set-ChatFolders([string]$Root,[string[]]$Extra=@()) {
+            $metadata=@{sessionId="local_$desktopId";cliSessionId=$right;recordKind='ccd'
+                originCwd=$Root;cwd=$Root;startListedFolders=$Extra}
+            [IO.File]::WriteAllText($path,($metadata|ConvertTo-Json -Compress))
+        }
+        Assert-ChatScope $false @($repo)
+        Set-ChatFolders $repo
+        Assert-ChatScope (!$Joined) @($repo)
+        if ($Joined) {
+            Assert-ChatScope $true @($repo) $null $invite.Id
+            Assert-ChatScope $false @($member,$sibling) $workspace $invite.Id
+            return
+        }
+        Set-ChatFolders $workspace
+        Assert-ChatScope $false @($repo)
+        Assert-ChatScope $false @($member)
+        Assert-ChatScope $true @($member,$sibling) $workspace
+        Set-ChatFolders $member @($sibling)
+        Assert-ChatScope $false @($member)
+        Assert-ChatScope $true @($member,$sibling)
+        Set-ChatFolders $member @($repo)
+        Assert-ChatScope $false @($member,$sibling) $workspace
+        Set-ChatFolders $repo
+        $copy=[IO.Directory]::CreateDirectory("$env:APPDATA\Claude\claude-code-sessions\user\duplicate")
+        [IO.File]::Copy($path,(Join-Path $copy.FullName "local_$desktopId.json"))
+        Assert-ChatScope $false @($repo)
+        'PASS Project, workspace root, subset, extra folders, metadata drift and duplicate Desktop identities'
+    } finally {
+        $env:LOCALAPPDATA,$env:APPDATA=$oldLocal,$oldRoaming
+    }
+}
+
 try {
     [void][IO.Directory]::CreateDirectory("$runtime/scripts")
     [IO.File]::WriteAllText("$runtime/vaw.ps1",'')
@@ -152,19 +202,23 @@ if($ScopeId -cne 'sample' -or $ScopeRoot -ne $repo -or $ProjectRoot -ne $repo){e
     $claude=Start-AgentPeer claude
     $left=[guid]::NewGuid().ToString()
     $right=[guid]::NewGuid().ToString()
+    Test-DesktopScopes $false
     Send-AgentTool $codex 2 bridge_connect @{chat=$left;worktree=$repo;code=$invite.Code}
     [void](Receive-AgentRequest $codex 2)
-    Test-AgentNavigation 'Codex joined  ·  Claude not joined' $true
+    Test-AgentNavigation 'Codex paired only  ·  Claude not joined' $true
     Send-AgentTool $claude 2 bridge_connect @{chat=$right;worktree=$repo;code=$invite.Code}
     [void](Receive-AgentRequest $claude 2)
+    Test-DesktopScopes $true
+    'PASS Active Claude identity excluded from invitations and retained for its own matching pair'
     Send-AgentTool $claude 3 bridge_wait @{chat=$right;waitSeconds=45}
     Wait-BridgeUi 'listener' {
-        (Read-BridgeControl codexStatus).Text -like '*Joined*Sample*' -and
+        (Read-BridgeControl codexStatus).Text -like '*Paired only*Sample*' -and
         (Read-BridgeControl claudeStatus).Text -like '*Listening*Sample*' -and
+        $list.SelectedItem.Label -like 'Codex paired only  ·  Claude listening*' -and
         $list.SelectedItem.Pair.Id -eq $invite.Id -and (Read-BridgeControl sendPing).IsEnabled
     }
     'PASS External joins and active Claude listener visible from the real timer'
-    Test-AgentNavigation 'Codex joined  ·  Claude listening' $true
+    Test-AgentNavigation 'Codex paired only  ·  Claude listening' $true
     $request=[guid]::NewGuid().ToString()
     Send-AgentTool $codex 3 bridge_ask @{chat=$left;requestId=$request;message='test';waitSeconds=0}
     if((Receive-AgentRequest $codex 3).state -ne 'pending'){throw 'Send was not queued'}
@@ -178,10 +232,11 @@ if($ScopeId -cne 'sample' -or $ScopeRoot -ne $repo -or $ProjectRoot -ne $repo){e
         $list.Items.Count -eq 3 -and $list.SelectedItem.Pair.Id -eq $invite.Id -and
         $diagnostics.FindName('TraceId').Text -eq $request -and
         $diagnostics.FindName('TraceStatus').Text -eq 'Round trip complete' -and
-        (Read-BridgeControl claudeStatus).Text -like '*Joined*Sample*'
+        $list.SelectedItem.Label -like 'Codex paired only  ·  Claude paired only*' -and
+        (Read-BridgeControl claudeStatus).Text -like '*Paired only*Sample*'
     }
     'PASS Reply trace and idle chat state synchronized while a third pairing arrived'
-    Test-AgentNavigation 'Codex joined  ·  Claude joined' $true
+    Test-AgentNavigation 'Codex paired only  ·  Claude paired only' $true
     Send-AgentTool $claude 5 bridge_leave @{chat=$right}
     if((Receive-AgentRequest $claude 5).state -ne 'disconnected'){throw 'Agent did not close the pair'}
     Wait-BridgeUi 'agent closed pairing' {
@@ -193,6 +248,23 @@ if($ScopeId -cne 'sample' -or $ScopeRoot -ne $repo -or $ProjectRoot -ne $repo){e
     'PASS Agent closure disabled actions on the original pairing without manual refresh'
     Test-AgentNavigation 'No joined chats' $false
     'PASS Main menu and MCP card tracked one join, listening, idle and closure without replacing the card'
+    # Desktop links use a generated Bridge UUID, independent of either native ID.
+    $desktop=[guid]::NewGuid()
+    $url="https://claude.ai/epitaxy/local_$desktop"
+    $link=[Activator]::CreateInstance($asm.GetType('Vaw.Bridge.DesktopLink'),@($url,[guid]::NewGuid()))
+    $available=$admin.GetType().GetMethod('DesktopAvailable',$flags)
+    [void]$admin.QueueDesktopProbe('sample',$repo,$other.Id,$link)
+    if($available.Invoke($admin,@($url,$desktop,[guid]$right,$null)) -or
+        !$available.Invoke($admin,@($url,$desktop,[guid]$right,$other.Id)) -or
+        $available.Invoke($admin,@($url,$desktop,[guid]$right,$invite.Id))) {
+        throw 'A Desktop link was reusable outside its pairing'
+    }
+    $admin.Revoke('sample',$other.Id)
+    if(!$available.Invoke($admin,@($url,$desktop,[guid]$right,$null)) -or
+        $available.Invoke($admin,@($url,$desktop,[guid]$right,$other.Id))) {
+        throw 'A closed Desktop link can still dispatch a prompt or blocks a fresh invitation'
+    }
+    'PASS URL-backed Desktop invitations remain exclusive until closed'
 } finally {
     if($main){$main.Close()}
     if($window){$window.Close()}

@@ -128,12 +128,11 @@ public partial class MainWindow
         if (rows.Length == 0) return "No joined chats";
         if (rows.Length > 1)
         {
-            int listening = rows.Count(row => row.CodexListening || row.ClaudeListening);
-            return $"{rows.Length} pairings  ·  {rows.Count(row => row.CodexJoined && row.ClaudeJoined)} with both chats  ·  {listening} with listeners";
+            return $"{rows.Length} pairings  ·  Codex listening on {rows.Count(row => row.CodexListening)}" +
+                $"  ·  Claude listening on {rows.Count(row => row.ClaudeListening)}";
         }
         var link = rows[0];
-        static string Role(bool joined, bool listening) => listening ? "listening" : joined ? "joined" : "not joined";
-        return $"Codex {Role(link.CodexJoined, link.CodexListening)}  ·  Claude {Role(link.ClaudeJoined, link.ClaudeListening)}";
+        return BridgePresence.Summary(link.CodexJoined, link.CodexListening, link.ClaudeJoined, link.ClaudeListening);
     }
 
     private void SetBridgeConnections(Installation[] projects)

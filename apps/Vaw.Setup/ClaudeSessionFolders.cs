@@ -33,7 +33,10 @@ internal static class ClaudeSessionFolders
         throw new InvalidOperationException("Cannot verify the workspace folder.");
     }
 
-    internal static string[]? Read(Guid session, string root)
+    internal static string[]? Read(Guid session, string root) =>
+        ReadRecord(session, record => Parse(record, session, root));
+
+    private static T? ReadRecord<T>(Guid session, Func<JsonElement, T?> parse) where T : class
     {
         try
         {
@@ -44,7 +47,7 @@ internal static class ClaudeSessionFolders
 
             using var stream = File.Open(matches[0], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var document = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            return Parse(document.RootElement, session, root);
+            return parse(document.RootElement);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -53,12 +56,12 @@ internal static class ClaudeSessionFolders
         }
     }
 
+    private static bool Regular(DirectoryInfo directory) =>
+        (directory.Parent is not { } parent || Regular(parent)) &&
+        directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
     private static IEnumerable<string> SessionFiles(string name)
     {
-        static bool Regular(DirectoryInfo directory) =>
-            (directory.Parent is not { } parent || Regular(parent)) &&
-            directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
-
         static IEnumerable<DirectoryInfo> Children(DirectoryInfo directory, string pattern = "*") =>
             Regular(directory) ? directory.EnumerateDirectories(pattern)
                 .Where(child => !child.Attributes.HasFlag(FileAttributes.ReparsePoint)) : [];
@@ -84,13 +87,51 @@ internal static class ClaudeSessionFolders
 
     internal static string[] Parse(JsonElement record, Guid session, string root)
     {
+        // A chat launched by Setup must still be the exact CLI session we started.
+        if (Text(record, "cliSessionId") != session.ToString("D")) throw InvalidRecord();
+        var folders = ParseFolders(record, session);
+        if (!Paths.Equals(folders[0], Absolute(root))) throw InvalidRecord();
+        return folders;
+    }
+
+    internal sealed record DesktopIdentity(Guid Session, Guid CliSession);
+
+    internal static DesktopIdentity? Match(string conversation, IReadOnlyList<string> projects, string? workspace)
+    {
+        const string prefix = "https://claude.ai/epitaxy/local_";
+        if (projects.Count == 0 || !conversation.StartsWith(prefix, StringComparison.Ordinal) ||
+            !Guid.TryParseExact(conversation.AsSpan(prefix.Length), "D", out var session)) return null;
+        try
+        {
+            return ReadRecord(session, record =>
+            {
+                // Desktop-native chats may have a separate CLI session ID. The URL
+                // must match the Desktop record, and both identities can be paired.
+                if (!Guid.TryParseExact(Text(record, "cliSessionId"), "D", out var cli) || cli == Guid.Empty)
+                    throw InvalidRecord();
+                var folders = ParseFolders(record, session);
+                foreach (var folder in folders)
+                {
+                    if (!projects.Contains(folder, Paths) && !Paths.Equals(folder, workspace)) return null;
+                    if (!Regular(new DirectoryInfo(folder))) return null;
+                }
+                return new DesktopIdentity(session, cli);
+            });
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            // An unrelated or ambiguous session must not hide other verified chats.
+            return null;
+        }
+    }
+
+    private static string[] ParseFolders(JsonElement record, Guid session)
+    {
         if (session == Guid.Empty || Text(record, "recordKind") != "ccd" ||
-            Text(record, "sessionId") != $"local_{session:D}" ||
-            Text(record, "cliSessionId") != session.ToString("D"))
+            Text(record, "sessionId") != $"local_{session:D}")
             throw InvalidRecord();
         var cwd = Absolute(Text(record, "cwd"));
-        if (!Paths.Equals(cwd, Absolute(root)) ||
-            record.TryGetProperty("originCwd", out var origin) && !Paths.Equals(Absolute(Text(origin)), cwd))
+        if (record.TryGetProperty("originCwd", out var origin) && !Paths.Equals(Absolute(Text(origin)), cwd))
             throw InvalidRecord();
 
         var folders = new HashSet<string>(Paths);

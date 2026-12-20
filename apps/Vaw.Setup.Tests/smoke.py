@@ -105,6 +105,15 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
     receipt = folder / "claude-dispatch.txt"
     ready = folder / "claude-retry-ready.txt"
     script = Path(__file__).resolve().parent / "diagnostics-smoke.ps1"
+    # Match only the fixture window, never an existing user's Desktop profile.
+    profile = folder / "desktop-profile"
+    sessions = profile / "Claude" / "claude-code-sessions" / "account" / "scope"
+    sessions.mkdir(parents=True)
+    session = "local_4f1e8552-4d92-48da-b43b-96afc1ef951e"
+    (sessions / f"{session}.json").write_text(json.dumps({
+        "recordKind": "ccd", "sessionId": session, "cliSessionId": str(uuid.uuid4()),
+        "cwd": str(project), "originCwd": str(project),
+    }), encoding="utf-8")
     with contextlib.ExitStack() as stack:
         host = stack.enter_context(subprocess.Popen([native_fixture, "host", receipt], creationflags=subprocess.CREATE_NO_WINDOW))
         stack.callback(lambda: host.kill() if host.poll() is None else None)
@@ -113,6 +122,7 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
             ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
              "-PackageRoot", package, "-RuntimeRoot", runtime, "-InstallationId", scope,
              "-ClaudeDispatch", "-ReadyPath", ready],
+            env=os.environ | {"APPDATA": str(profile), "LOCALAPPDATA": str(profile)},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
         ))
         stack.callback(lambda: desktop.kill() if desktop.poll() is None else None)

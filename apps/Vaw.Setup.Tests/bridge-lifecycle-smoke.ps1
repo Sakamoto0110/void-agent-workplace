@@ -39,6 +39,8 @@ $list=Read-BridgeField pairs
 $draft=Read-BridgeField projects
 $draft.SelectAll()
 $diagnostics=Read-BridgeField diagnostics
+$mcp=Read-BridgeField mcpControl
+$activity=$mcp.GetType().GetField('activity',$flags).GetValue($mcp)
 $tabs=Read-BridgeField tabs
 $pairId=[guid]::NewGuid().ToString('N')
 $codex=[guid]::NewGuid()
@@ -50,7 +52,7 @@ $history[0]=[Activator]::CreateInstance($history.GetType().GetElementType(),@(
 $failures=[Array]::CreateInstance($asm.GetType('Vaw.Bridge.BridgeFailure'),0)
 function Set-BridgeSnapshot([string]$State) {
     $allowed=$State -ne 'blocked'
-    $enabled=$State -in 'waiting','joined','listening'
+    $enabled=$State -in 'waiting','joined','listening','codexOnly','both'
     $id=$null
     if($State -notin 'waiting','expired','starting'){$id=$claude.ToString()}
     $rows=[Array]::CreateInstance($asm.GetType('Vaw.Setup.BridgeWindow+PairRow'),[int]($State -ne 'empty'))
@@ -63,7 +65,8 @@ function Set-BridgeSnapshot([string]$State) {
         $pair.Projects=$projects
         $pair.CodexCheckout=$projects[2]
         if($id){$pair.ClaudeCheckout=$projects[0]}
-        $pair.ClaudeListening=$State -eq 'listening'
+        $pair.CodexListening=$State -in 'codexOnly','both'
+        $pair.ClaudeListening=$State -in 'listening','both'
         $pair.Starting=$State -eq 'starting'
         $pair.Expired=$State -eq 'expired'
         $pair.Closed=$State -eq 'closed'
@@ -113,6 +116,8 @@ Set-BridgeSnapshot empty
 Test-BridgeLayout empty
 if($list.Visibility -ne 'Collapsed' -or (Read-BridgeField endPair).IsEnabled){throw 'Empty pairing controls'}
 Set-BridgeSnapshot waiting
+if($list.SelectedItem.Label -notlike 'Codex paired only  ·  Claude not joined*' -or
+    (Read-BridgeField claudeStatus).Text -notlike '*Not joined*'){throw 'Missing join confused with idle chat'}
 $windowType.GetField('preferredPair',$flags).SetValue($window,$pairId)
 (Read-BridgeField invitation).Text='synthetic'
 if(!(Read-BridgeField copyInvitation).IsEnabled -or (Read-BridgeField sendPing).IsEnabled){throw 'Invitation action mismatch'}
@@ -121,15 +126,43 @@ if((Read-BridgeField invitation).Text -or !(Read-BridgeField copyTest).IsEnabled
     throw 'Fully joined invitation controls'
 }
 $selected=$list.SelectedItem
-Set-BridgeSnapshot listening
-if(![object]::ReferenceEquals($selected,$list.SelectedItem)){throw 'Polling replaced a selected pairing'}
-if((Read-BridgeField codexStatus).Text -notlike '*Joined*Engine*' -or (Read-BridgeField claudeStatus).Text -notlike '*Listening*Calibrator*'){
-    throw 'Wrong role, checkout or listener state'
+foreach($case in @(
+    @('joined','Paired only','Paired only'),
+    @('codexOnly','Listening','Paired only'),
+    @('both','Listening','Listening'),
+    @('listening','Paired only','Listening')
+)){
+    $snapshot,$left,$right=$case
+    Set-BridgeSnapshot $snapshot
+    if(![object]::ReferenceEquals($selected,$list.SelectedItem)){throw 'Polling replaced a selected pairing'}
+    if($selected.Label -notlike "Codex $left  ·  Claude $right*" -or
+        (Read-BridgeField codexStatus).Text -notlike "*Codex*$left*Engine*" -or
+        (Read-BridgeField claudeStatus).Text -notlike "*Claude*$right*Calibrator*" -or
+        [Windows.Automation.AutomationProperties]::GetName((Read-BridgeField codexStatus)) -notlike "Codex*$left*" -or
+        [Windows.Automation.AutomationProperties]::GetName((Read-BridgeField claudeStatus)) -notlike "Claude*$right*" -or
+        $activity.Text -notlike "*Codex*$left*Claude*$right*"){
+        throw "Role, checkout or listener state disagreed for $snapshot"
+    }
 }
 foreach($project in $projects){
     if(!(Read-BridgeField state).Text.Contains([IO.Path]::GetFileName($project))){throw 'Missing shared repository'}
 }
 Test-BridgeLayout connected
+$windowType.GetField('offeredWorkspace',$flags).SetValue($window,$workspace.Root)
+$allowedWorkspace=$windowType.GetMethod('ConversationWorkspace',$flags)
+if($allowedWorkspace.Invoke($window,(,$projects)) -ne $workspace.Root -or
+    $allowedWorkspace.Invoke($window,(,[string[]]@($projects[0])))){throw 'Only the full selection permits the workspace folder'}
+$destinations=Read-BridgeField claudeChats
+$chat=[Activator]::CreateInstance($asm.GetType('Vaw.Setup.ClaudeChat'),@(0,[IntPtr]::Zero,"https://claude.ai/epitaxy/local_$claude",'Sample'))
+$destinations.ItemsSource=@($chat)
+$destinations.Visibility='Visible'
+if($destinations.SelectedIndex -ne -1 -or (Read-BridgeField link).IsEnabled){throw 'A single candidate was preselected'}
+$destinations.SelectedIndex=0
+if(!(Read-BridgeField link).IsEnabled){throw 'Explicit candidate selection ignored'}
+[void]$draft.SelectedItems.Remove($projects[1])
+if($destinations.Items.Count -or $destinations.Visibility -ne 'Collapsed' -or (Read-BridgeField link).IsEnabled){
+    throw 'A Claude destination survived a change in invitation scope'
+}
 $draft.UnselectAll()
 if((Read-BridgeField createInvitation).IsEnabled -or !(Read-BridgeField sendPing).IsEnabled -or !(Read-BridgeField copyTest).IsEnabled){
     throw 'Invitation draft and selected pairing became coupled'
@@ -148,7 +181,7 @@ if($list.SelectedItem.Label -notlike '*Closed*Model review*' -or $new.FindName('
 }
 if($diagnostics.FindName('TraceStatus').Text -notlike '*Closed*' -or
     (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField sendPing).IsEnabled -or
-    (Read-BridgeField claudeStatus).Text -like '*Listening*'){throw 'Ended pairing still appears active'}
+    (Read-BridgeField claudeStatus).Text -notlike '*Closed*'){throw 'Ended pairing still appears active'}
 Set-BridgeSnapshot starting
 if((Read-BridgeField endPair).IsEnabled -or $list.SelectedItem.Label -notlike '*Starting*'){throw 'Pending launch actions'}
 Set-BridgeSnapshot expired
@@ -194,7 +227,9 @@ try {
         Complete-BridgeRead $failedRead
         if(!$failedRead.IsFaulted -or !$failedRead.Exception.GetBaseException().Message.Contains('regular file') -or
             (Read-BridgeField sendPing).IsEnabled -or (Read-BridgeField createInvitation).IsEnabled -or
-            (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField messages).Text){
+            (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField messages).Text -or
+            (Read-BridgeField claudeStatus).ToolTip -or $activity.Text -like '*Listening*' -or
+            [Windows.Automation.AutomationProperties]::GetName((Read-BridgeField claudeStatus))){
             throw 'A failed status read retained an actionable pairing'
         }
         $new.FindName('ChatName').Text='Draft'

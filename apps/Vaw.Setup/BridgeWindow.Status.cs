@@ -7,6 +7,22 @@ using Vaw.Bridge;
 
 namespace Vaw.Setup;
 
+// A saved identity can outlive its process. Only the current Bridge wait
+// reported for this participant and pairing establishes a listener.
+internal static class BridgePresence
+{
+    internal static string? Inactive(Pairing pair) => pair.Closed ? "Closed" :
+        pair.Starting ? "Starting chats" :
+        pair.Expired ? "Invitation expired" :
+        !pair.Enabled ? "Access blocked" : null;
+
+    internal static string Role(bool joined, bool listening) =>
+        !joined ? "Not joined" : listening ? "Listening" : "Paired only";
+
+    internal static string Summary(bool codexJoined, bool codexListening, bool claudeJoined, bool claudeListening) =>
+        $"Codex {Role(codexJoined, codexListening).ToLowerInvariant()}  ·  Claude {Role(claudeJoined, claudeListening).ToLowerInvariant()}";
+}
+
 internal sealed partial class BridgeWindow
 {
     private CancellationTokenSource? reading;
@@ -21,7 +37,7 @@ internal sealed partial class BridgeWindow
         private string Title => Launch?.Title ?? Pair.SavedTitle ?? (Pair.Projects.Count > 1
             ? $"{Path.GetFileName(Pair.Projects[0])} + {Pair.Projects.Count - 1} more" : RepositoryNames(Pair));
         public string Label => $"{ActiveLabel(Pair)}  ·  {Title}  ·  {ShortId(Pair.Id)}";
-        public string Details => $"Pairing {Pair.Id}\nCodex  {Pair.Codex ?? "—"}\nClaude  {Pair.Claude ?? "—"}\n" +
+        public string Details => $"{ActiveLabel(Pair)}\nPairing {Pair.Id}\nCodex  {Pair.Codex ?? "—"}\nClaude  {Pair.Claude ?? "—"}\n" +
             $"Repositories\n{string.Join("\n", Pair.Projects)}\nHistory  ·  {(Pair.KeepText ? "Includes text" : "Metadata only")}  ·  {Pair.Days} days";
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -38,13 +54,8 @@ internal sealed partial class BridgeWindow
 
     private static string ShortId(string id) => id[..Math.Min(id.Length, 8)];
     private static string RepositoryNames(Pairing pair) => string.Join("  ·  ", pair.Projects.Select(path => Path.GetFileName(path)));
-    private static string ActiveLabel(Pairing row) => row.Closed ? "Closed" :
-        row.Starting ? "Starting chats" :
-        row.Expired ? "Invitation expired" :
-        !row.Enabled ? "Access blocked" :
-        row.Codex is not null && row.Claude is not null ? "Both joined" :
-        row.Claude is not null ? "Waiting for Codex" :
-        row.Codex is not null ? "Waiting for Claude" : "Awaiting both chats";
+    private static string ActiveLabel(Pairing row) => BridgePresence.Inactive(row) ??
+        BridgePresence.Summary(row.Codex != null, row.CodexListening, row.Claude != null, row.ClaudeListening);
 
     private static string LastSeen(string? value) => DateTimeOffset.TryParse(value, out var time)
         ? time.ToLocalTime().ToString("g") : "No contact yet";
@@ -55,6 +66,8 @@ internal sealed partial class BridgeWindow
     private sealed record StatusSnapshot(bool Allowed, Dictionary<string, bool> Permissions, PairRow[] Rows, string? Selection,
         IReadOnlyList<Exchange> History, IReadOnlyList<BridgeFailure> Errors)
     {
+        public DateTimeOffset PresenceObserved { get; init; } = DateTimeOffset.Now;
+
         // Format retained message bodies off the dispatcher with the rest of the read.
         public string HistoryText { get; } = Rows.FirstOrDefault(r => r.Pair.Id == Selection)?.Pair is { } pair
             ? FormatHistory(pair, History, Errors) : "";
@@ -63,6 +76,7 @@ internal sealed partial class BridgeWindow
     private StatusSnapshot ReadStatus(string? selected, string? member, string[] roots, bool automatic, CancellationToken token)
     {
         var list = automatic ? store.ListForDisplay(target.Id, target.Root, token) : store.RefreshList(target.Id, target.Root, token);
+        var observed = DateTimeOffset.Now;
         token.ThrowIfCancellationRequested();
         var launches = store.LaunchedChats(list);
         PairRow[] rows = list.Select(pair => new PairRow(pair, launches.GetValueOrDefault(pair.Id))).ToArray();
@@ -73,11 +87,12 @@ internal sealed partial class BridgeWindow
         bool allow = store.IsEnabled(target.Id, target.Root);
         var permissions = roots.ToDictionary(root => root,
             root => allow && (target.Type != "workspace" || store.IsEnabled(target.Id, target.Root, root)), Paths);
-        if (current is null) return new(allow, permissions, rows, null, [], []);
+        if (current is null) return new(allow, permissions, rows, null, [], []) { PresenceObserved = observed };
         var pair = current.Pair;
         token.ThrowIfCancellationRequested();
         if (pair.Enabled) store.CollectDesktopReplies(target.Id, pair.Id, token);
-        return new(allow, permissions, rows, pair.Id, store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id));
+        return new(allow, permissions, rows, pair.Id, store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id))
+            { PresenceObserved = observed };
     }
 
     private Task RefreshAsync() => ReadStatusAsync(automatic: false);
@@ -122,7 +137,7 @@ internal sealed partial class BridgeWindow
         state.ToolTip = null;
         AutomationProperties.SetHelpText(state, "");
         historyDetails.Text = "Pairing status unavailable.";
-        codexStatus.Text = claudeStatus.Text = "";
+        ClearRoles();
         invitation.Clear();
         ClearHistory();
         UpdateProjectSelection();
@@ -144,7 +159,8 @@ internal sealed partial class BridgeWindow
                 for (int index = 0; index < existing.Length; index++) existing[index].Update(snapshot.Rows[index]);
             }
             else pairs.ItemsSource = snapshot.Rows;
-            pairCount.Text = snapshot.Rows.Length == 0 ? "No pairings yet" : $"Pairings  ·  {snapshot.Rows.Length}";
+            pairCount.Text = snapshot.Rows.Length == 0 ? "No pairings yet"
+                : $"Pairings  ·  {snapshot.Rows.Length}    ·    Observed {snapshot.PresenceObserved:HH:mm:ss}";
             pairs.Visibility = snapshot.Rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             var current = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.Pair.Id == snapshot.Selection);
             bool changed = pairs.SelectedItem != current;
@@ -163,33 +179,48 @@ internal sealed partial class BridgeWindow
         finally { refreshing = false; }
     }
 
+    private void ClearRoles()
+    {
+        foreach (var label in new[] { codexStatus, claudeStatus })
+        {
+            label.Text = "";
+            label.ToolTip = null;
+            AutomationProperties.SetName(label, "");
+            AutomationProperties.SetHelpText(label, "");
+        }
+    }
+
     private void ShowPair(PairRow? current)
     {
         if (current == null)
         {
-            codexStatus.Text = claudeStatus.Text = "";
+            ClearRoles();
             state.Text = enabled.IsChecked != true ? "Allow the Bridge to link conversations in this installation."
                 : pairs.Items.Count > 0 ? "Select a pairing to inspect its repositories and traffic."
                 : "Use New chats to create both conversations or invite existing chats below.";
             state.ToolTip = null;
             AutomationProperties.SetHelpText(state, "");
-            AutomationProperties.SetHelpText(codexStatus, "");
-            AutomationProperties.SetHelpText(claudeStatus, "");
             historyDetails.Text = "Select a pairing for its recent history.";
             return;
         }
         var p = current.Pair;
+        string? inactive = BridgePresence.Inactive(p);
         void Role(TextBlock label, string name, string? chat, string? checkout, bool listening, string? seen)
         {
-            string status = chat is null ? "Not joined" : !p.Enabled ? "Last checkout" :
-                listening ? "Listening" : "Joined";
+            string status = inactive ?? BridgePresence.Role(chat != null, listening);
+            bool joined = inactive is null && chat != null;
+            string mark = !joined ? "" : listening ? "●  " : "○  ";
             var directory = current.Launch?.WorkspaceRoot ?? checkout;
             string path = directory is null ? "" : $"  ·  {Path.GetFileName(directory)}";
-            label.Text = $"{name}  ·  {status}{path}";
+            string summary = $"{name}  ·  {status}{path}";
+            label.Text = mark + summary;
             string detail = $"{name}  ·  {status}\nChat  {chat ?? "—"}\nStarting folder  {directory ?? "—"}\nBridge checkout  {checkout ?? "—"}\nLast contact  {LastSeen(seen)}";
-            if (p.Enabled && chat != null)
-                detail += listening ? "\nA Bridge wait is in progress." : "\nThis chat joined earlier. No active listener was observed.";
+            if (joined)
+                detail += listening ? "\nA Bridge wait was active at the last refresh."
+                    : "\nNo active wait was observed. Ask this chat to listen to receive queued messages.";
             label.ToolTip = detail;
+            AutomationProperties.SetLiveSetting(label, AutomationLiveSetting.Polite);
+            AutomationProperties.SetName(label, summary);
             AutomationProperties.SetHelpText(label, detail);
         }
         Role(codexStatus, "Codex", p.Codex, p.CodexCheckout, p.CodexListening, p.CodexSeen);
