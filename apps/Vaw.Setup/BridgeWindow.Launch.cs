@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using Vaw.Bridge;
 
 namespace Vaw.Setup;
 
@@ -10,6 +12,7 @@ internal sealed partial class BridgeWindow
     private CancellationTokenSource? launching;
     private bool closeAfterLaunch;
     private string? offeredWorkspace;
+    private (string PairId, ClaudeFolderReport Report)? folderCheck;
 
     private bool CompleteWorkspace(Installation[] listing, IEnumerable<string> selected)
     {
@@ -34,6 +37,7 @@ internal sealed partial class BridgeWindow
         };
         newChats.Create.Click += async (_, _) => await RunAsync(CreateChatsAsync);
         newChats.Reopen.Click += async (_, _) => await RunAsync(ReopenChatsAsync);
+        newChats.CheckFolders.Click += async (_, _) => await RunAsync(CheckFoldersAsync);
         newChats.Stop.Click += (_, _) => launching?.Cancel();
         Closing += (_, args) =>
         {
@@ -44,6 +48,77 @@ internal sealed partial class BridgeWindow
             feedback.Text = "Canceling…";
         };
         Closed += (_, _) => launching?.Cancel();
+    }
+
+    private void ShowFolderCheck(string? selectedPair)
+    {
+        var panel = newChats.FolderCheck;
+        if (folderCheck is not { } check || selectedPair != check.PairId)
+        {
+            panel.Visibility = Visibility.Collapsed;
+            panel.IsExpanded = false;
+            newChats.FolderSummary.Text = newChats.FolderDetails.Text = "";
+            AutomationProperties.SetName(panel, "");
+            return;
+        }
+        var report = check.Report;
+        string summary = $"Claude folders  ·  {report.Summary}  ·  {report.Observed:HH:mm:ss}";
+        if (newChats.FolderSummary.Text != summary || newChats.FolderDetails.Text != report.Details)
+        {
+            newChats.FolderSummary.Text = summary;
+            newChats.FolderSummary.SetResourceReference(ForegroundProperty, report.Warning ? "Warning" : "Accent");
+            newChats.FolderDetails.Text = report.Details;
+            AutomationProperties.SetName(panel, summary);
+            panel.IsExpanded = report.Warning;
+        }
+        panel.Visibility = Visibility.Visible;
+    }
+
+    private async Task VerifySavedWorkspaceAsync(PairedChatResult saved, Pairing pair, CancellationToken token)
+    {
+        if (saved.WorkspaceRoot is not { } workspace) return;
+        var listing = await client.RequestAsync("list").WaitAsync(token);
+        if (!Paths.Equals(workspace, target.Root) ||
+            !CompleteWorkspace(listing.Items("activations").Select(Installation.From).ToArray(), pair.Projects))
+            throw new InvalidOperationException("Workspace membership changed. Review the saved pairing.");
+    }
+
+    private async Task CheckFoldersAsync()
+    {
+        if (pairs.SelectedItem is not PairRow { Pair.Enabled: true, Launch: { } saved } row) return;
+        using var cancel = new CancellationTokenSource();
+        launching = cancel;
+        newChats.Stop.Visibility = Visibility.Visible;
+        try
+        {
+            folderCheck = null;
+            ShowFolderCheck(null);
+            feedback.Text = "Checking the saved Claude session…";
+            await VerifySavedWorkspaceAsync(saved, row.Pair, cancel.Token);
+            var report = await Task.Run(() => PairedChatLauncher.CheckFolders(store, target.Id, target.Root, saved, cancel.Token), cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            folderCheck = (saved.PairId, report);
+            ShowFolderCheck(saved.PairId);
+            newChats.FolderCheck.IsExpanded = true;
+            feedback.Text = "";
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { feedback.Text = "Folder check canceled."; }
+        finally
+        {
+            newChats.Stop.Visibility = Visibility.Collapsed;
+            launching = null;
+        }
+    }
+
+    private async Task OpenSavedChatsAsync(PairedChatResult saved, string claude, CancellationToken token)
+    {
+        folderCheck = null;
+        ShowFolderCheck(null);
+        feedback.Text = "Opening saved chats and checking Claude folders…";
+        var result = await Task.Run(() => PairedChatLauncher.OpenAsync(client.Runtime, target.Id, target.Root,
+            saved, claude, token), token);
+        folderCheck = (saved.PairId, result.Folders);
+        feedback.Text = result.Chats;
     }
 
     private async Task CreateChatsAsync()
@@ -90,9 +165,8 @@ internal sealed partial class BridgeWindow
             invitation.Clear();
             SelectProjects(roots);
             newChats.ChatName.Clear();
-            feedback.Text = "Pair confirmed. Opening both chats and checking session folders…";
             if (!cancel.IsCancellationRequested)
-                feedback.Text = await Task.Run(() => PairedChatLauncher.OpenAsync(client.Runtime, target.Id, target.Root, launch, clients.Claude, cancel.Token));
+                await OpenSavedChatsAsync(launch, clients.Claude, cancel.Token);
             else feedback.Text = "Paired. Use Reopen chats to open the saved sessions.";
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -116,17 +190,9 @@ internal sealed partial class BridgeWindow
         try
         {
             feedback.Text = "Checking the saved pairing…";
-            if (saved.WorkspaceRoot is { } workspace)
-            {
-                var listing = await client.RequestAsync("list").WaitAsync(cancel.Token);
-                if (!Paths.Equals(workspace, target.Root) ||
-                    !CompleteWorkspace(listing.Items("activations").Select(Installation.From).ToArray(), row.Pair.Projects))
-                    throw new InvalidOperationException("Workspace membership changed. Review the saved pairing.");
-            }
+            await VerifySavedWorkspaceAsync(saved, row.Pair, cancel.Token);
             var clients = await PairedChatLauncher.CheckClientsAsync(PackagedExecutable, client.Runtime, saved.CodexDirectory, cancel.Token);
-            string result = await Task.Run(() => PairedChatLauncher.OpenAsync(client.Runtime, target.Id, target.Root,
-                saved, clients.Claude, cancel.Token), cancel.Token);
-            feedback.Text = $"{result} Reopening saved chats does not start a listener. Ask either chat to listen when needed.";
+            await OpenSavedChatsAsync(saved, clients.Claude, cancel.Token);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { feedback.Text = "Reopening canceled."; }
         finally

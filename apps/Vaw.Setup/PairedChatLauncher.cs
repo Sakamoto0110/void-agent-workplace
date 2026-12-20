@@ -137,7 +137,20 @@ internal static class PairedChatLauncher
         Keep listening only while the user requests it. Use bridge_leave when the user asks to end the pairing for both chats.
         """;
 
-    internal static async Task<string> OpenAsync(string runtime, string scope, string scopeRoot, PairedChatResult launch,
+    internal sealed record OpenResult(string Chats, ClaudeFolderReport Folders);
+
+    private static string[] SessionFolders(PairedChatResult launch, string[] roots) =>
+        launch.WorkspaceRoot is { } workspace ? [workspace, .. roots] : roots;
+
+    internal static ClaudeFolderReport CheckFolders(BridgeStore store, string scope, string scopeRoot,
+        PairedChatResult launch, CancellationToken token)
+    {
+        var roots = store.CheckReopen(scope, scopeRoot, launch, token);
+        token.ThrowIfCancellationRequested();
+        return ClaudeSessionFolders.Inspect(launch.ClaudeSession, launch.ClaudeDirectory, SessionFolders(launch, roots));
+    }
+
+    internal static async Task<OpenResult> OpenAsync(string runtime, string scope, string scopeRoot, PairedChatResult launch,
         string claudeExe, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
@@ -164,24 +177,24 @@ internal static class PairedChatLauncher
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { failures.Add("Claude"); }
-        if (!failures.Contains("Claude"))
+        ClaudeFolderReport report;
+        if (failures.Contains("Claude"))
+            report = new("Check skipped", "Claude Desktop did not confirm the handoff. Use Check folders to inspect the saved session.", true);
+        else
         {
+            var folders = SessionFolders(launch, roots);
             try
             {
-                string[] folders = launch.WorkspaceRoot is { } workspace ? [workspace, .. roots] : roots;
-                await ClaudeDesktop.EnsureFoldersAsync(launch.ClaudeSession, launch.ClaudeDirectory, folders, CheckAccess, token);
+                report = await ClaudeDesktop.EnsureFoldersAsync(launch.ClaudeSession, launch.ClaudeDirectory, folders, CheckAccess, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception)
             {
-                failures.Add("Claude session folders");
+                report = new("Folder check incomplete", "Check Claude Desktop for open dialogs or a busy chat, then use Check folders.", true);
             }
         }
-        if (failures.Count != 0)
-            return $"Paired. Could not confirm {string.Join(" and ", failures)}. Check the apps and use Reopen chats.";
-        if (launch.WorkspaceRoot != null)
-            return $"Both chats start in {Path.GetFileName(scopeRoot)}. The Bridge covers {roots.Length} repositories.";
-        return roots.Length == 1 ? "Paired. Sent both chats to the desktop apps."
-            : $"Paired. Sent the thread to Codex. Claude confirmed {roots.Length} session folders.";
+        string message = failures.Count == 0 ? "Sent both chats to the desktop apps."
+            : $"Could not confirm opening {string.Join(" and ", failures)}. Check the apps and use Reopen chats.";
+        return new(message, report);
     }
 }

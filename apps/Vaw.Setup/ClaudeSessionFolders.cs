@@ -3,9 +3,58 @@ using System.Text.Json;
 
 namespace Vaw.Setup;
 
+internal sealed record ClaudeFolderReport(string Summary, string Details, bool Warning = false)
+{
+    internal DateTimeOffset Observed { get; } = DateTimeOffset.Now;
+}
+
 internal static class ClaudeSessionFolders
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+
+    // Report only the recorded folders and verified directory layout. Neither a
+    // Bridge join nor a nested path proves a separate Desktop permission.
+    internal static ClaudeFolderReport Inspect(Guid session, string root, string[] expected)
+    {
+        try
+        {
+            var current = Read(session, root);
+            if (current == null)
+                return new("Session unavailable", "No readable local record for this Claude session. Check that the saved chat still exists.", true);
+            return Describe(root, expected, current);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or IOException
+            or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new("Could not verify folders", "Check the session identity, starting folder and any folders outside this pairing.", true);
+        }
+    }
+
+    internal static ClaudeFolderReport Describe(string root, string[] expected, string[] current)
+    {
+        var missing = Missing(root, expected, current).ToHashSet(Paths);
+        var additional = current.ToHashSet(Paths);
+        additional.Remove(root);
+        var details = new List<string> { $"Starting folder  ·  {root}" };
+        int nested = 0;
+        foreach (var folder in expected.Where(path => !Paths.Equals(path, root)))
+        {
+            string state;
+            if (additional.Contains(folder)) state = "Additional folder";
+            else if (missing.Contains(folder)) state = "Missing";
+            else
+            {
+                state = "Inside starting folder";
+                nested++;
+            }
+            details.Add($"{state}  ·  {folder}");
+        }
+        string summary = $"{additional.Count} additional";
+        if (nested > 0) summary += $"  ·  {nested} inside starting folder";
+        if (missing.Count > 0) summary += $"  ·  {missing.Count} missing";
+        if (expected.Length == 1) summary = "Starting folder confirmed";
+        return new(summary, string.Join("\n", details), missing.Count > 0);
+    }
 
     // Adding a child of the active cwd in Claude Desktop inserts a prompt
     // attachment. Only independent folders need a session permission.

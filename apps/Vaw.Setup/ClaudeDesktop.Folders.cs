@@ -10,7 +10,7 @@ internal static partial class ClaudeDesktop
 
     // --desktop --resume does not carry --add-dir into the desktop session.
     // Only use the session-scoped picker. Never edit a client's private files.
-    internal static async Task EnsureFoldersAsync(Guid session, string root, string[] roots,
+    internal static async Task<ClaudeFolderReport> EnsureFoldersAsync(Guid session, string root, string[] roots,
         Action checkAccess, CancellationToken token)
     {
         var expected = new HashSet<string>(roots, StringComparer.OrdinalIgnoreCase);
@@ -28,7 +28,7 @@ internal static partial class ClaudeDesktop
                 if (missing.Length == 0)
                 {
                     checkAccess();
-                    return;
+                    return ClaudeSessionFolders.Describe(root, roots, current);
                 }
                 if (!submitted && FindSession(session) is { } chat)
                 {

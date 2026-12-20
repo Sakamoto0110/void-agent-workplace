@@ -23,8 +23,18 @@
       <Button x:Name="Create" Content="Create and open both chats" Style="{StaticResource Primary}" IsEnabled="False"/>
       <Button x:Name="Stop" Content="Cancel" Visibility="Collapsed"/>
       <Button x:Name="Reopen" Content="Reopen chats" Visibility="Collapsed"
-              ToolTip="Reopen the selected pair. Restore any missing Claude session folders from the saved pairing, including folders removed manually. Listening requires a separate request in the chat."/>
+              ToolTip="Open the saved conversations. Setup may restore missing Claude folders outside the starting folder."/>
+      <Button x:Name="CheckFolders" Content="Check folders" Visibility="Collapsed"
+              ToolTip="Check the selected Claude session without opening chats or changing folders."/>
     </WrapPanel>
+    <Expander DockPanel.Dock="Bottom" x:Name="FolderCheck" Visibility="Collapsed" Margin="0,6,0,0">
+      <Expander.Header>
+        <TextBlock x:Name="FolderSummary" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      </Expander.Header>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="19,4,0,0">
+        <TextBlock x:Name="FolderDetails" FontSize="13" Style="{StaticResource MutedText}"/>
+      </ScrollViewer>
+    </Expander>
     <ScrollViewer x:Name="ProjectViewport" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Form" Margin="0,0,8,0">
         <CheckBox x:Name="WorkspaceStart" AutomationProperties.AutomationId="WorkspaceStart"
@@ -68,8 +78,7 @@
                      Style="{StaticResource MutedText}" IsHitTestVisible="False"/>
         </Grid>
         <TextBlock x:Name="Summary" Foreground="{StaticResource Accent}" Margin="0,9,0,5" FontWeight="SemiBold"/>
-        <TextBlock Style="{StaticResource MutedText}" FontSize="13"
-                   Text="Keep Claude Desktop open while Setup adds folders to this session."/>
+        <TextBlock x:Name="FolderHint" Style="{StaticResource MutedText}" FontSize="13"/>
         <TextBlock Style="{StaticResource MutedText}" FontSize="13"
                    Text="Sidebar grouping depends on each app. Each chat uses one turn and retains the expired invitation. Choose only trusted folders."/>
       </StackPanel>

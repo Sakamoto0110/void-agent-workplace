@@ -128,7 +128,10 @@ internal sealed partial class BridgeWindow
         endPair.IsEnabled = ready && pair is { Closed: false, Starting: false };
         copyTest.IsEnabled = ready && pair is { Enabled: true, Codex: not null, Claude: not null };
         sendPing.IsEnabled = ready && pair is { Enabled: true, Claude: not null };
-        newChats.Reopen.IsEnabled = ready && row?.Launch != null;
+        bool saved = !stale && row?.Launch != null && pair is { Enabled: true };
+        newChats.Reopen.Visibility = newChats.CheckFolders.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        newChats.Reopen.IsEnabled = newChats.CheckFolders.IsEnabled = ready && saved;
+        ShowFolderCheck(saved ? row!.Launch!.PairId : null);
         newChats.UpdateSelection();
         if (!ready) newChats.Create.IsEnabled = false;
     }

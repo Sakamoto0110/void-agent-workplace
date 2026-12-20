@@ -198,10 +198,35 @@ Set-BridgeSnapshot listening
 $windowType.GetMethod('ShowNewChats',$flags).Invoke($window,@())
 Test-BridgeLayout short 630 485
 if(!$new.FindName('Create').IsEnabled -or $new.FindName('Reopen').Visibility -ne 'Visible'){throw 'New or existing chats unreachable'}
+if($new.FindName('Reopen').Content -cne 'Reopen chats' -or $new.FindName('Reopen').ToolTip -match 'listen' -or
+    !$new.FindName('CheckFolders').IsEnabled){throw 'Folder verification is not a separate action'}
 $codexList=$new.FindName('Codex')
 $chosen=$codexList.ItemContainerGenerator.ContainerFromIndex(2)
 $top=$chosen.TranslatePoint([Windows.Point]::new(0,0),$codexList).Y
 if($top -lt 0 -or $top+$chosen.ActualHeight -gt $codexList.ActualHeight+1){throw 'Selected checkout clipped in a compact window'}
+$reportType=$asm.GetType('Vaw.Setup.ClaudeFolderReport',$true)
+$report=[Activator]::CreateInstance($reportType,@('0 additional  ·  4 inside starting folder',
+    ("Starting folder  ·  C:\Demo"+[Environment]::NewLine+(($projects|ForEach-Object {"Inside starting folder  ·  $_"}) -join [Environment]::NewLine)),$false))
+$checkField=$windowType.GetField('folderCheck',$flags)
+$tuple=[Nullable]::GetUnderlyingType($checkField.FieldType)
+$checkField.SetValue($window,[Activator]::CreateInstance($tuple,@($pairId,$report)))
+$new.GetType().GetMethod('SetWorkspace',$flags).Invoke($new,@($workspace.Root))
+$new.FindName('WorkspaceStart').IsChecked=$true
+Set-BridgeSnapshot listening
+$panel=$new.FindName('FolderCheck')
+if($panel.Visibility -ne 'Visible' -or $new.FindName('FolderSummary').Text -notlike 'Claude folders*0 additional*4 inside*' -or
+    $new.FindName('FolderDetails').Text -ne $report.Details){throw 'Incomplete folder report'}
+$panel.IsExpanded=$true
+Set-BridgeSnapshot joined
+if(!$panel.IsExpanded){throw 'Polling collapsed the folder details'}
+Test-BridgeLayout folders
+Test-BridgeLayout foldersShort 630 485
+Set-BridgeSnapshot closed
+if($panel.Visibility -ne 'Collapsed' -or $new.FindName('FolderDetails').Text -or $new.FindName('CheckFolders').IsEnabled){
+    throw 'Folder details survived closure'
+}
+Set-BridgeSnapshot listening
+'PASS Reopen label, independent per-pair Claude folder details and closed state'
 if($window.IsVisible -or $owner.IsVisible -or (Test-Path -LiteralPath $absent)){throw 'Unexpected desktop or runtime activity'}
 'PASS Bridge access, selection, listening, checkout identity, scope, expiry, close, diagnostics and small-window layout'
 

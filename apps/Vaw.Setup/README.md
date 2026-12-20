@@ -299,8 +299,8 @@ With the grip focused, use the arrow keys to resize it or Enter to fit.
      registered repository. Check the path and **All projects** list.
      Files elsewhere in the workspace can also be visible to both clients.
      If any member is unavailable or blocked, Setup cannot start this way.
-   - For a subset, leave that option off and choose a **Starting folder**
-     by project ID. **Start Claude elsewhere** lets the chats use different
+   - To start in a member repository, leave that option off and choose a
+     **Starting folder** by project ID. **Start Claude elsewhere** lets the chats use different
      working directories. **Include more folders in both chats** adds
      other members. Check **Folders for both chats** before proceeding.
      Both starting folders are required.
@@ -343,35 +343,40 @@ The parent project is eligible only for a complete workspace. The desktop sideba
 different project catalog, so an ungrouped chat may still have all folders.
 Setup never changes a shared project or environment to force a match.
 
-Claude Code receives the additional folders through `--add-dir`. The
-[Desktop handoff](https://code.claude.com/docs/en/cli-reference#cli-flags)
-resumes by session ID. Leave that session visible and the composer empty.
-Setup checks the matching local session record in read-only mode and uses
-Claude's [Add folder](https://code.claude.com/docs/en/desktop#add-folders-to-a-session)
-picker only for missing folders outside the working directory. For a member
-already under the verified session directory, Setup checks the directory
-without attaching it to the composer. The picker integration recognizes English
-and Brazilian Portuguese on Windows. It targets the exact conversation
-and owned dialog, leaves trust prompts to the user and checks the saved
-session folders again. A client UI or metadata change may require manual
-folder selection. Setup reports an unconfirmed handoff in that case.
-
-Setup then requests the [Codex thread](https://developers.openai.com/codex/app/commands)
-and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
-by UUID. **Reopen chats** retries that handoff for a selected launch without
-creating another pair or sending another prompt. For a multi-folder pair
-the button also restores missing Claude folders from the saved pairing,
-including folders removed manually. It leaves unexpected folders untouched
-and reports a mismatch. Reopening does not rewrite an older Codex thread's
-roots. Each client controls how it displays the title and groups chats.
-To use Bridge after a client restart, the chat reconnects
-with its original UUID and checkout and an empty code. An idle chat still
-needs a turn to listen for incoming requests.
-
 Canceling or failing during setup revokes the new invitation and leaves other
 pairings intact. A client can retain a chat it already created. After both
 joins are confirmed, a desktop handoff failure leaves the pair available
 for reopening.
+
+### Check Claude folders
+
+After creation or **Reopen chats**, expand **Claude folders** in **New chats**.
+The report shows each repository separately from the result of opening the
+chats. It distinguishes the starting folder, repositories under that folder,
+explicitly added folders and missing folders. If Setup cannot verify the
+session metadata, the report says so.
+
+To check again, select a pair created by Setup and choose **Check folders**.
+This reads the saved Claude Desktop session without opening either chat,
+changing permissions, starting listeners or sending prompts.
+
+With a workspace start, Claude Desktop can list only the parent folder even
+when the Bridge covers four repositories. Setup checks nested folders without
+attaching them to the composer. To request separate entries for sibling
+repositories, start Claude in one member and select the others under
+**Include more folders in both chats**. This can change sidebar grouping.
+
+Claude Code receives additional folders through
+[`--add-dir`](https://code.claude.com/docs/en/cli-reference#cli-flags).
+**Reopen chats** requests the saved [Codex thread](https://developers.openai.com/codex/app/commands)
+and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
+by UUID without creating a pair, sending a prompt or changing Codex roots.
+During creation or reopening, Setup tries to add missing folders outside
+Claude's starting folder, including folders removed manually. It uses the
+session's [Add folder](https://code.claude.com/docs/en/desktop#add-folders-to-a-session)
+picker and leaves saved environments and unexpected folders unchanged.
+Keep the session visible and the composer empty. Review any trust prompts.
+The picker supports English and Brazilian Portuguese on Windows.
 
 ### Link existing conversations
 

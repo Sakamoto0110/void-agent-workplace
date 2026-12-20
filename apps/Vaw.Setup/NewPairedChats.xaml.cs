@@ -85,6 +85,9 @@ public partial class NewPairedChats : UserControl
         MemberHeader.Visibility = MemberLists.Visibility = ProjectGrip.Visibility =
             workspace ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceNotice.Visibility = workspace ? Visibility.Visible : Visibility.Collapsed;
+        FolderHint.Text = workspace
+            ? "Claude uses the workspace root. For separate folder entries, start in one project and include the others."
+            : "Keep Claude Desktop open while Setup checks the session folders.";
         if (!workspace)
         {
             foreach (CheckBox box in Extra.Children)

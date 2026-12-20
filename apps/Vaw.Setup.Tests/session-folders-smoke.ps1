@@ -72,3 +72,18 @@ if ($pending.Length -ne 1 -or $pending[0] -ne $other) { throw 'An external folde
 $pending = $missing.Invoke($null, @($children[0],$children,[string[]]@($children[0])))
 if ($pending.Length -ne 3 -or $pending -notcontains $children[1]) { throw 'Sibling paths with a common prefix are independent' }
 'PASS Workspace children require no picker, while external directories and sibling repositories still do'
+
+$describe = $reader.GetMethod('Describe', [Reflection.BindingFlags]'NonPublic,Static')
+$report = $describe.Invoke($null, @($apps,$all,[string[]]@($apps)))
+if ($report.Warning -or $report.Summary -ne '0 additional  ·  4 inside starting folder' -or
+    ($report.Details -split '\n').Count -ne 5) { throw 'Children were counted as explicit Desktop folders' }
+foreach ($child in $children) {
+    if (!$report.Details.Contains("Inside starting folder  ·  $child")) { throw 'Missing nested folder detail' }
+}
+$report = $describe.Invoke($null, @($children[0],$children,$children))
+if ($report.Warning -or $report.Summary -ne '3 additional' -or
+    !$report.Details.Contains("Starting folder  ·  $($children[0])")) { throw 'Starting repository counted twice' }
+$report = $describe.Invoke($null, @($apps,[string[]]($all + $other),[string[]]@($apps,$children[1])))
+if (!$report.Warning -or $report.Summary -ne '1 additional  ·  3 inside starting folder  ·  1 missing' -or
+    !$report.Details.Contains("Missing  ·  $other")) { throw 'A missing sibling was treated as an implicit folder' }
+'PASS Claude report distinguishes starting, explicit, nested and missing folders'
