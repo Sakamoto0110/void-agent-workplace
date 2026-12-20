@@ -3,7 +3,14 @@ using Microsoft.Data.Sqlite;
 namespace Vaw.Bridge;
 
 internal sealed record PairedChatResult(string PairId, Guid CodexThread, Guid ClaudeSession,
-    string Title, string CodexRoot, string ClaudeRoot);
+    string Title, string CodexRoot, string ClaudeRoot)
+{
+    // CodexRoot and ClaudeRoot are always Git checkouts used by bridge_connect.
+    // A workspace start changes the client's cwd, never the authorized routes.
+    internal string? WorkspaceRoot { get; init; }
+    internal string CodexDirectory => WorkspaceRoot ?? CodexRoot;
+    internal string ClaudeDirectory => WorkspaceRoot ?? ClaudeRoot;
+}
 
 internal sealed partial class BridgeStore
 {
@@ -48,7 +55,7 @@ internal sealed partial class BridgeStore
     private PairTarget LaunchTarget(SqliteConnection db, SqliteTransaction? tx, string scope, string root,
         PairedChatResult launch, bool starting)
     {
-        // Check the saved session IDs and both starting checkouts again on
+        // Check the saved session IDs and both MCP checkouts again on
         // reopen. A selection made before a client check may already be stale.
         const string pending = "JOIN pending_launch l ON l.pair=p.id AND p.invite_until>$now";
         const string saved = """
@@ -75,6 +82,9 @@ internal sealed partial class BridgeStore
     internal void ConfirmLaunch(string scope, string root, IReadOnlyList<string> projects, PairedChatResult launch,
         CancellationToken token)
     {
+        if (launch.WorkspaceRoot != null && (!PathComparer.Equals(launch.WorkspaceRoot, root) ||
+            projects.Contains(root, PathComparer)))
+            throw new InvalidOperationException("The selected workspace has changed.");
         using var db = Open();
         using var tx = BeginAuthorized(db, t => LaunchTarget(db, t, scope, root, launch, starting: true), out var target, token);
         if (!projects.ToHashSet(PathComparer).SetEquals(Routes(db, tx, target).Select(route => route.Project)))
@@ -90,6 +100,16 @@ internal sealed partial class BridgeStore
             """, ("$pair",launch.PairId), ("$title",launch.Title), ("$codex",launch.CodexThread.ToString()),
             ("$claude",launch.ClaudeSession.ToString()), ("$codexRoot",launch.CodexRoot), ("$claudeRoot",launch.ClaudeRoot));
         save.ExecuteNonQuery();
+        if (launch.WorkspaceRoot != null)
+        {
+            // Keep older paired_launch records and their original repository starts intact.
+            using var mark = Sql(db, tx, """
+                CREATE TABLE IF NOT EXISTS workspace_launch(
+                    pair TEXT PRIMARY KEY REFERENCES paired_launch(pair) ON DELETE CASCADE);
+                INSERT INTO workspace_launch(pair) VALUES($pair);
+                """, ("$pair",launch.PairId));
+            mark.ExecuteNonQuery();
+        }
         token.ThrowIfCancellationRequested();
         tx.Commit();
     }
@@ -98,21 +118,31 @@ internal sealed partial class BridgeStore
     {
         using var db = Open();
         using var tx = BeginAuthorized(db, t => LaunchTarget(db, t, scope, root, launch, starting: false), out var target, token);
+        using var workspace = Sql(db, tx, $"SELECT {WorkspaceColumn(db, tx)} FROM paired_launch l WHERE l.pair=$pair",
+            ("$pair", launch.PairId));
+        if (!PathComparer.Equals(launch.WorkspaceRoot, workspace.ExecuteScalar() as string))
+            throw new InvalidOperationException("The saved starting folder changed. Refresh Bridge.");
         var allowed = Routes(db, tx, target).Select(route => route.Project).ToHashSet(PathComparer);
         if (!allowed.Contains(launch.CodexRoot) || !allowed.Contains(launch.ClaudeRoot))
             throw new InvalidOperationException("The saved repositories no longer belong to this pairing.");
         return allowed.ToArray();
     }
 
+    // Read the mode and the original scope in the same snapshot as the launch.
+    private static string WorkspaceColumn(SqliteConnection db, SqliteTransaction? tx) =>
+        HasTable(db, tx, "workspace_launch")
+            ? "(SELECT p.scope_root FROM pairing p JOIN workspace_launch w ON w.pair=p.id WHERE p.id=l.pair)"
+            : "NULL";
+
     internal Dictionary<string, PairedChatResult> LaunchedChats(IReadOnlyList<Pairing> pairs)
     {
         var result = new Dictionary<string, PairedChatResult>();
         if (pairs.Count == 0) return result;
         using var db = Open();
-        using var exists = Sql(db, null, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='paired_launch'");
-        if (exists.ExecuteScalar() is null) return result;
-        using var query = Sql(db, null, """
-            SELECT title,codex,claude,codex_root,claude_root FROM paired_launch WHERE pair=$pair
+        if (!HasTable(db, null, "paired_launch")) return result;
+        using var query = Sql(db, null, $"""
+            SELECT title,codex,claude,codex_root,claude_root,{WorkspaceColumn(db, null)}
+            FROM paired_launch l WHERE l.pair=$pair
             """);
         var id = query.Parameters.Add("$pair", SqliteType.Text);
         foreach (var pair in pairs.Where(p => p.Enabled && p.Codex != null && p.Claude != null))
@@ -123,7 +153,10 @@ internal sealed partial class BridgeStore
                 Guid.TryParse(pair.Codex, out var codex) && Guid.TryParse(pair.Claude, out var claude) &&
                 PathComparer.Equals(pair.CodexCheckout, row.GetString(3)) && PathComparer.Equals(pair.ClaudeCheckout, row.GetString(4)) &&
                 pair.Projects.Contains(row.GetString(3), PathComparer) && pair.Projects.Contains(row.GetString(4), PathComparer))
-                result.Add(pair.Id, new(pair.Id, codex, claude, row.GetString(0), row.GetString(3), row.GetString(4)));
+                result.Add(pair.Id, new(pair.Id, codex, claude, row.GetString(0), row.GetString(3), row.GetString(4))
+                {
+                    WorkspaceRoot = row.IsDBNull(5) ? null : row.GetString(5)
+                });
         }
         return result;
     }

@@ -293,13 +293,19 @@ With the grip focused, use the arrow keys to resize it or Enter to fit.
 
 1. In **MCP**, enable Bridge for the installation and choose **New paired
    chats**. A linked installation also offers **Bridge → New chats**.
-2. Choose a **Starting folder** by project ID. **Start Claude elsewhere**
-   lets the two chats use different working directories. Choose **Include
-   more folders in both chats** for additional workspace members. Check
-   **Folders for both chats** before proceeding. Both starting folders are
-   required. These choices are independent of the manual invitation.
-3. Optionally enter a shared **Chat name**. The default uses the selected
-   project IDs. Choose **Create and open both chats** once. This starts one
+2. Choose how the chats should start.
+   - For a complete workspace, select **Start both chats in the workspace
+     root**. Both clients start in the parent folder and receive every
+     registered repository. Check the path and **All projects** list.
+     Files elsewhere in the workspace can also be visible to both clients.
+     If any member is unavailable or blocked, Setup cannot start this way.
+   - For a subset, leave that option off and choose a **Starting folder**
+     by project ID. **Start Claude elsewhere** lets the chats use different
+     working directories. **Include more folders in both chats** adds
+     other members. Check **Folders for both chats** before proceeding.
+     Both starting folders are required.
+3. Optionally enter a shared **Chat name**. The default uses the workspace
+   folder name or the selected project IDs. Choose **Create and open both chats** once. This starts one
    model turn per client and uses the current history settings in Connection.
    Only select trusted projects. The CLIs run in their project directories
    with the user's account and can load project instructions and hooks.
@@ -317,14 +323,23 @@ approval, Setup matches the exact tool, arguments, thread and turn and grants
 it once without saving an approval rule.
 Setup verifies the session UUIDs, actual Bridge joins and checkout paths
 before retiring the invitation. It saves the title and launch locations
-with the pair in the local Bridge database.
+with the pair in the local Bridge database. Manual invitations are independent.
+
+The parent folder can be outside Git. For a workspace start, the Bridge
+validates each member and uses the first registered member in project ID
+order as the Git checkout for both connections. This checkout identifies
+the connection when reconnecting. The **Pairings** panel shows the starting
+folder and its tooltip identifies the checkout. Reopening verifies that
+the workspace still has the same repository set. Older pairs keep their
+original starting directories.
 
 The pairing scope, the two working directories and each app's sidebar are
 separate. Setup supplies the selected folders as Codex runtime workspace
 roots. It checks both the creation response and the saved thread. It assigns
-an existing app-server project only for a unique match by path. An exact set
-of folders takes priority. A project containing just the parent folder is
-eligible only for a complete workspace. The desktop sidebar can have a
+an existing app-server project only for a unique match by path. Starting at
+the workspace root favors the project containing just that parent folder.
+Starting in a repository favors an exact match for the selected folders.
+The parent project is eligible only for a complete workspace. The desktop sidebar can have a
 different project catalog, so an ungrouped chat may still have all folders.
 Setup never changes a shared project or environment to force a match.
 

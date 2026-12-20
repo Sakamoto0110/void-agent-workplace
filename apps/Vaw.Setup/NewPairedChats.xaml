@@ -27,11 +27,14 @@
     </WrapPanel>
     <ScrollViewer x:Name="ProjectViewport" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Form" Margin="0,0,8,0">
-        <DockPanel Margin="0,2,0,0">
+        <CheckBox x:Name="WorkspaceStart" AutomationProperties.AutomationId="WorkspaceStart"
+                  Content="Start both chats in the workspace root" Margin="0,0,0,8"
+                  IsChecked="False" Visibility="Collapsed"/>
+        <DockPanel x:Name="MemberHeader" Margin="0,2,0,0">
           <CheckBox x:Name="Separate" DockPanel.Dock="Right" Margin="8,2,0,0" Content="Start Claude elsewhere"/>
           <TextBlock x:Name="ProjectLabel" FontSize="16" FontWeight="SemiBold" Text="Starting folder for both chats"/>
         </DockPanel>
-        <Grid>
+        <Grid x:Name="MemberLists">
           <Grid.ColumnDefinitions>
             <ColumnDefinition/>
             <ColumnDefinition x:Name="SecondColumn" Width="0"/>
@@ -53,6 +56,8 @@
                                 AutomationProperties.Name="Resize starting project lists"/>
           <TextBlock x:Name="Locations" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,8,0"/>
         </DockPanel>
+        <TextBlock x:Name="WorkspaceNotice" Visibility="Collapsed" Margin="0,5,0,0"
+                   Text="Both agents may see files outside the repositories, including other contents of the workspace folder."/>
         <Expander x:Name="Share" Header="Include more folders in both chats" Margin="0,6,0,0">
           <WrapPanel x:Name="Extra" Margin="5,6,0,0"/>
         </Expander>
@@ -64,7 +69,9 @@
         </Grid>
         <TextBlock x:Name="Summary" Foreground="{StaticResource Accent}" Margin="0,9,0,5" FontWeight="SemiBold"/>
         <TextBlock Style="{StaticResource MutedText}" FontSize="13"
-                   Text="Keep Claude Desktop open while Setup adds folders to this session. Sidebar grouping depends on each app. Each chat uses one turn and retains the expired invitation. Choose only trusted folders."/>
+                   Text="Keep Claude Desktop open while Setup adds folders to this session."/>
+        <TextBlock Style="{StaticResource MutedText}" FontSize="13"
+                   Text="Sidebar grouping depends on each app. Each chat uses one turn and retains the expired invitation. Choose only trusted folders."/>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

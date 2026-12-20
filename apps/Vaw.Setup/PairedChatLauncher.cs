@@ -70,12 +70,16 @@ internal static class PairedChatLauncher
 
     internal static async Task<PairedChatResult> LaunchAsync(string runtime, string scope, string scopeRoot, string[] roots,
         string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
-        string bridgeExe, CancellationToken token, bool fullWorkspace)
+        string bridgeExe, CancellationToken token, bool fullWorkspace, bool startAtWorkspaceRoot)
     {
         title = ChatTitle(title, scope);
         roots = roots.ToArray();
         if (!roots.Contains(codexRoot, StringComparer.OrdinalIgnoreCase) || !roots.Contains(claudeRoot, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("Select a repository from this pairing for each chat.");
+        if (startAtWorkspaceRoot && (!fullWorkspace || roots.Contains(scopeRoot, StringComparer.OrdinalIgnoreCase) ||
+            !Path.IsPathFullyQualified(scopeRoot) || !Directory.Exists(scopeRoot)))
+            throw new InvalidOperationException("Starting at the workspace root requires every registered repository.");
+        string? workspace = startAtWorkspaceRoot ? scopeRoot : null;
         token.ThrowIfCancellationRequested();
         var store = new BridgeStore(runtime);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -86,7 +90,7 @@ internal static class PairedChatLauncher
         {
             timeout.Token.ThrowIfCancellationRequested();
             Guid thread = await CodexPairedChat.CreateAsync(codexExe, codexRoot, roots,
-                fullWorkspace ? scopeRoot : null, title, invitation.Code, timeout.Token);
+                fullWorkspace ? scopeRoot : null, title, invitation.Code, timeout.Token, workspace);
             if (thread == Guid.Empty) throw new InvalidOperationException();
             stage = "Codex Bridge connection";
             store.CheckFirstJoin(scope, scopeRoot, invitation.Id, thread, codexRoot, timeout.Token);
@@ -94,11 +98,14 @@ internal static class PairedChatLauncher
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Claude Code";
             Guid session = Guid.NewGuid();
-            await ClaudePairedChat.CreateAsync(claudeExe, claudeRoot, roots, title, session,
+            await ClaudePairedChat.CreateAsync(claudeExe, workspace ?? claudeRoot, roots, title, session,
                 Prompt(ConnectionArgs(session.ToString(), claudeRoot, invitation.Code)), bridgeExe, runtime, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Bridge verification";
-            var launch = new PairedChatResult(invitation.Id, thread, session, title, codexRoot, claudeRoot);
+            var launch = new PairedChatResult(invitation.Id, thread, session, title, codexRoot, claudeRoot)
+            {
+                WorkspaceRoot = workspace
+            };
             store.ConfirmLaunch(scope, scopeRoot, roots, launch, timeout.Token);
             return launch;
         }
@@ -124,7 +131,8 @@ internal static class PairedChatLauncher
         {arguments.ToJsonString()}
         Stop after the call. Report connected or the error briefly. Do not repeat the code, inspect files, run commands or start work.
         In the desktop app, reconnect only when needed with the same chat UUID and worktree and an empty code.
-        Use scope.id for the shared project or workspace, and scope.repositories for the authorized set. Your checkout is the starting location.
+        Use scope.id for the shared project or workspace, and scope.repositories for the authorized set.
+        The worktree identifies your Git checkout for the Bridge. Your chat can start in the parent workspace instead.
         A wait timeout does not close the pairing. For a pending request use bridge_wait with the original requestId.
         Keep listening only while the user requests it. Use bridge_leave when the user asks to end the pairing for both chats.
         """;
@@ -152,7 +160,7 @@ internal static class PairedChatLauncher
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             if (ClaudeDesktop.FindSession(launch.ClaudeSession) == null)
-                await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeRoot, launch.ClaudeSession, timeout.Token);
+                await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeDirectory, launch.ClaudeSession, timeout.Token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { failures.Add("Claude"); }
@@ -160,7 +168,8 @@ internal static class PairedChatLauncher
         {
             try
             {
-                await ClaudeDesktop.EnsureFoldersAsync(launch.ClaudeSession, launch.ClaudeRoot, roots, CheckAccess, token);
+                string[] folders = launch.WorkspaceRoot is { } workspace ? [workspace, .. roots] : roots;
+                await ClaudeDesktop.EnsureFoldersAsync(launch.ClaudeSession, launch.ClaudeDirectory, folders, CheckAccess, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception)
@@ -170,6 +179,8 @@ internal static class PairedChatLauncher
         }
         if (failures.Count != 0)
             return $"Paired. Could not confirm {string.Join(" and ", failures)}. Check the apps and use Reopen chats.";
+        if (launch.WorkspaceRoot != null)
+            return $"Paired at the workspace root. Claude confirmed all {roots.Length} member folders.";
         return roots.Length == 1 ? "Paired. Sent both chats to the desktop apps."
             : $"Paired. Sent the thread to Codex. Claude confirmed {roots.Length} session folders.";
     }

@@ -29,7 +29,7 @@ internal static class CodexPairedChat
     // Check the entire inventory before trusting a unique path match. Missing
     // or ambiguous inventory leaves the chat ungrouped.
     private static async Task<string?> ProjectAsync(Func<int, string, object, Task<JsonObject>> request,
-        HashSet<string> selected, string? fullWorkspaceRoot)
+        HashSet<string> selected, string? fullWorkspaceRoot, bool startAtWorkspace)
     {
         var exact = new List<string>();
         var grouped = new List<string>();
@@ -58,25 +58,38 @@ internal static class CodexPairedChat
             if (cursor.Length == 0 || !cursors.Add(cursor)) return null;
         }
         while (true);
-        return exact.Count switch
+        var preferred = startAtWorkspace ? grouped : exact;
+        var fallback = startAtWorkspace ? exact : grouped;
+        return preferred.Count switch
         {
-            1 => exact[0],
-            0 when grouped.Count == 1 => grouped[0],
+            1 => preferred[0],
+            0 when fallback.Count == 1 => fallback[0],
             _ => null
         };
     }
 
     internal static async Task<Guid> CreateAsync(string executable, string root, string[] roots,
-        string? fullWorkspaceRoot, string title, string code, CancellationToken token)
+        string? fullWorkspaceRoot, string title, string code, CancellationToken token, string? workspaceStart = null)
     {
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(title) || title.Any(char.IsControl) ||
-            Absolute(root) is not { } cwd || roots is not { Length: > 0 })
+            Absolute(root) is not { } checkout || roots is not { Length: > 0 })
             throw new InvalidOperationException("Invalid Codex pairing request.");
         var runtimeRoots = roots.Select(path => Absolute(path) ??
             throw new InvalidOperationException("Use absolute Codex workspace roots.")).ToArray();
         var selected = new HashSet<string>(runtimeRoots, Paths);
-        if (selected.Count != runtimeRoots.Length || !selected.Contains(cwd))
+        if (selected.Count != runtimeRoots.Length || !selected.Contains(checkout))
             throw new InvalidOperationException("Select the Codex checkout and each workspace member exactly once.");
+
+        // Codex can start at the workspace folder while the Bridge joins through
+        // a selected Git checkout. Keep the folder out of the runtime root set.
+        string cwd = checkout;
+        string? workspace = Absolute(fullWorkspaceRoot);
+        if (workspaceStart != null)
+        {
+            if (workspace == null || !Paths.Equals(workspace, Absolute(workspaceStart)) || selected.Contains(workspace))
+                throw new InvalidOperationException("Start at the registered workspace folder only with its full member selection.");
+            cwd = workspace;
+        }
 
         string stage = "initialize the app server";
         try
@@ -84,7 +97,7 @@ internal static class CodexPairedChat
             token.ThrowIfCancellationRequested();
             // Keep restrictions local to this process. A turn/start sandbox override
             // applies to subsequent turns too. Use the existing user registration.
-            await using var session = new ChatProcess(executable, root, ["app-server", "--listen", "stdio://",
+            await using var session = new ChatProcess(executable, cwd, ["app-server", "--listen", "stdio://",
                 "-c", "sandbox_mode=\"read-only\"", "-c", "web_search=\"disabled\"",
                 "-c", "mcp_servers.vaw_bridge.enabled_tools=[\"bridge_connect\"]"], token);
             string threadId = "";
@@ -196,7 +209,7 @@ internal static class CodexPairedChat
             await session.SendAsync(new { jsonrpc = "2.0", method = "initialized" }, token);
 
             stage = "look up a matching Codex project";
-            var projectId = await ProjectAsync(RequestAsync, selected, Absolute(fullWorkspaceRoot));
+            var projectId = await ProjectAsync(RequestAsync, selected, workspace, workspaceStart != null);
             bool AtRoot(string path) => Paths.Equals(Absolute(path), cwd);
             bool MatchesThread(JsonNode? value) =>
                 value is JsonObject item && item["ephemeral"]?.GetValue<bool>() == false &&
@@ -208,7 +221,7 @@ internal static class CodexPairedChat
             stage = "start a persistent read-only conversation";
             var fields = new Dictionary<string, object>
             {
-                ["cwd"] = root, ["ephemeral"] = false, ["runtimeWorkspaceRoots"] = runtimeRoots
+                ["cwd"] = cwd, ["ephemeral"] = false, ["runtimeWorkspaceRoots"] = runtimeRoots
             };
             if (projectId != null) fields["projectId"] = projectId;
             var start = await RequestAsync(2, "thread/start", fields);

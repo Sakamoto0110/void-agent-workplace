@@ -344,6 +344,7 @@ internal sealed partial class BridgeWindow : Window
     {
         bool initial = projects.ItemsSource == null;
         Installation[] choices = [target];
+        string? completeRoot = null;
         if (target.Type == "workspace")
         {
             try
@@ -354,6 +355,8 @@ internal sealed partial class BridgeWindow : Window
                 if (!rows.Any(row => row.Id == target.Id && Paths.Equals(row.Root, target.Root)))
                     throw new InvalidOperationException("Installation changed. Refresh installations and reopen the Bridge.");
                 choices = rows.Where(row => row.OwnerId == target.Id && row.State == "resolved").ToArray();
+                if (CompleteWorkspace(rows, choices.Select(row => row.Root)))
+                    completeRoot = target.Root;
             }
             catch
             {
@@ -364,7 +367,8 @@ internal sealed partial class BridgeWindow : Window
                 }
                 throw;
             }
-            if (!initial && choices.SequenceEqual(newChats.Codex.Items.Cast<Installation>()))
+            if (!initial && choices.SequenceEqual(newChats.Codex.Items.Cast<Installation>()) &&
+                Paths.Equals(completeRoot, offeredWorkspace))
             {
                 await RefreshAsync();
                 return;
@@ -377,6 +381,8 @@ internal sealed partial class BridgeWindow : Window
             await RefreshAsync();
             return;
         }
+        offeredWorkspace = completeRoot;
+        newChats.SetWorkspace(completeRoot);
         newChats.SetProjects(choices, requestedMember);
         if (requestedMember == null && projects.Items.Count == 1) projects.SelectedIndex = 0;
         await RefreshAsync();

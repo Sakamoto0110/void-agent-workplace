@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -7,6 +8,18 @@ public partial class NewPairedChats : UserControl
 {
     private bool allowed = true;
     private IReadOnlyDictionary<string, bool>? permissions;
+    private string? workspaceRoot;
+    private Installation[] members = [];
+
+    internal bool AtWorkspaceRoot => workspaceRoot != null && WorkspaceStart.IsChecked == true;
+
+    internal void SetWorkspace(string? root)
+    {
+        workspaceRoot = string.IsNullOrWhiteSpace(root) ? null : Path.TrimEndingDirectorySeparator(root);
+        WorkspaceStart.IsChecked = false;
+        WorkspaceStart.Visibility = workspaceRoot == null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSelection();
+    }
 
     internal void SetAccess(bool enabled, IReadOnlyDictionary<string, bool> access)
     {
@@ -20,6 +33,8 @@ public partial class NewPairedChats : UserControl
         InitializeComponent();
         ProjectGrip.Attach(44, 138, Codex, Claude);
         ProjectViewport.SizeChanged += (_, _) => ProjectGrip.SetLimit(ProjectViewport.ActualHeight - 84);
+        WorkspaceStart.Checked += (_, _) => UpdateSelection();
+        WorkspaceStart.Unchecked += (_, _) => UpdateSelection();
         Separate.Click += (_, _) => SetSplit();
         Codex.SelectionChanged += (_, _) => UpdateSelection();
         Claude.SelectionChanged += (_, _) => UpdateSelection();
@@ -38,6 +53,7 @@ public partial class NewPairedChats : UserControl
 
     internal void SetProjects(Installation[] choices, string? preferred)
     {
+        members = choices.OrderBy(row => row.Id, StringComparer.OrdinalIgnoreCase).ToArray();
         Codex.ItemsSource = Claude.ItemsSource = choices;
         Separate.Visibility = choices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         Extra.Children.Clear();
@@ -54,31 +70,43 @@ public partial class NewPairedChats : UserControl
         SetSplit();
     }
 
-    internal Installation? First => Codex.SelectedItem as Installation;
-    internal Installation? Second => Separate.IsChecked == true ? Claude.SelectedItem as Installation : First;
-    internal string DefaultName => First == Second ? First?.Id ?? "" : $"{First?.Id} + {Second?.Id}";
-    internal Installation[] Selected => Extra.Children.OfType<CheckBox>()
+    // A workspace start changes the clients' working directory. MCP still joins via a Git checkout.
+    internal Installation? First => AtWorkspaceRoot ? members.FirstOrDefault() : Codex.SelectedItem as Installation;
+    internal Installation? Second => !AtWorkspaceRoot && Separate.IsChecked == true ? Claude.SelectedItem as Installation : First;
+    internal string DefaultName => AtWorkspaceRoot ? Path.GetFileName(workspaceRoot!) :
+        First == Second ? First?.Id ?? "" : $"{First?.Id} + {Second?.Id}";
+    internal Installation[] Selected => AtWorkspaceRoot ? [.. members] : Extra.Children.OfType<CheckBox>()
         .Where(box => box.IsChecked == true).Select(box => (Installation)box.Tag).ToArray();
 
     internal void UpdateSelection()
     {
+        bool workspace = AtWorkspaceRoot;
         bool ready = First != null && Second != null;
-        foreach (CheckBox box in Extra.Children)
+        MemberHeader.Visibility = MemberLists.Visibility = ProjectGrip.Visibility =
+            workspace ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceNotice.Visibility = workspace ? Visibility.Visible : Visibility.Collapsed;
+        if (!workspace)
         {
-            bool required = Equals(box.Tag, First) || Equals(box.Tag, Second);
-            if (required || box.ReadLocalValue(IsEnabledProperty) is false) box.IsChecked = required;
-            box.IsEnabled = !required;
+            foreach (CheckBox box in Extra.Children)
+            {
+                bool required = Equals(box.Tag, First) || Equals(box.Tag, Second);
+                if (required || box.ReadLocalValue(IsEnabledProperty) is false) box.IsChecked = required;
+                box.IsEnabled = !required;
+            }
         }
         var selection = Selected;
         bool grant = allowed && (permissions == null || selection.All(row => permissions.GetValueOrDefault(row.Root)));
         Create.IsEnabled = ready && grant && Form.IsEnabled;
-        Share.Visibility = ready && Codex.Items.Count > (First == Second ? 1 : 2) ? Visibility.Visible : Visibility.Collapsed;
-        Locations.Text = !ready ? "Select a registered project by name." :
+        Share.Visibility = !workspace && ready && Codex.Items.Count > (First == Second ? 1 : 2) ? Visibility.Visible : Visibility.Collapsed;
+        Locations.Text = workspace ? $"Starting folder for both chats  ·  {workspaceRoot}" :
+            !ready ? "Select a registered project by name." :
             First == Second ? First!.Root : $"Codex   {First!.Root}\nClaude   {Second!.Root}";
         Placeholder.Text = ready ? $"Optional · defaults to {DefaultName}" : "Optional · same name in both apps";
         Placeholder.Visibility = ChatName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var scope = workspace ? $"All projects ({selection.Length})" : $"Folders for both chats ({selection.Length})";
         Summary.Text = !allowed ? "Allow the Bridge to create chats." :
-            !ready ? "" : (grant ? $"Folders for both chats ({selection.Length})  ·  " : "Check repository permissions in Connection  ·  ") +
-            string.Join("  ·  ", selection.Select(row => row.Id));
+            !ready ? (workspace ? "No workspace projects available." : "") :
+            $"{scope}  ·  " + string.Join("  ·  ", selection.Select(row => row.Id)) +
+            (grant ? "" : "\nCheck repository permissions in Connection.");
     }
 }

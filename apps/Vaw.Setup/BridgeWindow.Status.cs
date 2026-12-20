@@ -183,9 +183,10 @@ internal sealed partial class BridgeWindow
         {
             string status = chat is null ? "Not joined" : !p.Enabled ? "Last checkout" :
                 listening ? "Listening" : "Joined";
-            string path = checkout is null ? "" : $"  ·  {Path.GetFileName(checkout)}";
+            var directory = current.Launch?.WorkspaceRoot ?? checkout;
+            string path = directory is null ? "" : $"  ·  {Path.GetFileName(directory)}";
             label.Text = $"{name}  ·  {status}{path}";
-            string detail = $"{name}  ·  {status}\nChat  {chat ?? "—"}\nCheckout  {checkout ?? "—"}\nLast contact  {LastSeen(seen)}";
+            string detail = $"{name}  ·  {status}\nChat  {chat ?? "—"}\nStarting folder  {directory ?? "—"}\nBridge checkout  {checkout ?? "—"}\nLast contact  {LastSeen(seen)}";
             if (p.Enabled && chat != null)
                 detail += listening ? "\nA Bridge wait is in progress." : "\nThis chat joined earlier. No active listener was observed.";
             label.ToolTip = detail;

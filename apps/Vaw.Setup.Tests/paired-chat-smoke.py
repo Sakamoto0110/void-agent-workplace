@@ -63,8 +63,9 @@ $store.SetEnabled('test',$owner,$true)
 $launcher=$assemblyFile.GetType('Vaw.Setup.PairedChatLauncher',$true)
 $launch=$launcher.GetMethod('LaunchAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
 $stop=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(75))
+$workspaceStart=[bool](Test-Path -LiteralPath "$PSScriptRoot\workspace-start")
 $values=[object[]]@($runtime,'test',$owner,[string[]]@($engine,$editor),$engine,$editor,$Title,$false,30,
-    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true)
+    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true,$workspaceStart)
 if (Test-Path -LiteralPath "$PSScriptRoot\shared-root") {
     $values[3]=[string[]]@($engine)
     $values[5]=$engine
@@ -107,6 +108,16 @@ try {
     $pair=$work.GetAwaiter().GetResult()
     $saved=$read.Invoke($store,[object[]]@(,$store.List('test',$owner)))
     if (!$pair.Equals($saved[$pair.PairId])) {throw 'Missing or inconsistent launch metadata'}
+    $pair=$saved[$pair.PairId]
+    $flags=[Reflection.BindingFlags]'Public,NonPublic,Instance'
+    $workspace=$pair.GetType().GetProperty('WorkspaceRoot',$flags).GetValue($pair)
+    $codexCwd=$pair.GetType().GetProperty('CodexDirectory',$flags).GetValue($pair)
+    $claudeCwd=$pair.GetType().GetProperty('ClaudeDirectory',$flags).GetValue($pair)
+    $expectedRoot=if ($workspaceStart) { $owner } else { $null }
+    if ($workspace -ne $expectedRoot -or $pair.CodexRoot -ne $values[4] -or $pair.ClaudeRoot -ne $values[5] -or
+        $codexCwd -ne ($expectedRoot ?? $values[4]) -or $claudeCwd -ne ($expectedRoot ?? $values[5])) {
+        throw 'Saved launch mixed the workspace location with a Git checkout'
+    }
     $allowed=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
     if ($allowed -isnot [string[]] -or $allowed.Length -ne $values[3].Length -or
         (Compare-Object -ReferenceObject $values[3] -DifferenceObject $allowed)) {
@@ -123,8 +134,8 @@ try {
     }
     $desktop=$assemblyFile.GetType('Vaw.Setup.ClaudePairedChat',$true)
     $open=$desktop.GetMethod('OpenAsync',[Reflection.BindingFlags]'NonPublic,Static')
-    $null=$open.Invoke($null,[object[]]@($values[10],$values[5],$pair.ClaudeSession,$stop.Token)).GetAwaiter().GetResult()
-    if((Get-Content -Raw (Join-Path $values[5] 'handoff.txt')) -ne $pair.ClaudeSession.ToString()) {
+    $null=$open.Invoke($null,[object[]]@($values[10],$claudeCwd,$pair.ClaudeSession,$stop.Token)).GetAwaiter().GetResult()
+    if((Get-Content -Raw (Join-Path $claudeCwd 'handoff.txt')) -ne $pair.ClaudeSession.ToString()) {
         throw 'Wrong session or working directory for desktop handoff'
     }
     $pair | Select-Object PairId,CodexThread,ClaudeSession,Title | ConvertTo-Json -Compress
@@ -146,6 +157,9 @@ def stub(role, folder, args):
     workspace = folder / "Test Workspace"
     shared = (folder / "shared-root").exists()
     subset = (folder / "subset").exists()
+    workspace_start = (folder / "workspace-start").exists()
+    checkout = workspace / ("Engine" if role == "codex" or shared else "Editor")
+    assert cwd == (workspace if workspace_start else checkout)
     names = ["Engine"] if shared else ["Engine", "Editor"]
     if subset:
         names.append("CLI")
@@ -155,7 +169,7 @@ def stub(role, folder, args):
 
     def join(text, chat):
         payload, = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
-        assert payload["chat"] == chat and Path(payload["worktree"]) == cwd
+        assert payload["chat"] == chat and Path(payload["worktree"]) == checkout
         assert payload["code"] and all(payload["code"] not in arg for arg in args)
         assert "scope.repositories" in text and "requestId" in text
         if role == "codex" and not (folder / "terminal-reply").exists():
@@ -189,19 +203,18 @@ def stub(role, folder, args):
                 sys.exit(0)
         if not (folder / f"skip-{role}").exists():
             with contextlib.closing(Peer(bridge, role, runtime)) as peer:
-                response = LAB["connect"](peer, chat, cwd, payload["code"])
+                response = LAB["connect"](peer, chat, checkout, payload["code"])
                 projects = set(map(Path, roots))
-                LAB["check_scope"](response, ("test", cwd.parent), cwd, cwd, projects)
+                LAB["check_scope"](response, ("test", workspace), checkout, checkout, projects)
                 if role == "codex" and (folder / "withdraw-editor").exists():
-                    (cwd.parent / "Editor" / "deny-bridge").touch()
+                    (workspace / "Editor" / "deny-bridge").touch()
                 if role == "claude" and (folder / "cancel-after-join").exists():
                     peer.tool("bridge_wait", chat=chat, waitSeconds=0, expect_error=True)
                     (folder / "joined-both").touch()
                     time.sleep(90)
 
     if role == "claude":
-        project = "Engine" if shared else "Editor"
-        assert cwd == folder / "Test Workspace" / project and "-p" in args
+        assert "-p" in args
         assert args[args.index("--name") + 1] == TITLE
         assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args
         extra = [path for path in roots if Path(path) != cwd]
@@ -220,7 +233,6 @@ def stub(role, folder, args):
         assert role == "codex" and args[0] == "app-server"
         assert 'mcp_servers.vaw_bridge.enabled_tools=["bridge_connect"]' in args
         assert 'sandbox_mode="read-only"' in args
-        assert cwd == folder / "Test Workspace" / "Engine"
         def project(name, paths):
             return dict(id=str(uuid.uuid4()), name=name, roots=[dict(path=path) for path in paths])
 
@@ -237,7 +249,7 @@ def stub(role, folder, args):
             second_page.append(project("Duplicate", roots))
         expected = None
         if not (shared or subset or unavailable or duplicate):
-            expected = parent["id"] if fallback else exact["id"]
+            expected = parent["id"] if fallback or workspace_start else exact["id"]
         environments = [dict(environmentId="local", cwd=str(cwd), runtimeWorkspaceRoots=list(reversed(roots)))]
         thread = dict(id=str(uuid.uuid4()), cwd=str(cwd), ephemeral=False, projectId=expected, environments=environments)
         turn = dict(id=str(uuid.uuid4()), status="inProgress")
@@ -300,7 +312,8 @@ def stub(role, folder, args):
                 completed = dict(threadId=thread["id"], turn=dict(turn, status="completed", error=None))
                 print(json.dumps(dict(method="turn/completed", params=completed)), flush=True)
         chat = thread["id"]
-    (cwd / "session.txt").write_text(chat, encoding="utf-8")
+    session_file = f"{role}-session.txt" if workspace_start else "session.txt"
+    (cwd / session_file).write_text(chat, encoding="utf-8")
 
 
 def exercise(folder, assembly, bridge, shell):
@@ -344,6 +357,15 @@ def exercise(folder, assembly, bridge, shell):
     with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
         assert db.execute("SELECT count(*) FROM pairing").fetchone() == (0,)
     print("PASS signed-out Claude or Codex stopped before issuing an invitation", flush=True)
+    (folder / "workspace-start").touch()
+    (folder / "subset").touch()
+    rejected = launch()
+    (folder / "subset").unlink()
+    (folder / "workspace-start").unlink()
+    assert "failure" in rejected and not rejected["timeout"], rejected
+    with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+        assert db.execute("SELECT count(*) FROM pairing").fetchone() == (0,)
+    print("PASS partial workspace rejected before issuing a workspace-root invitation", flush=True)
     pair = launch()
     assert "failure" not in pair and pair["Title"] == TITLE, pair
     first, second = pair["CodexThread"], pair["ClaudeSession"]
@@ -455,7 +477,7 @@ def exercise(folder, assembly, bridge, shell):
     (folder / "shared-root").unlink()
     (folder / "four-roots").touch()
     confirmed = {same["PairId"]}
-    for mode in ("exact", "parent-only", "subset", "duplicate-exact", "project-error"):
+    for mode in ("exact", "parent-only", "subset", "duplicate-exact", "project-error", "workspace-start"):
         marker = folder / mode
         marker.touch()
         candidate = launch()
@@ -466,6 +488,13 @@ def exercise(folder, assembly, bridge, shell):
         with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
             rows = db.execute("SELECT project FROM pairing_project WHERE pair=?", (candidate["PairId"],))
             assert {Path(path) for path, in rows} == expected
+            if mode == "workspace-start":
+                workspace = engine.parent
+                assert not (workspace / ".git").exists()
+                assert (workspace / "codex-session.txt").read_text() == candidate["CodexThread"]
+                assert (workspace / "claude-session.txt").read_text() == candidate["ClaudeSession"]
+                members = db.execute("SELECT role,checkout FROM member WHERE pair=?", (candidate["PairId"],))
+                assert {role: Path(path) for role, path in members} == {"codex": engine, "claude": editor}
         print(f"PASS {mode}: Codex grouping, Claude bootstrap, MCP and reopen authorized {len(expected)} roots", flush=True)
 
     for mode in ("wrong-start-roots", "wrong-read-roots", "wrong-project"):

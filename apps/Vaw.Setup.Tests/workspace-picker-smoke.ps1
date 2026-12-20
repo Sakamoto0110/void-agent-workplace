@@ -1,6 +1,6 @@
 # Exercise the real workspace picker without opening a window, creating a pairing or sending a prompt.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$AssemblyPath, [string]$RenderPath, [string]$LinkedRenderPath)
+param([Parameter(Mandatory)][string]$AssemblyPath, [string]$RenderPath, [string]$LinkedRenderPath, [string]$WorkspaceRenderPath)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework
 $asm=[Reflection.Assembly]::LoadFrom($AssemblyPath)
@@ -97,13 +97,42 @@ foreach($i in 0..3){
     $options[$i]=$membersType.GetMethod('From').Invoke($null,[object[]]@(,$entry))
 }
 $setProjects=$form.GetType().GetMethod('SetProjects',$flags)
+$setWorkspace=$form.GetType().GetMethod('SetWorkspace',$flags)
+$setAccess=$form.GetType().GetMethod('SetAccess',$flags)
+$atRoot=$form.GetType().GetProperty('AtWorkspaceRoot',$flags)
+$first=$form.GetType().GetProperty('First',$flags)
+$second=$form.GetType().GetProperty('Second',$flags)
+$selected=$form.GetType().GetProperty('Selected',$flags)
+$workspaceStart=$form.FindName('WorkspaceStart')
+$setWorkspace.Invoke($form,@($row.Root))
 $setProjects.Invoke($form,@($options,$null))
 $create=$form.FindName('Create')
 $codexList=$form.FindName('Codex')
 $claudeList=$form.FindName('Claude')
 if($create.IsEnabled -or $codexList.SelectedIndex -ne -1){throw 'Unexpected automatic workspace choice'}
+if ($workspaceStart.Visibility -ne 'Visible' -or $workspaceStart.IsChecked -or $atRoot.GetValue($form) -or
+    [Windows.Automation.AutomationProperties]::GetAutomationId($workspaceStart) -ne 'WorkspaceStart') {
+    throw 'Workspace root must be an explicit, accessible choice.'
+}
+# Toggle just the state, without raising Click. This must work without a selected member.
+$workspaceStart.IsChecked=$true
+if (!$atRoot.GetValue($form) -or !$create.IsEnabled -or $selected.GetValue($form).Count -ne 4 -or
+    $first.GetValue($form).Root -ne $projects[0] -or $second.GetValue($form).Root -ne $projects[0] -or
+    $form.GetType().GetProperty('DefaultName',$flags).GetValue($form) -ne 'Sample' -or
+    !$form.FindName('Locations').Text.Contains($row.Root) -or $form.FindName('WorkspaceNotice').Visibility -ne 'Visible' -or
+    $form.FindName('MemberLists').Visibility -ne 'Collapsed' -or $form.FindName('Share').Visibility -ne 'Collapsed') {
+    throw 'Workspace launch lost its starting folder, warning, title or Git checkout.'
+}
+foreach ($project in $options) {
+    if ($selected.GetValue($form).Root -notcontains $project.Root -or !$form.FindName('Summary').Text.Contains($project.Id)) {
+        throw 'Workspace launch omitted a member or its disclosure.'
+    }
+}
+$workspaceStart.IsChecked=$false
+if ($create.IsEnabled -or $codexList.SelectedIndex -ne -1 -or $selected.GetValue($form).Count -ne 0) {
+    throw 'Turning off workspace launch silently chose a member.'
+}
 $codexList.SelectedIndex=2
-$selected=$form.GetType().GetProperty('Selected',$flags)
 if(!$create.IsEnabled -or $selected.GetValue($form).Count -ne 1 -or $form.FindName('Placeholder').Text -notlike '*sample-engine'){
     throw 'Shared starting project should set the default title'
 }
@@ -131,6 +160,29 @@ function Save-PickerImage([string]$Path) {
     try {$encoder.Save($stream)} finally {$stream.Dispose()}
 }
 Save-PickerImage $RenderPath
+$permissions=[Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($project in $projects) { $permissions[$project]=$true }
+$permissions[$projects[0]]=$false
+$setAccess.Invoke($form,@($true,$permissions))
+if (!$create.IsEnabled) { throw 'A disabled, unselected member blocked an otherwise valid subset.' }
+$workspaceStart.IsChecked=$true
+if ($create.IsEnabled -or $selected.GetValue($form).Count -ne 4 -or $permissions[$projects[0]]) {
+    throw 'A disabled member must block workspace launch without changing permissions or dropping that member.'
+}
+$permissions[$projects[0]]=$true
+$setAccess.Invoke($form,@($true,$permissions))
+$canvas.UpdateLayout()
+if (!$create.IsEnabled -or $form.FindName('ChatName').Text -ne 'Model review') {
+    throw 'Restoring workspace access lost the custom chat name or failed to enable launch.'
+}
+Save-PickerImage $WorkspaceRenderPath
+$workspaceStart.IsChecked=$false
+$canvas.UpdateLayout()
+if ($atRoot.GetValue($form) -or !$different.IsChecked -or $first.GetValue($form).Root -ne $projects[2] -or
+    $second.GetValue($form).Root -ne $projects[3] -or $selected.GetValue($form).Count -ne 3 -or
+    !$extra.Children[1].IsChecked -or $form.FindName('ChatName').Text -ne 'Model review') {
+    throw 'Returning to member mode lost a starting project, extra folder or chat name.'
+}
 $projectGrip=$form.FindName('ProjectGrip')
 if ($pairGrip.Visibility -ne 'Collapsed') { throw 'Empty conversation list left a floating grip.' }
 Resize-PickerList $projectGrip 100
@@ -178,6 +230,22 @@ if (![double]::IsNaN($pairs.Height) -or $pairs.ActualHeight -le 78 -or $pairs.Se
     throw 'Auto-fit lost a selection or retained a fixed height.'
 }
 'PASS List grips, drag bounds, keyboard resize, automatic fit and selection retention'
+$reversed=$options.Clone()
+[array]::Reverse($reversed)
+$setProjects.Invoke($form,@($reversed,$null))
+$workspaceStart.IsChecked=$true
+if ($first.GetValue($form).Root -ne $projects[0] -or $second.GetValue($form).Root -ne $projects[0]) {
+    throw 'Workspace MCP checkout depends on registration order.'
+}
+$setWorkspace.Invoke($form,@($null))
+$single=[Array]::CreateInstance($membersType,1)
+$single[0]=$options[1]
+$setProjects.Invoke($form,@($single,$null))
+if ($workspaceStart.Visibility -ne 'Collapsed' -or $atRoot.GetValue($form) -or $workspaceStart.IsChecked -or
+    !$create.IsEnabled -or $selected.GetValue($form).Count -ne 1 -or $first.GetValue($form).Root -ne $projects[1]) {
+    throw 'A standalone project inherited workspace mode.'
+}
+'PASS Explicit workspace start, complete scope, disabled member, stable Git checkout and mode restoration'
 if ($owner.IsVisible -or $bridge.IsVisible -or (Test-Path $absent)){throw 'Unexpected desktop or runtime activity'}
 'PASS New chats, shared or distinct project IDs, optional repositories and custom name'
 $app.Shutdown()
