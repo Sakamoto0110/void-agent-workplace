@@ -33,6 +33,17 @@ function Get-VoidAgentActivationRestrictions {
         $root = Get-LifecycleTargetRoot $entry.activationPath
         if (!$target.Equals($root, $pathComparison) -and
             !($entry.type -ceq 'workspace' -and (Test-LifecycleDescendant $target $root))) { continue }
+        # A completed workspace removal does not retire an independent project
+        # just because its checkout is inside the same directory.
+        if ($entry.type -ceq 'workspace' -and $entry['deleted'] -and !$entry['deletionId'] -and
+            (Test-LifecycleDescendant $target $root)) {
+            $independent = $index.activations.Values | Where-Object {
+                $_.type -ceq 'project' -and !$_['workspaceId'] -and !$_['deleted'] -and !$_['deletionId'] -and
+                (Get-LifecycleTargetRoot $_.activationPath).Equals($target,$pathComparison) -and
+                (Test-Path -LiteralPath $_.activationPath -PathType Leaf)
+            }
+            if ($independent) { continue }
+        }
         if ($entry['deletionId']) { $result.deleting = $true }
         if ($entry['deletionId'] -or $entry['deleted']) { $result.removed = $true }
         if ($entry['paused'] -or $result.removed) { $result.paused = $true }
@@ -53,12 +64,22 @@ function Assert-VoidAgentActivationAllowsWork {
     }
 }
 
-function Assert-LifecycleOrdinaryTree([string]$Path) {
+function Assert-LifecycleOrdinaryTree([string]$Path, [switch]$Fingerprint) {
     $root = Get-ActivationPath $Path
+    if ($Fingerprint) { $inventory = [Collections.Generic.List[string]]::new() }
     foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse -ErrorAction Stop) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "The governance tree contains a symbolic link or junction: '$($item.FullName)'."
         }
+        if ($Fingerprint) {
+            $hash = if ($item.PSIsContainer) { 'directory' } else { Get-VoidAgentFileHash $item.FullName }
+            $inventory.Add("$hash $([IO.Path]::GetRelativePath($root, $item.FullName))")
+        }
+    }
+    if ($Fingerprint) {
+        $inventory.Sort([StringComparer]::Ordinal)
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($inventory -join [char]0))
+        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     }
 }
 
@@ -70,6 +91,8 @@ function Invoke-VoidAgentActivationLifecycle {
         [Parameter(Mandatory)][ValidateSet('pause','resume','disable','enable','delete','purge')][string]$Action,
         [switch]$Preview,
         [string]$ExpectedPreview,
+        [switch]$ConfirmedRemoval,
+        [string[]]$ReviewedMemberIds,
         [string]$PurgePhrase,
         [string]$PurgePath
     )
@@ -100,23 +123,25 @@ function Invoke-VoidAgentActivationLifecycle {
         if ($resolved.status -cne 'resolved') { throw "Activation '$id' could not be resolved." }
         $activationHash = Get-VoidAgentFileHash -Path $resolved.activationPath
     }
-    $plan = if ($removing) { Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action }
+    $plan = if ($removing) { Get-LifecycleRemovalPlan $index $id $infrastructure $root $Action }
     $snapshot = $selected | ConvertTo-Json -Depth 25 -Compress
     $previewToken = if ($removing) {
-        $payload = [ordered]@{snapshot=$snapshot; activationHash=$activationHash; plan=$plan} | ConvertTo-Json -Depth 25 -Compress
+        $payload = [ordered]@{id=$id; root=$root; runtime=$infrastructure; action=$Action
+            snapshot=$snapshot; activationHash=$activationHash; plan=$plan} | ConvertTo-Json -Depth 25 -Compress
         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($payload)))
     }
     if ($ExpectedPreview -and $ExpectedPreview -cne $previewToken) {
         throw 'The removal plan changed. Review it again before applying.'
     }
     if ($Preview -or !$PSCmdlet.ShouldProcess($governance, "VAW activation $Action")) {
-        return @{status='preview'; action=$Action; id=$id; governancePath=$governance
-            previewToken=$previewToken
-            registryPaths=@($plan.registries | ForEach-Object { $_.path })
-            packagePaths=@($plan.packages | ForEach-Object { $_.path })
-            purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
+        if (!$removing) { return @{status='preview'; action=$Action; id=$id; governancePath=$governance} }
+        $review = Get-LifecycleRemovalPreview $plan $id $root
+        $review.status = 'preview'
+        $review.previewToken = $previewToken
+        return $review
     }
-    if ($removing) { Assert-VawTransitionAllowed $Action }
+    # Only an explicitly approved, matching review can leave inspection mode.
+    if ($removing -and (!$ConfirmedRemoval -or !$ExpectedPreview)) { Assert-VawTransitionAllowed $Action }
     if ($Action -eq 'purge') {
         if ($root.Equals($infrastructure, $pathComparison) -or (Test-LifecycleDescendant $infrastructure $governance)) {
             throw 'Purge cannot remove governance from the VAW runtime itself.'
@@ -143,14 +168,25 @@ function Invoke-VoidAgentActivationLifecycle {
             throw 'The activation changed during the operation. Resolve it again before retrying.'
         }
         if ($removing) {
-            $rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective
+            $rules = @((Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective)
+            if ($current.type -ceq 'workspace') {
+                if ($current['memberPolicies']) {
+                    foreach ($member in $current.memberPolicies.Values) { $rules += $member.rules }
+                }
+                foreach ($child in $index.activations.Values) {
+                    if ($child.type -cne 'project' -or $child['deleted']) { continue }
+                    $childRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($child.activationPath,'../../..'))
+                    if (Test-LifecycleDescendant $childRoot $root) { $rules += $child['ownerPolicy'] }
+                }
+            }
             if ('protectRemoval' -cin $rules -or 'readOnly' -cin $rules) {
                 throw 'Owner policy protects this installation against removal.'
             }
-            $fresh = Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action
+            $fresh = Get-LifecycleRemovalPlan $index $id $infrastructure $root $Action
             if (($fresh | ConvertTo-Json -Depth 25 -Compress) -cne ($plan | ConvertTo-Json -Depth 25 -Compress)) {
                 throw 'The teardown target changed. Preview the operation again before retrying.'
             }
+            Assert-LifecycleMemberApproval $fresh $ReviewedMemberIds $infrastructure
             Complete-LifecycleTeardown $index $indexPath $id $infrastructure $root $governance $activationHash $fresh
             if ($Action -eq 'purge') {
                 return @{status='purged'; id=$id; type=$current.type; root=$root; governancePath=$governance}
@@ -176,7 +212,16 @@ function Assert-LifecyclePurgeTarget($Index, [string]$Id, [string]$Governance) {
             throw "The governance directory contains another registered activation ('$otherId')."
         }
     }
-    if (Test-Path -LiteralPath $Governance -PathType Container) { Assert-LifecycleOrdinaryTree $Governance }
+    if (Test-Path -LiteralPath $Governance -PathType Container) {
+        try { return Assert-LifecycleOrdinaryTree $Governance -Fingerprint }
+        catch {
+            $entry = $Index.activations[$Id]
+            $hint = if (!$entry['deletionId'] -and !$entry['deleted']) {
+                ' Choose Uninstall to keep the governance folders.'
+            }
+            throw "Permanent uninstall blocked. VAW cannot verify every item in '$Governance'.$hint $($_.Exception.Message)"
+        }
+    }
 }
 
 function Remove-LifecycleGovernance($Target, [string]$Root, [string]$Governance) {

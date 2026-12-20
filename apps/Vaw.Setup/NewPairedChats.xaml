@@ -23,15 +23,28 @@
       <Button x:Name="Create" Content="Create and open both chats" Style="{StaticResource Primary}" IsEnabled="False"/>
       <Button x:Name="Stop" Content="Cancel" Visibility="Collapsed"/>
       <Button x:Name="Reopen" Content="Reopen chats" Visibility="Collapsed"
-              ToolTip="Open the selected pair again without sending a message."/>
+              ToolTip="Open the saved conversations. Setup may restore missing Claude folders outside the starting folder."/>
+      <Button x:Name="CheckFolders" Content="Check folders" Visibility="Collapsed"
+              ToolTip="Check the selected Claude session without opening chats or changing folders."/>
     </WrapPanel>
+    <Expander DockPanel.Dock="Bottom" x:Name="FolderCheck" Visibility="Collapsed" Margin="0,6,0,0">
+      <Expander.Header>
+        <TextBlock x:Name="FolderSummary" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      </Expander.Header>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="19,4,0,0">
+        <TextBlock x:Name="FolderDetails" FontSize="13" Style="{StaticResource MutedText}"/>
+      </ScrollViewer>
+    </Expander>
     <ScrollViewer x:Name="ProjectViewport" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Form" Margin="0,0,8,0">
-        <DockPanel Margin="0,2,0,0">
-          <CheckBox x:Name="Separate" DockPanel.Dock="Right" Margin="8,2,0,0" Content="Different project for Claude"/>
-          <TextBlock x:Name="ProjectLabel" FontSize="16" FontWeight="SemiBold" Text="Project for both chats"/>
+        <CheckBox x:Name="WorkspaceStart" AutomationProperties.AutomationId="WorkspaceStart"
+                  Content="Start both chats in the workspace root" Margin="0,0,0,8"
+                  IsChecked="False" Visibility="Collapsed"/>
+        <DockPanel x:Name="MemberHeader" Margin="0,2,0,0">
+          <CheckBox x:Name="Separate" DockPanel.Dock="Right" Margin="8,2,0,0" Content="Start Claude elsewhere"/>
+          <TextBlock x:Name="ProjectLabel" FontSize="16" FontWeight="SemiBold" Text="Starting folder for both chats"/>
         </DockPanel>
-        <Grid>
+        <Grid x:Name="MemberLists">
           <Grid.ColumnDefinitions>
             <ColumnDefinition/>
             <ColumnDefinition x:Name="SecondColumn" Width="0"/>
@@ -53,7 +66,9 @@
                                 AutomationProperties.Name="Resize starting project lists"/>
           <TextBlock x:Name="Locations" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,8,0"/>
         </DockPanel>
-        <Expander x:Name="Share" Header="Share additional repositories" Margin="0,6,0,0">
+        <TextBlock x:Name="WorkspaceNotice" Visibility="Collapsed" Margin="0,5,0,0"
+                   Text="Both agents may see files outside the repositories, including other contents of the workspace folder."/>
+        <Expander x:Name="Share" Header="Include more folders in both chats" Margin="0,6,0,0">
           <WrapPanel x:Name="Extra" Margin="5,6,0,0"/>
         </Expander>
         <TextBlock Text="Chat name" FontWeight="SemiBold" Margin="0,10,0,5"/>
@@ -63,8 +78,9 @@
                      Style="{StaticResource MutedText}" IsHitTestVisible="False"/>
         </Grid>
         <TextBlock x:Name="Summary" Foreground="{StaticResource Accent}" Margin="0,9,0,5" FontWeight="SemiBold"/>
+        <TextBlock x:Name="FolderHint" Style="{StaticResource MutedText}" FontSize="13"/>
         <TextBlock Style="{StaticResource MutedText}" FontSize="13"
-                   Text="Each app uses one initial turn to join the Bridge. The invitation stays in both chat histories and expires after pairing. Only start chats in projects you trust."/>
+                   Text="Sidebar grouping depends on each app. Each chat uses one turn and retains the expired invitation. Choose only trusted folders."/>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

@@ -13,6 +13,7 @@ object output = args switch
     [_, "enable", var scope, var root, var enabled] => SetEnabled(scope, root, bool.Parse(enabled)),
     [_, "member", var scope, var root, var project, var enabled] => SetEnabled(scope, root, bool.Parse(enabled), project),
     [_, "list", var scope, var root] => store.List(scope, root),
+    [_, "close", var scope, var pair] => Close(scope, pair),
     [_, "history", var scope, var pair] => store.History(scope, pair),
     [_, "desktop-probe", var scope, var root, var pair, var session, var chat] =>
         store.QueueDesktopProbe(scope, root, pair, new DesktopLink(session, Guid.Parse(chat))),
@@ -48,4 +49,10 @@ object Collect(string scope, string pair)
 {
     store.CollectDesktopReplies(scope, pair);
     return store.History(scope, pair);
+}
+
+bool Close(string scope, string pair)
+{
+    store.Revoke(scope, pair);
+    return true;
 }

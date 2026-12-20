@@ -232,6 +232,130 @@ function Get-VoidAgentProjectAdapterTarget {
     return $target
 }
 
+# A receipt switch cannot update a separately exposed package or a client
+# junction. Never follow one when checking eligibility.
+function Assert-StandaloneUpdateExposure([string]$Root) {
+    foreach ($folder in '.agents','.claude') {
+        $parent = Join-Path $Root $folder
+        $skills = Join-Path $parent 'skills'
+        foreach ($path in $parent,$skills) {
+            $entry = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            if ($entry -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "A linked skill exposure at '$path' requires a separate transition."
+            }
+        }
+        if (Test-Path -LiteralPath $skills -PathType Container) {
+            $entries = Get-ChildItem -LiteralPath $skills -Force
+            if ($entries | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $_.Name -in 'void-package.json','project-binding' }) {
+                throw "An existing skill exposure at '$skills' requires a separate transition."
+            }
+        }
+    }
+}
+
+# Standalone adapter upgrades never change a binding, workspace selection or
+# profile. Check the exact reviewed inputs again under the setup lock and after
+# candidate verification. An active receipt is the only publication point.
+function Get-VoidAgentProjectUpdateToken {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$ActivationId,
+        [Parameter(Mandatory)][string[]]$Adapter)
+
+    $repo = $Plan.repositoryRoot
+    $scope = Resolve-VoidAgentScope -InfrastructureRoot $platformRoot -Id $ActivationId -Path $repo
+    $root = Get-VawProjectState $repo
+    if ($scope.type -cne 'project' -or !$scope.registered -or $scope['ownerId'] -or $scope.packageOwner -cne $ActivationId -or
+        $scope.identityState -cne 'verified' -or $scope.setup -cne 'completed' -or !$scope.skillsEnabled -or
+        $root -ne (Join-Path $repo '.governance/state')) {
+        throw 'Update requires a verified standalone installation with current governance storage and visible skills.'
+    }
+    Assert-VoidAgentActivationAllowsWork -Path $repo -RuntimeRoot $platformRoot
+    Assert-StandaloneUpdateExposure $repo
+    Assert-VoidAgentPackagePolicy -Path $repo -RuntimeRoot $platformRoot -Agents $Adapter -Capabilities $Plan.capabilityIds -Replace
+    foreach ($id in $Plan.capabilityIds) {
+        if ($id -ceq 'deployment' -or (Test-VoidAgentCapabilityFreeze -RuntimeRoot $platformRoot -Capability $id)) {
+            throw "The '$id' capability cannot be selected by a standalone update."
+        }
+    }
+    $state = Join-Path $root 'project-setup.json'
+    Assert-PlainGenerationPath $state
+    $previous = (Read-VoidAgentJsonFile -Path $state).Text | ConvertFrom-Json -AsHashtable
+    $bound = Resolve-VoidAgentBinding -RepositoryPath $repo -BindingsPath $Plan.bindingsPath -ProfilesPath $Plan.profilesPath -CompatibilityScope Common
+    if ($bound.status -cne 'bound_scoped' -or $bound.repositoryRoot -ne $repo -or $bound.profilePath -ne $Plan.profilePath -or
+        $Plan.profilesPath -ne (Join-Path $platformRoot 'profiles') -or $previous.bindingsPath -ne $Plan.bindingsPath -or
+        (Compare-Object @($previous.adapters.Keys) $Adapter -CaseSensitive) -or
+        (Compare-Object @($previous.excludedSkills) @($Plan.excludedSkills) -CaseSensitive)) {
+        throw 'The installed binding, adapter set or skill exclusions differ from the requested update.'
+    }
+    foreach ($key in 'profileId','profileRevision','bindingKind','remoteName','remoteIdentity') {
+        if ($previous[$key] -cne $Plan[$key] -or $bound.$key -cne $Plan[$key]) { throw "The project $key changed." }
+    }
+    $version = (Read-VoidAgentJsonFile -Path (Join-Path $platformRoot 'version.json')).Value.version
+    $current = $null
+    $fingerprint = [ordered]@{
+        root=$repo; id=$ActivationId; version=$version; runtime=$platformRoot; rules=@($scope.rules | Sort-Object)
+        receipt=Get-VoidAgentFileHash $state
+        selected=@($Plan.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object)
+        files=@(foreach ($file in $scope.activationPath,(Join-Path $repo '.governance/profile.json'),
+            $Plan.profilePath,$bound.compositionPath,$bound.adapterRegistryPath,(Join-Path $platformRoot 'capabilities/registry.json')) {
+            Assert-PlainGenerationPath $file
+            Get-VoidAgentFileHash $file
+        })
+        packages=@(foreach ($agent in $Adapter | Sort-Object) {
+            $old = $previous.adapters[$agent]
+            $package = Resolve-VoidAgentProjectPackageDestination -RepositoryRoot $repo -Path $old.destinationRoot
+            $relative = [IO.Path]::GetRelativePath((Join-Path $root 'packages'),$package)
+            if ([IO.Path]::IsPathRooted($relative) -or $relative.StartsWith('..') -or [IO.Path]::GetFileName($package) -cne $agent) {
+                throw 'Custom adapter destinations require a separate transition.'
+            }
+            $manifestPath = Join-Path $package 'void-package.json'
+            Assert-PlainGenerationPath $manifestPath
+            $manifest = (Read-VoidAgentJsonFile -Path $manifestPath).Text | ConvertFrom-Json -AsHashtable
+            $commandRoot = Join-Path $package 'project-binding'
+            $locatorPath = Join-Path $commandRoot 'runtime.json'
+            $versionPath = Join-Path $commandRoot 'scripts/runtime/version.json'
+            foreach ($file in $locatorPath,$versionPath,(Join-Path $commandRoot 'vaw.ps1')) { Assert-PlainGenerationPath $file }
+            foreach ($name in $old.skills) {
+                if ($name -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw 'Invalid skill in the selected package.' }
+                Assert-PlainGenerationPath (Join-Path $package "$name/SKILL.md")
+            }
+            $locator = (Read-VoidAgentJsonFile -Path $locatorPath).Text | ConvertFrom-Json -AsHashtable
+            $expected = @($previous.capabilities | Where-Object { $_.selected -and $_.id -cin $old.capabilityIds } |
+                ForEach-Object { "$($_.id)/$($_.version)" })
+            $installed = @($manifest.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })
+            $choice = $Plan.adapters | Where-Object id -CEQ $agent
+            if ($old.status -cne 'validated' -or $manifest.agentId -cne $agent -or $manifest.Contains('workplace') -or
+                $locator.commandRoot -ne $commandRoot -or $locator.sourceRoot -ne $platformRoot -or
+                $locator.platformVersion -cne $manifest.platformVersion -or $locator.bindingsPath -ne $Plan.bindingsPath -or
+                $locator.profileId -cne $Plan.profileId -or $locator.profileRevision -cne $Plan.profileRevision -or
+                (Read-VoidAgentJsonFile -Path $versionPath).Value.version -cne $manifest.platformVersion -or
+                (Compare-Object $expected $installed -CaseSensitive) -or
+                (Compare-Object @($locator.capabilityIds) @($old.capabilityIds) -CaseSensitive) -or
+                $manifest.profileId -cne $Plan.profileId -or $manifest.profileRevision -cne $Plan.profileRevision -or
+                ![IO.Path]::IsPathFullyQualified($old.destinationRoot) -or $old.commandPath -ne (Join-Path $package 'project-binding/vaw.ps1') -or
+                'worktree-closure' -cin $manifest.capabilities.id -or !$choice.available -or
+                (Compare-Object @($manifest.capabilities.id) @($old.capabilityIds) -CaseSensitive) -or
+                (Compare-Object @($manifest.skills) @($old.skills) -CaseSensitive)) {
+                throw "The '$agent' adapter no longer matches its verified project receipt."
+            }
+            if (($current -and $current -cne $manifest.platformVersion) -or [version]$manifest.platformVersion -ge [version]$version) {
+                throw 'All installed adapters must identify the same earlier platform version.'
+            }
+            $current = $manifest.platformVersion
+            foreach ($cap in $previous.capabilities) {
+                if ($cap.id -cin $choice.capabilityIds -and (!$cap.selected -or $cap.id -cnotin $old.capabilityIds)) {
+                    throw "The update cannot enable the excluded capability '$($cap.id)' for '$agent'."
+                }
+            }
+            [ordered]@{agent=$agent; manifest=Get-VoidAgentFileHash $manifestPath; locator=Get-VoidAgentFileHash $locatorPath
+                adapter=Get-VoidAgentFileHash (Join-Path $platformRoot "adapters/$agent/manifest.json")
+                skills=@($choice.skills | Sort-Object); capabilities=@($choice.capabilityIds | Sort-Object)}
+        })
+    }
+    $json = $fingerprint | ConvertTo-Json -Depth 10 -Compress
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
+}
+
 function Invoke-VoidAgentProjectActivationPlan {
     [CmdletBinding()]
     param(
@@ -250,8 +374,14 @@ function Invoke-VoidAgentProjectActivationPlan {
         [switch]$Register,
         [string]$ActivationId,
         [string]$WorkspaceOwnerId,
+        [switch]$CreatedGovernance,
+        [ValidatePattern('^[A-F0-9]{64}$')][string]$UpdateToken,
         [switch]$ReplaceAdapters
     )
+    if ($UpdateToken -and ($Register -or !$ActivationId -or !$Adapter -or !$ReplaceAdapters -or
+        $WorkspaceOwnerId -or $CodexDestination -or $ClaudeDestination)) {
+        throw 'A reviewed update only accepts the existing standalone registration and its adapter set.'
+    }
     Assert-VawWritableGeneration $platformRoot
     $intent = @{RepositoryPath=$RepositoryPath}
     foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local') {
@@ -290,6 +420,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         $registration = @{Type='Project'; Root=$plan.repositoryRoot; InfrastructureRoot=$platformRoot}
         if ($ActivationId) { $registration.Id = $ActivationId }
         if ($WorkspaceOwnerId) { $registration.WorkspaceOwnerId = $WorkspaceOwnerId }
+        if ($CreatedGovernance) { $registration.CreatedGovernance = $true }
         if ($ProfileId -or $plan.bindingKind -ceq 'remote') {
             $registration.DefinitionId = $plan.profileId
             $registration.DefinitionRoot = $plan.profilesPath
@@ -306,7 +437,11 @@ function Invoke-VoidAgentProjectActivationPlan {
             throw "Project setup state cannot use a linked path: '$path'."
         }
     }
-    function Save-ProjectSetup { Write-VoidAgentJsonFile -Path $statePath -Value $result | Out-Null }
+    function Save-ProjectSetup {
+        if (!$UpdateToken -or $result.status -ceq 'completed') {
+            Write-VoidAgentJsonFile -Path $statePath -Value $result | Out-Null
+        }
+    }
     $lease = [IO.File]::Open((Join-Path $root 'project-setup.lock'),'OpenOrCreate','ReadWrite','None')
     $started = $false
     try {
@@ -330,9 +465,19 @@ function Invoke-VoidAgentProjectActivationPlan {
                 }
             }
         }
+        if ($UpdateToken) {
+            if ((Get-VoidAgentProjectUpdateToken $fresh $ActivationId $agents) -cne $UpdateToken) {
+                throw 'The update changed. Review it again.'
+            }
+            $edition = Join-Path $root ('packages/update-' + [guid]::NewGuid().ToString('N'))
+            foreach ($agent in $agents) { $overrides[$agent] = Join-Path $edition $agent }
+        }
         $targets = @{}
         foreach ($agent in $agents) {
             $target = Get-VoidAgentProjectAdapterTarget -Plan $fresh -Agent $agent -Destination $overrides[$agent] -ReplaceAdapters:$ReplaceAdapters
+            if ($UpdateToken -and ($target.action -cne 'install' -or (Test-Path -LiteralPath $edition))) {
+                throw 'A standalone update requires unused adapter destinations.'
+            }
             if ($target.action -ceq 'blocked') { throw $target.reason }
             $target.destination = Resolve-VoidAgentProjectPackageDestination -RepositoryRoot $plan.repositoryRoot -Path $target.destination
             foreach ($existingTarget in $targets.Values) {
@@ -355,7 +500,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         }
         if ($plan.bindingKind -eq 'local') { $bind.Local = $true }
         else { $bind.RemoteName = $plan.remoteName }
-        Register-VoidAgentBinding @bind | Out-Null
+        if (!$UpdateToken) { Register-VoidAgentBinding @bind | Out-Null }
         $result.phase = 'adapters'
         Save-ProjectSetup
         foreach ($agent in $agents) {
@@ -385,11 +530,17 @@ function Invoke-VoidAgentProjectActivationPlan {
             $result.adapters[$agent].skills = @($catalog.skills | ForEach-Object name)
             Save-ProjectSetup
         }
+        if ($UpdateToken) {
+            if ((Get-VoidAgentProjectUpdateToken $fresh $ActivationId $agents) -cne $UpdateToken) {
+                throw 'The installation changed during adapter verification. The previous receipt remains active.'
+            }
+            [IO.File]::Copy($statePath, (Join-Path $edition 'previous-receipt.json'), $false)
+        }
         $result.status = 'completed'
         $result.phase = 'validated'
         Save-ProjectSetup
     } catch {
-        if (!$started) { throw }
+        if (!$started -or $UpdateToken) { throw }
         $result.failure = $_.Exception.Message
         Save-ProjectSetup
     } finally { $lease.Dispose() }
@@ -398,4 +549,4 @@ function Invoke-VoidAgentProjectActivationPlan {
 }
 
 Export-ModuleMember -Function Get-VoidAgentRequiredProjectCapabilities, Get-VoidAgentProjectActivationPlan, `
-    Get-VoidAgentProjectAdapterTarget, Invoke-VoidAgentProjectActivationPlan
+    Get-VoidAgentProjectAdapterTarget, Get-VoidAgentProjectUpdateToken, Invoke-VoidAgentProjectActivationPlan

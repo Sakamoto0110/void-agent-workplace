@@ -34,10 +34,10 @@ function Get-LifecyclePackage([string]$Path, [string]$Infrastructure) {
         workplace=$manifest['workplace']; bindingsPath=$runtime['bindingsPath']}
 }
 
-function Get-LifecycleOtherOwners($Index, [string]$Id) {
+function Get-LifecycleOtherOwners($Index, [string]$Id, [string[]]$RemovingIds) {
     $records = @(foreach ($otherId in $Index.activations.Keys) {
         $entry = $Index.activations[$otherId]
-        if ($otherId -ceq $Id -or $entry['deleted'] -or !(Test-Path -LiteralPath $entry.activationPath -PathType Leaf)) { continue }
+        if ($otherId -ceq $Id -or $otherId -cin $RemovingIds -or $entry['deleted'] -or !(Test-Path -LiteralPath $entry.activationPath -PathType Leaf)) { continue }
         $root = Get-LifecycleTargetRoot $entry.activationPath
         $record = Read-ActivationMap $entry.activationPath
         $setupPath = Join-Path (Get-VawProjectState $root) 'project-setup.json'
@@ -47,12 +47,26 @@ function Get-LifecycleOtherOwners($Index, [string]$Id) {
     return ,$records
 }
 
-function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure, [string]$Root, [string]$Action) {
+function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure, [string]$Root, [string]$Action, [string[]]$RemovingIds) {
     $entry = $Index.activations[$Id]
-    if ($entry['deletionId']) { return $entry.teardown }
     $governance = Join-Path $Root '.governance'
-    if ($Action -eq 'purge') { Assert-LifecyclePurgeTarget $Index $Id $governance }
+    if ($entry['deletionId']) {
+        # A retry keeps the original targets but reviews the remaining content.
+        $remaining = [ordered]@{}
+        foreach ($key in $entry.teardown.Keys) { $remaining[$key] = $entry.teardown[$key] }
+        if ($Action -eq 'purge') {
+            $remaining.governanceHash = Assert-LifecyclePurgeTarget $Index $Id $governance
+            $staged = Get-ActivationPath (Join-Path $Root "recovery/vaw-deletions/$($entry.deletionId)")
+            if (Test-Path -LiteralPath $staged) {
+                if (Test-Path -LiteralPath $governance) { throw 'A different governance folder now occupies the removal target.' }
+                $remaining.stagedHash = Assert-LifecycleOrdinaryTree $staged -Fingerprint
+            }
+        }
+        return $remaining
+    }
     $plan = [ordered]@{action=$Action; registries=@(); packages=@(); files=@(); generations=@()}
+    # Bind consent to authored content too, not just VAW's managed records.
+    if ($Action -eq 'purge') { $plan.governanceHash = Assert-LifecyclePurgeTarget $Index $Id $governance }
     if ($entry['deleted']) {
         $plan.generations = @($entry['generations'] | Where-Object { $_ })
         return $plan
@@ -60,7 +74,7 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     $record = Read-ActivationMap $entry.activationPath
     $setupPath = Join-Path (Get-VawStateDirectory $governance Project) 'project-setup.json'
     $setup = if ($entry.type -ceq 'project' -and (Test-Path -LiteralPath $setupPath -PathType Leaf)) { Read-ActivationMap $setupPath }
-    $otherOwners = Get-LifecycleOtherOwners $Index $Id
+    $otherOwners = Get-LifecycleOtherOwners $Index $Id $RemovingIds
     $otherPackages = @(foreach ($owner in $otherOwners) {
         $owner.record['packages'] | Where-Object { $_ }
         if ($owner.setup) { $owner.setup.adapters.Values | ForEach-Object { $_.destinationRoot } }
@@ -92,8 +106,19 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
         }
     })
     $plan.packages = @($packages | Where-Object path -NotIn $otherPackages)
+    foreach ($package in $plan.packages) {
+        foreach ($skill in $package.skills) {
+            $directory = Get-ActivationPath (Join-Path $package.path $skill)
+            if (Test-Path -LiteralPath $directory) { Assert-LifecycleOrdinaryTree $directory }
+        }
+    }
     $registryPaths = @(@($record['bindingsPath']) + @($record['registryMirrors']) + @($packages | ForEach-Object { $_.bindingsPath }) +
         @($(if ($setup) { $setup['bindingsPath'] })) | Where-Object { $_ } | ForEach-Object { Get-ActivationPath $_ } | Select-Object -Unique)
+    if ($registryPaths.Count -and $entry.type -ceq 'workspace') {
+        $selectedRegistries = Select-LifecycleRegistries $record $packages $registryPaths
+        $registryPaths = $selectedRegistries.paths
+        $plan.preservedRegistries = $selectedRegistries.preserved
+    }
     if ($registryPaths.Count) {
         $plan.registries = @(Get-LifecycleRegistryTargets $entry.type $Root $record $setup $packages $registryPaths $otherOwners)
     }
@@ -103,7 +128,8 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     $identity = if ($entry.type -ceq 'project' -and (Read-ProjectIdentity $Root $Infrastructure $Id)) {
         Join-Path $governance 'profile.json'
     }
-    $plan.files = @(foreach ($file in $entry.activationPath, $setupPath, $selector, $activationLock, $setupLock, $identity) {
+    # Keep the activation locator until the receipt is gone, even on interruption.
+    $plan.files = @(foreach ($file in $selector, $setupPath, $activationLock, $setupLock, $identity, $entry.activationPath) {
         if (!$file) { continue }
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         if ($file -eq $selector) {
@@ -300,19 +326,44 @@ function Remove-LifecycleGeneration($Generation, $OtherOwners, [string]$Infrastr
     }
 }
 
-function Complete-LifecycleTeardown($Index, [string]$IndexPath, [string]$Id, [string]$Infrastructure, [string]$Root, [string]$Governance, [string]$ActivationHash, $Plan) {
-    $entry = $Index.activations[$Id]
-    $purge = $Plan.action -ceq 'purge'
-    if (!$entry['deletionId']) {
-        $entry.deletionId = [Guid]::NewGuid().ToString('N')
-        if ($ActivationHash) { $entry.deletionActivationHash = $ActivationHash }
-        $entry.teardown = $Plan
-        Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null
-    }
+function Assert-LifecycleSetupIdle([string]$Governance) {
     $setupLock = Get-ActivationPath (Join-Path (Get-VawStateDirectory $Governance Project) 'project-setup.lock')
     if (Test-Path -LiteralPath $setupLock -PathType Leaf) {
         $setupLease = [IO.File]::Open($setupLock, 'Open', 'ReadWrite', 'None')
         $setupLease.Dispose()
+    }
+}
+
+function Start-LifecycleTeardown($Entry, $Plan, [string]$ActivationHash) {
+    $Entry.deletionId = [Guid]::NewGuid().ToString('N')
+    if ($ActivationHash) { $Entry.deletionActivationHash = $ActivationHash }
+    $Entry.teardown = $Plan
+}
+
+function Complete-LifecycleTeardown($Index, [string]$IndexPath, [string]$Id, [string]$Infrastructure, [string]$Root, [string]$Governance, [string]$ActivationHash, $Plan, [switch]$Nested) {
+    $entry = $Index.activations[$Id]
+    $purge = $Plan.action -ceq 'purge'
+    $children = @($Plan['members'] | Where-Object { $_ -and $_.registered })
+    Assert-LifecycleSetupIdle $Governance
+    foreach ($child in $children) { Assert-LifecycleSetupIdle (Join-Path $child.root '.governance') }
+    if (!$entry['deletionId']) {
+        if ($Nested) { throw 'Missing workspace removal journal.' }
+        Start-LifecycleTeardown $entry $Plan $ActivationHash
+        foreach ($child in $children) {
+            $target = $Index.activations[$child.id]
+            Start-LifecycleTeardown $target $child.plan $child.activationHash
+            $target.removalOwner = $Id
+        }
+        # Persist the entire batch before touching a package. A partial run
+        # remains unavailable and can be resumed only through its parent.
+        Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null
+    }
+    foreach ($link in $Plan['exposure']) {
+        Remove-LifecycleExposureLink $link $Root $Plan.members $Plan.packages
+    }
+    foreach ($child in $children) {
+        $folder = Get-ActivationPath (Join-Path $child.root '.governance')
+        Complete-LifecycleTeardown $Index $IndexPath $child.id $Infrastructure $child.root $folder $child.activationHash $child.plan -Nested
     }
     foreach ($target in $Plan.registries) { Remove-LifecycleRegistryEntries $target }
     foreach ($package in $Plan.packages) { Remove-LifecyclePackage $package $Infrastructure $Root }
@@ -330,8 +381,16 @@ function Complete-LifecycleTeardown($Index, [string]$IndexPath, [string]$Id, [st
         $Index.activations.Remove($Id) | Out-Null
     } else {
         $completed = @{type=$entry.type; activationPath=$entry.activationPath; deleted=$true}
+        if ($entry['governanceId']) { $completed.governanceId = $entry.governanceId }
+        if ($children.Count) {
+            $completed.removedMembers = @(foreach ($child in $children) {
+                if ($child.origin) {
+                    [ordered]@{id=$child.id; root=$child.root; registered=$true; governanceId=$child.origin}
+                }
+            })
+        }
         if ($Plan.generations.Count) { $completed.generations = $Plan.generations }
         $Index.activations[$Id] = $completed
     }
-    Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null
+    if (!$Nested) { Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null }
 }

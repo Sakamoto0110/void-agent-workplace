@@ -89,7 +89,7 @@ try {
             $target = Resolve-VoidAgentInstallationTarget @scope
             $action = if ($IncludeGovernance) { 'purge' } else { 'delete' }
             $result = Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $infrastructure -Id $target.id -Action $action -Preview:(!$Apply)
-            if (!$Apply) { $result['next'] = 'Removal is suspended by the VAW stabilization hold.' }
+            if (!$Apply) { $result['next'] = 'CLI removal is under the stabilization hold. Review and confirm the removal in VAW Setup.' }
             Send $result $(if ($result.status -eq 'cancelled') { 2 } else { 0 })
         }
         'update' {

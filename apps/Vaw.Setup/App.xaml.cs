@@ -21,7 +21,7 @@ public partial class App : Application
         {
             string root = AppContext.BaseDirectory;
             foreach (string path in new[] { "Support/setup-backend.ps1", "Support/setup-deployment.ps1",
-                "Support/setup-review.ps1", "Support/setup-catalog.ps1", "Support/setup-profile.ps1",
+                "Support/setup-review.ps1", "Support/setup-catalog.ps1", "Support/setup-profile.ps1", "Support/setup-update.ps1",
                 "runtime/vaw.ps1", "powershell/pwsh.exe", "bridge/Vaw.Bridge.exe" })
                 if (!File.Exists(Path.Combine(root, path))) throw new FileNotFoundException(path);
             using var connection = new SqliteConnection("Data Source=:memory:");

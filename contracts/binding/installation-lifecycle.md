@@ -155,22 +155,51 @@ refuses to undo an undo. Resume the installation after either command.
 ## Uninstall
 
 `vaw.ps1 uninstall` previews by default. It lists the package and registry
-paths and the governance directory, without changes. `-Apply` performs the
-uninstall. It removes the activation locator and setup receipt, a matching
+paths and the governance directory, without changes. During stabilization
+the CLI refuses `-Apply`. Open **Installed** in VAW Setup and confirm the
+current plan with **Uninstall**. It removes the activation locator and setup receipt, a matching
 installation selector, the recorded adapter packages, and the installation's
 binding entries in the primary registry and declared mirrors. Registry files
 can serve other installations, so only owned entries are removed. The
-`.governance` directory and its versioned files remain.
+`.governance` directory and authored files remain. A managed profile locator
+is removed along with the installation records.
 
-`-IncludeGovernance -Apply` performs the same teardown and also removes the
+**Permanent uninstall** performs the same teardown and also removes the
 entire `.governance` tree, including tracked files and any Git metadata inside
 it. It also removes the installation's dedicated deployment generation when its
 inventory proves exclusive ownership. On each attempt the operator must type
 `PURGE <id>` and then the displayed absolute governance path. Product files
 outside `.governance`, shared artifacts and Git remotes are out of scope.
 
-Both forms verify owned paths and journal the planned teardown before the first
-removal. They refuse linked paths. After an interruption, repeat the same
-command to finish the same teardown. Uninstall keeps a local retirement marker
-so that a later `-IncludeGovernance -Apply` can find the target. That later run
+Both forms require explicit consent to a fresh review, verify owned paths and
+journal the planned teardown before the first removal. They refuse linked
+paths. Permanent removal also checks the reviewed governance contents for
+changes. After an interruption, review the same action again to finish the
+same teardown. Uninstall keeps a local retirement marker
+so that a later **Permanent uninstall** can find the target. That later run
 removes the marker and the index entry.
+
+### Workspace removal
+
+The workspace is the unit of approval. Derive the affected projects from
+verified membership and the activation index. Never discover removal targets
+by scanning for nested directories named `.governance`. Show the owner and
+each member's action, managed paths, retained registry mirrors and affected
+skill links before accepting the workspace confirmation. Bind approval to
+the member IDs and the full reviewed plan. Permanent removal requires the
+owner's phrase and path once for the entire list.
+
+Remove registered member installations before removing the workspace. A
+member with only shared access loses that access. Preserve folders that
+predate installation or lack proof of creation. A project created with a new
+governance directory receives an origin identifier in the private index and
+a matching `state/governance-origin.json` inside its governance folder. Only
+a matching pair for the selected registration qualifies a nested folder for
+permanent removal. Ordinary uninstall retains this proof so a later permanent
+workspace removal can identify the same folders.
+
+Recheck membership, content and owner restrictions under the activation lock.
+Record the group journal before changing any member. Retry an interrupted
+operation through the same workspace, with a fresh review. The final index
+write retires or removes all affected registrations together. Filesystem work
+is sequential and may be partially complete after an interruption.

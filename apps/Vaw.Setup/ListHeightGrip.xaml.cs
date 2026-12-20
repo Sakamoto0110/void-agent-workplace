@@ -25,7 +25,28 @@ public partial class ListHeightGrip : Thumb
         lists = targets;
         minimum = minimumHeight;
         automaticLimit = initialLimit;
+        foreach (var list in lists)
+        {
+            // Keep the selected checkout visible when the form first appears or shrinks.
+            // Avoid moving the list during periodic updates to a row's status.
+            list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(Reveal));
+            list.SelectionChanged += (_, _) =>
+            {
+                if (list.SelectionMode == SelectionMode.Single && list.SelectedItem is { } selected) list.ScrollIntoView(selected);
+            };
+        }
         SetLimit(initialLimit);
+    }
+
+    private static void Reveal(object sender, ScrollChangedEventArgs args)
+    {
+        var list = (ListBox)sender;
+        int index = list.SelectedIndex;
+        if (index < 0 || args.ViewportHeightChange == 0 ||
+            args.OriginalSource is not ScrollViewer { CanContentScroll: true } viewer ||
+            viewer.ExtentHeight != list.Items.Count) return;
+        if (index < viewer.VerticalOffset || index >= viewer.VerticalOffset + viewer.ViewportHeight)
+            viewer.ScrollToVerticalOffset(index);
     }
 
     internal void SetLimit(double available)

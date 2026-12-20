@@ -67,7 +67,10 @@ def codex_status(codex, options):
 
 
 def exercise(bridge, folder):
-    codex, claude = shutil.which("codex.exe"), shutil.which("claude.exe")
+    # Match Setup's per-user discovery before switching to disposable homes.
+    codex = shutil.which("codex.exe") or shutil.which(
+        "codex.exe", path=str(Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin"))
+    claude = shutil.which("claude.exe") or shutil.which("claude.exe", path=str(Path.home() / ".local/bin"))
     if not codex or not claude or not bridge.is_file():
         raise RuntimeError("Provide both native CLIs and the packaged Bridge executable.")
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith(

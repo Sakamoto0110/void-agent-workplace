@@ -14,6 +14,8 @@ public partial class MainWindow
         DeploymentsButton.IsEnabled = targets.Length > 0;
         string missing = fresh ? "Register a project or workspace first." : "Connect to the runtime to load installations.";
         DeploymentsButton.ToolTip = targets.Length > 0 ? "Choose an installation to review its deployments." : missing;
+        bridgeLinks = null;
+        UpdateBridgeStatus();
         SetBridgeConnections([]);
     }
 

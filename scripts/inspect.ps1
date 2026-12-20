@@ -350,7 +350,7 @@ try {
                     if (-not $member) { continue }
                     if ($manifest.profileRevision -cne $binding.profileRevision -or
                         $manifest.agentId -cnotin @('codex', 'claude') -or
-                        ($selection -and $manifest.platformVersion -cne $selection.platformVersion)) {
+                        (!$standalone -and $selection -and $manifest.platformVersion -cne $selection.platformVersion)) {
                         throw "Package '$package' differs from the bound profile or selected platform."
                     }
                     [ordered]@{ manifest = $manifest; scripts = Join-Path $package 'project-binding/scripts'; repository = $member.repositoryRoot }
@@ -358,7 +358,21 @@ try {
                 if (@($manifestRows | Group-Object { "$($_.manifest.profileId)/$($_.manifest.agentId)" } | Where-Object Count -GT 1).Count) {
                     throw 'Duplicate packages for the same project and agent.'
                 }
-                if (-not $selection) {
+                # Classify a uniform older standalone set only after validating every
+                # receipt entry. Keep the installation broken until the owner updates it.
+                if ($standalone -and $manifestRows.Count) {
+                    $versions = @($manifestRows | ForEach-Object { [string]$_.manifest.platformVersion } | Sort-Object -Unique)
+                    if ($versions.Count -ne 1 -or !$versions[0]) { throw 'The installed adapter versions are inconsistent.' }
+                    if ($versions[0] -cne $selection.platformVersion) {
+                        if ([version]$versions[0] -ge [version]$selection.platformVersion) {
+                            throw 'The installed adapters do not match the selected platform.'
+                        }
+                        $checks.packages = @{ state='broken'; status='installed_platform_older'
+                            installedVersion=$versions[0]; runtimeVersion=$selection.platformVersion
+                            message="Installed VAW $($versions[0]) is older than the selected runtime $($selection.platformVersion)." }
+                        $manifestRows = @()
+                    }
+                } elseif (-not $selection) {
                     $checks.packages = @{ state = 'present'; status = 'invoked_package_no_selected_inventory'; matching = $manifestRows.Count }
                 } elseif (-not $manifestRows.Count) {
                     $checks.packages = @{ state = 'broken'; status = 'no_package_for_target' }

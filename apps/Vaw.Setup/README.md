@@ -163,9 +163,64 @@ inspection. Changes require a compatible runtime and package generation.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**
 suppresses discovery without pausing. **Disable** combines pause and hidden
 skills. **Resume** restores local access subject to inherited restrictions.
-Removal and destructive cleanup are suspended in 0.17. Preview remains available.
+In **Installed**, select an installation to review its removal. **Uninstall** keeps the
+`.governance` folder and removes managed registration files and packages.
+**Permanent uninstall** also removes the entire folder, including tracked files.
+**VAW cannot undo this deletion.**
+Both buttons open a read-only review of managed files, packages and registry
+entries. Cancel is the default. Confirm **Uninstall** to proceed. For permanent
+removal, type `PURGE <id>` and the exact absolute folder path shown, then click
+**Permanent uninstall**. A changed plan requires another review. The CLI remains
+preview-only. An inspection-only runtime cannot perform either operation.
 Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
+
+### Uninstall a workspace
+
+Open **Installed**, select the workspace and review its project list. Confirm
+the workspace once for the whole list. **Permanent uninstall** asks for
+`PURGE <workspace-id>` and the workspace's absolute `.governance` path.
+You never need to type the member paths. Cancelling leaves the group intact.
+
+| Target in the review | Uninstall | Permanent uninstall |
+| --- | --- | --- |
+| Workspace | Keep its governance folder | Delete its entire governance folder |
+| Registered project with verified VAW-created governance | Uninstall and keep the folder | Uninstall and delete the entire folder, including files added later |
+| Registered project with pre-existing or unverified governance | Remove the VAW installation and keep the folder | Remove the VAW installation and keep the folder |
+| Member with workspace access only | End workspace access | End workspace access |
+
+**Folder deletion is irreversible.** Check every affected path before
+confirming. A missing origin record on an older installation means VAW
+keeps that project's folder. Unrelated repositories stay outside the review.
+If VAW cannot read a protected file to verify its contents, permanent removal
+stops. Choose **Uninstall** to keep the folders and their protections.
+If membership, protection or reviewed contents change, review the updated
+plan. After an interruption, resume from the workspace using the same action.
+
+### Inspect a failed check
+
+When **Check** reports a broken installation, its row changes to **Broken**.
+The details show the failing components, version, path and profile. **View
+error log** reopens the failure details saved by Setup. **Check again** runs
+a fresh read-only check. Neither action repairs or reactivates the project.
+The local Setup settings retain the last failure across restarts for the same
+installation and version. Checks made by older builds did not store this log.
+
+### Review an installation update
+
+For an older installation, **Installed → Review update** compares the installed
+version with the selected VAW runtime. Review new, removed and changed capabilities.
+Eligible additions start checked. Clear any optional ones you do not want and
+choose **Review choices** to recalculate the plan. **Apply update** uses only
+the reviewed selection. Changes to the inputs require a fresh review.
+
+A verified standalone project can replace its adapters when the only failed
+check is an older adapter version. Setup validates new packages in separate
+folders before switching the setup receipt. The previous packages stay in
+place and the new edition retains the previous receipt. A missing project
+identity, legacy storage, a protected installation or another failed check
+prevents the update. Workspace generations remain under the stabilization
+hold. Setup cannot update a single member independently.
 
 In **Installed**, **Review configuration** reads the current package selections
 and restrictions for the project or workspace members. A selected item can still
@@ -205,15 +260,19 @@ reasoning are outside this log.
 
 ## Monitor MCP
 
-> [!WARNING]
-> The MCP Bridge is experimental. Stability is not guaranteed. A successful
-> tool check confirms discovery. Use **Diagnostics** to confirm that each
-> chat received and answered a message.
+The MCP Bridge is stable for the RC1 workflows. A successful tool check
+confirms discovery. Use **Diagnostics** to confirm that each chat received
+and answered a message. Activity is stored in the VAW runtime.
+[Collection in each workspace or standalone project](../../docs/ROADMAP.md#bridge-storage)
+is planned.
 
 **MCP** shows installation access switches, an independent server check
 and local client registration controls. Access can be turned off without
 uninstalling VAW. **Verify MCP tools** starts a short-lived test server.
-Codex and Claude Code own their active stdio server processes. Registration
+The check verifies the negotiated protocol, local Bridge version, names and
+input schemas for both roles. A running client can still have an earlier
+server in memory. Reload the MCP integration or restart the client after an
+update. Codex and Claude Code own their active stdio server processes. Registration
 removal requires confirmation and a matching executable, role and runtime.
 The panel also recognizes an earlier portable launcher under the same
 runtime's `tools/vaw/windows-x64/VAW-Setup-*/bridge` directory and its legacy equivalent.
@@ -241,64 +300,190 @@ repository. For example, Codex can work in the engine and Claude in the
 editor while sharing a single conversation and history. **Repository
 permissions** controls access independently of the selection.
 
+### Resume or end a conversation
+
+Agent actions appear automatically in an open Setup. The main menu and MCP
+cards check the pairing database every two seconds. The open Bridge checks
+the pair list, listener state and diagnostics every four seconds. These are
+polling intervals, so a slow access check can delay an update. For multiple
+pairs, the card counts conversations once even when they share several
+repositories. Open **Pairings and traffic** for the individual participants.
+An older server can record joins but does not report an active wait.
+
+The **Pairings** list stays visible above every tab, including **New chats**.
+Select the saved pair to see the actual shared repositories, starting checkouts
+and the two participant states. A title identifies a VAW-created pair. Two
+pairs can have the same title, so compare the short ID as well. Client sidebar
+groups and Claude environments remain independent of the authorized Git roots.
+
+Click **Status**, **Projects** or **ID** to sort. Click the same header again
+to reverse the order. Use Ctrl+click to toggle rows, Shift+click for a range
+or Ctrl+A to select all. Drag across rows to draw a selection rectangle.
+Hold Ctrl to toggle the rows inside it. Escape cancels a drag.
+
+The pairing toolbar shows only **Refresh** for mixed statuses. With matching
+statuses, confirm the action once for the selection. Setup processes one pairing
+at a time in display order, checks each identity and status again, and reports
+skipped or failed IDs. The list keeps closed pairings selected so you can
+review and remove them together. Removal keeps the original chats and records
+the action in **History**. Batch pings queue one request per pairing for Claude
+without sending desktop prompts.
+
+| State | Next step |
+| --- | --- |
+| Starting chats | Wait for both initial joins and the launch confirmation. Messages are blocked until then. |
+| Not joined | Use the same invitation before it expires. A manual invitation lasts 15 minutes. |
+| ○ Paired only | The identity is saved. Setup observed no active wait for this side. Open the chat and ask it to listen when needed. |
+| ● Listening | The chat was waiting for Bridge traffic at the time shown under Pairings. A lost process can leave this indicator visible for up to six seconds, plus the panel refresh interval. |
+| Access blocked | Check the installation, selected member permissions and owner policy. **Refresh** forces a new check. |
+| Invitation expired | Close the incomplete row and issue a fresh invitation. A completed join survives expiry. |
+| Closed | The connection has ended for both participants. Use a new invitation to pair again. |
+
+**New chats → Reopen chats** is available for a valid pair that Setup created.
+It checks the saved identities, checkouts, client registrations and current
+permissions, then opens the original sessions. A manual invitation does not
+record two desktop launch destinations. Reopen such chats in their clients.
+In either case, reconnect with the original chat UUID and checkout and omit
+the code. Ask the receiving chat to listen. No background agent is started.
+
+An idle timeout, client exit, delayed approval or canceled wait ends that wait.
+Explicit **End pairing** or `bridge_leave` closes the pairing for both sides.
+After a lost response, retry the same request UUID with exactly the same
+message. If both sides ask at once, reply to the incoming request, then resume
+`bridge_wait` with the original outgoing UUID. A client may require a separate
+approval for these operations even if local filesystem access is unrestricted.
+
 ### Start two new chats
 
-Drag the lower-right grip below **Linked conversations** to change the list
+Drag the lower-right grip below **Pairings** to change the list
 height. A separate grip below the project lists in **New chats** resizes
 both columns together. Double-click a grip to fit the list to its contents.
 With the grip focused, use the arrow keys to resize it or Enter to fit.
 
 1. In **MCP**, enable Bridge for the installation and choose **New paired
    chats**. A linked installation also offers **Bridge → New chats**.
-2. Choose the registered project by its displayed ID. Both chats start in
-   that checkout by default. In a workspace, **Different project for Claude**
-   lets each chat start in its own repository. **Share additional repositories**
-   extends this pairing within the same workspace. Check **Shared access**
-   before proceeding. These choices are independent of the manual invitation.
-3. Optionally enter a shared **Chat name**. The default uses the selected
-   project IDs. Choose **Create and open both chats** once. This starts one
-   model turn per client and uses the current history settings in Connection.
-   Only select trusted projects. The CLIs run in their project directories
-   with the user's account and can load project instructions and hooks.
+2. Choose how the chats should start.
+   - For a complete workspace, select **Start both chats in the workspace
+     root**. In Claude Desktop, open a blank **Code** session in **Local**
+     mode and leave the message box empty. Check the workspace path and
+     **All projects** list in Setup.
+     Files elsewhere in the workspace can also be visible to both clients.
+     If any member is unavailable or blocked, Setup cannot start this way.
+   - To start in a member repository, leave that option off and choose a
+     **Starting folder** by project ID. **Start Claude elsewhere** lets the chats use different
+     working directories. **Include more folders in both chats** adds
+     other members. Check **Folders for both chats** before proceeding.
+     Both starting folders are required.
+3. Optionally enter a shared **Chat name**. The default uses the workspace
+   folder name or the selected project IDs. Choose **Create and open both chats**
+   once. A successful launch uses one model turn per client and the current
+   history settings in Connection. Choose trusted folders only. Clients can
+   load project instructions and hooks under your account.
+
+For a workspace start, Setup selects a saved **Local** environment in Claude
+Desktop or tries to create and select one. The starting folder must be the
+workspace root. Every member repository must appear once as an additional
+folder, even if it sits inside the root. For four projects, that means one
+root and four additional folders. Use each repository's current branch and
+turn off worktrees. Setup rejects extra folders and stops if a name conflicts
+or the match is ambiguous. It never overwrites a saved environment or
+substitutes a root-only session.
+
+If Setup cannot confirm the environment through Claude Desktop, the
+**Claude Desktop environment** dialog lists the exact paths. In Claude Desktop,
+create and save the **Local** environment if needed. Select it and leave
+the Code message box empty. Choose **Yes** in Setup
+to recheck the environment before issuing an invitation or starting Codex.
+**Cancel** stops the launch before either chat is created.
 
 This requires signed-in local Codex and Claude Code CLIs, both desktop apps
 and the VAW Bridge user registrations in **MCP clients**. Setup checks both
 CLI sessions before issuing an invitation. If needed, run `claude auth login`
-or `codex login` in a terminal and complete the browser sign-in. The launch uses
-the [Codex app server](https://developers.openai.com/codex/app-server/)
-and [Claude Code](https://code.claude.com/docs/en/cli-reference). Setup
-sends a fixed connection request over stdin. The invitation is visible
-in both client histories, even when Bridge message retention is off.
+or `codex login` in a terminal and complete the browser sign-in. Setup uses
+the [Codex app server](https://developers.openai.com/codex/app-server/).
+Workspace starts use Claude Desktop directly. Project and member starts
+use the [Claude Code CLI](https://code.claude.com/docs/en/cli-reference).
+The invitation is visible in both client histories, even when Bridge
+message retention is off.
 The create action authorizes the initial Bridge connection. If Codex requests
 approval, Setup matches the exact tool, arguments, thread and turn and grants
 it once without saving an approval rule.
 Setup verifies the session UUIDs, actual Bridge joins and checkout paths
 before retiring the invitation. It saves the title and launch locations
-with the pair in the local Bridge database.
+with the pair in the local Bridge database. Manual invitations are independent.
 
-Setup then requests the [Codex thread](https://developers.openai.com/codex/app/commands)
-and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
-by UUID. **Reopen chats** retries that handoff for a selected launch without
-creating another pair or sending another prompt. Each client controls how it
-displays the title. To use Bridge after a client restart, the chat reconnects
-with its original UUID and checkout and an empty code. An idle chat still
-needs a turn to listen for incoming requests.
+The parent folder can be outside Git. For a workspace start, the Bridge
+validates each member and uses the first registered member in project ID
+order as the Git checkout for both connections. This checkout identifies
+the connection when reconnecting. The **Pairings** panel shows the starting
+folder and its tooltip identifies the checkout. Reopening verifies that
+the workspace still has the same repository set. Older pairs keep their
+original starting directories.
+
+The pairing scope, the two working directories and each app's sidebar are
+separate. Setup supplies the selected folders as Codex runtime workspace
+roots. It checks both the creation response and the saved thread. It assigns
+an existing app-server project only for a unique match by path. Starting at
+the workspace root favors the project containing just that parent folder.
+Starting in a repository favors an exact match for the selected folders.
+The parent project is eligible only for a complete workspace. The desktop sidebar can have a
+different project catalog, so an ungrouped chat may still have all folders.
+Setup never changes a shared project or environment to force a match.
 
 Canceling or failing during setup revokes the new invitation and leaves other
-pairings intact. A client can retain a chat it already created. After both
+pairings intact. If you cancel during creation, Setup asks Codex to delete only
+the new, unconfirmed thread identified by this attempt's start receipt. It
+reports an unconfirmed deletion. A Claude chat or a chat from a failed or
+timed-out launch can remain in history. After both
 joins are confirmed, a desktop handoff failure leaves the pair available
 for reopening.
 
+### Check Claude folders
+
+After creation or **Reopen chats**, expand **Claude folders** in **New chats**.
+The report shows each repository separately from the result of opening the
+chats. It distinguishes the starting folder, repositories under that folder,
+explicitly added folders and missing folders. If Setup cannot verify the
+session metadata, the report says so.
+
+To check again, select a pair created by Setup and choose **Check folders**.
+This reads the saved Claude Desktop session without opening either chat,
+changing permissions, starting listeners or sending prompts.
+
+For new workspace launches, Setup checks the session's original environment ID
+and compares the listed and added folders against all member paths.
+A folder request or a nested path alone does not count
+as an explicit entry. Older pairs retain their original launch settings.
+
+Project and member launches pass additional folders through
+[`--add-dir`](https://code.claude.com/docs/en/cli-reference#cli-flags).
+On this path, Setup can add missing folders outside Claude's starting
+folder during creation or reopening, including folders removed manually.
+It uses the session's [Add folder](https://code.claude.com/docs/en/desktop#add-folders-to-a-session)
+picker and leaves saved environments and unexpected folders unchanged.
+Keep the session visible and the composer empty. Review any trust prompts.
+The picker supports English and Brazilian Portuguese on Windows.
+
+**Reopen chats** requests the saved [Codex thread](https://developers.openai.com/codex/app/commands)
+and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
+by UUID without creating a pair, sending a prompt or changing Codex roots.
+
 ### Link existing conversations
 
-Choose **Find open Claude chats**. Select the destination and
-choose **Link and test selected chat** to send an invitation and an ACK request
-to that Claude Desktop conversation. Open a conversation with the VAW Bridge
-MCP tools loaded and an empty composer. Setup checks the conversation again
-at dispatch.
+Select the invitation repositories and choose **Find open Claude chats**.
+Setup shows unpaired Claude Code conversations whose verified starting folder
+and additional folders belong to that selection. A chat at the workspace root
+requires the full set of registered repositories. Changing the selection clears
+the results. Use **Manual pairing** for chats without verifiable local folders.
 
-**Send ping** queues another test for the selected pairing. For a chat linked
-from Setup, it also asks the same open Claude conversation to listen. The
+Select a destination explicitly, even if there is only one result. Choose
+**Link and test selected chat** to send an invitation and an ACK request.
+The chat needs the VAW Bridge MCP tools and an empty composer. Setup checks
+the conversation, folders and pairing again before sending.
+
+**Send ping** queues another test for the selected pairing. Older queued
+requests can arrive first. For a chat linked from Setup, it also asks the
+same open Claude conversation to listen if its scope still matches. The
 diagnostics identify Setup as the author and show whether Claude returned
 the expected ACK. Use **Manual pairing → Create invitation → Copy chat
 invitation** to share the code and all eligible paths with the chats. Each
@@ -314,7 +499,7 @@ single-repository pairings retain their original scope.
 
 ### Read the invitation scope in an agent chat
 
-VAW Bridge 1.2.0 returns the same scope on a successful `bridge_connect`
+VAW Bridge 1.3.0 returns the same scope on a successful `bridge_connect`
 and on a reconnect without a code. Use the returned fields when describing
 what the conversation covers.
 
@@ -349,6 +534,27 @@ test** creates a distinct test message for the selected Codex chat. The panel
 tracks when Claude reads the message and when it replies. A standard idle
 conversation must call the bridge to receive a queued request.
 
+### When a paired chat disappears
+
+While Setup is open, it checks saved chat identities during refresh. Closing
+a window, ending a turn or archiving a chat does not remove the pairing.
+Setup ignores arbitrary chat IDs supplied through manual MCP invitations.
+
+- When Claude Desktop records a confirmed deletion of the exact linked session,
+  Setup removes the pairing for both sides after checking for conflicting
+  records and active listeners. A native session can have a different ID
+  from the one it uses to connect to the Bridge.
+- If a known Codex thread is absent from both available local indexes, the
+  panel shows **Unavailable**. Check the client and refresh, or choose
+  **Remove pairing** and confirm. An unavailable index alone proves nothing.
+  You can also remove a previously closed pairing.
+- **History → Removed pairings** lists manual and automatic removals for this
+  installation, with the pairing ID and timestamps. VAW keeps this record in
+  the Bridge database and applies the original retention rules to messages.
+  Removing a pairing never deletes, recreates or restores a client conversation.
+
+### Diagnostics and retention
+
 **Diagnostics** shows the selected pairing's recent traffic. The four stages
 show when the bridge queued a request, when the receiving chat fetched it,
 when the reply was queued, and when the sender fetched the reply. Direction
@@ -365,6 +571,16 @@ The snapshot omits invitation secrets and transient payloads. Retained text
 can be sensitive. Keep exports private and use a full independent backup
 for disaster recovery.
 
+The **History** settings apply to new invitations. With text retention off,
+the queue holds the pending question until reply and the answer until
+collection plus a one-hour retry window. The next traffic or history operation
+removes expired content. An expired collected answer returns an explicit error.
+Unanswered work stays queued on an open pair. Ending a pair clears its
+transient payloads. The activity list and exported history omit transient text.
+The timer can reuse a successful policy observation for up to 30 seconds for
+display. Actual delivery and membership changes verify current permissions.
+Do not distribute a Desktop bundle. It targets the runtime path on this machine.
+
 ## Integration smoke test
 
 ```powershell
@@ -375,6 +591,8 @@ pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-packa
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -AdjustSelection
 pwsh -File ./apps/Vaw.Setup.Tests/desktop-smoke.ps1 -PackageRoot <portable-package-folder> -Management
 python ./apps/Vaw.Setup.Tests/smoke.py <portable-package-folder> --diagnostics-ui
+pwsh -STA -File ./apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.ps1 -AssemblyPath <setup-build>/Vaw.Setup.dll
+pwsh -STA -File ./apps/Vaw.Setup.Tests/bridge-agent-sync.ps1 -AssemblyPath <setup-build>/Vaw.Setup.dll -BridgePath <portable-package-folder>/bridge/Vaw.Bridge.exe
 ```
 
 This uses disposable repositories and real MCP processes with test peers.

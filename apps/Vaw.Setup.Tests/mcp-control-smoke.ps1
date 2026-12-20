@@ -64,11 +64,21 @@ try {
         try { Set-Registration $controller $false } catch { $refused = $true }
         if (!$refused -or [IO.File]::ReadAllText($profile) -cne $conflict) { throw "Changed the unrelated $role registration." }
 
+        # An earlier successful inspection cannot authorize removal after a
+        # conflicting entry was observed, even if the original entry returns.
+        [IO.File]::WriteAllText($profile, $original)
+        $refused = $false
+        try { Set-Registration $controller $false } catch { $refused = $true }
+        if (!$refused -or [IO.File]::ReadAllText($profile) -cne $original) { throw 'Stale registration approval was reused.' }
+        Confirm-State $controller 'Registered'
         if ($role -ceq 'codex') {
             $original = [regex]::Replace($original, '(?m)^\[mcp_servers\.vaw_bridge\]\r?\n', "[mcp_servers.vaw_bridge]`nenabled = false`n")
             [IO.File]::WriteAllText($profile, $original)
+            $refused = $false
+            try { Set-Registration $controller $false } catch { $refused = $true }
+            if (!$refused -or [IO.File]::ReadAllText($profile) -cne $original) { throw 'Removed an entry after its enabled state changed.' }
             Confirm-State $controller 'Disabled'
-        } else { [IO.File]::WriteAllText($profile, $original) }
+        }
         Set-Registration $controller $false
         Confirm-State $controller 'Missing'
         Set-Registration $controller $true

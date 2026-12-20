@@ -12,11 +12,17 @@ Keep existing workspace pins intact. See the [storage and identity contract](doc
 This branch develops version `0.17.0.0` with public projection `0.17.0`.
 Internal provenance always retains all four components.
 
-> [!WARNING]
-> The MCP Bridge between Codex and Claude is experimental. Stability and
-> message delivery are not guaranteed. A saved pairing can outlive a listening
-> session. Check both directions in [Diagnostics](apps/Vaw.Setup/README.md#pair-codex-and-claude)
-> before relying on a handoff.
+See the [RC1 checkpoint and product roadmap](docs/ROADMAP.md) and
+[implementation tasks](docs/TODO.md) for planned work after RC1.
+
+The **Codex–Claude MCP Bridge 1.3.0** is stable for the RC1 workflows.
+Setup shows saved chats, listening status and the repositories covered by each
+pairing. The Bridge records activity in the VAW runtime. [Local data collection](docs/ROADMAP.md#bridge-storage)
+is planned for workspaces and standalone projects.
+
+A saved pairing can outlive a listening session. Use
+[Diagnostics](apps/Vaw.Setup/README.md#diagnostics-and-retention) to verify delivery
+or [resume a conversation](apps/Vaw.Setup/README.md#resume-or-end-a-conversation).
 
 ## Build the Windows tools
 

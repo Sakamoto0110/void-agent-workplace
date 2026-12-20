@@ -401,6 +401,11 @@
               <DataTrigger Binding="{Binding SkillsEnabled}" Value="False">
                 <Setter TargetName="Status" Property="Foreground" Value="{StaticResource Warning}"/>
               </DataTrigger>
+              <DataTrigger Binding="{Binding State}" Value="broken">
+                <Setter TargetName="Status" Property="Foreground" Value="{StaticResource Error}"/>
+                <Setter TargetName="Status" Property="FontWeight" Value="SemiBold"/>
+                <Setter TargetName="Glyph" Property="Stroke" Value="{StaticResource Error}"/>
+              </DataTrigger>
             </DataTemplate.Triggers>
           </DataTemplate>
         </Setter.Value>

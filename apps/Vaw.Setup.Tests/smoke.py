@@ -105,6 +105,15 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
     receipt = folder / "claude-dispatch.txt"
     ready = folder / "claude-retry-ready.txt"
     script = Path(__file__).resolve().parent / "diagnostics-smoke.ps1"
+    # Match only the fixture window, never an existing user's Desktop profile.
+    profile = folder / "desktop-profile"
+    sessions = profile / "Claude" / "claude-code-sessions" / "account" / "scope"
+    sessions.mkdir(parents=True)
+    session = "local_4f1e8552-4d92-48da-b43b-96afc1ef951e"
+    (sessions / f"{session}.json").write_text(json.dumps({
+        "recordKind": "ccd", "sessionId": session, "cliSessionId": str(uuid.uuid4()),
+        "cwd": str(project), "originCwd": str(project),
+    }), encoding="utf-8")
     with contextlib.ExitStack() as stack:
         host = stack.enter_context(subprocess.Popen([native_fixture, "host", receipt], creationflags=subprocess.CREATE_NO_WINDOW))
         stack.callback(lambda: host.kill() if host.poll() is None else None)
@@ -113,6 +122,7 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
             ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
              "-PackageRoot", package, "-RuntimeRoot", runtime, "-InstallationId", scope,
              "-ClaudeDispatch", "-ReadyPath", ready],
+            env=os.environ | {"APPDATA": str(profile), "LOCALAPPDATA": str(profile)},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
         ))
         stack.callback(lambda: desktop.kill() if desktop.poll() is None else None)
@@ -220,7 +230,10 @@ def exercise(package, folder, fixture, native_fixture):
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
-    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment"}
+    # A portable copy has neither the source runtime's private release nor an
+    # installation grant. Neither deployment route may enter a project plan.
+    assert catalog_entries["deployment", "1"]["state"] == "frozen"
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment", "deployment"}
     planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
                for adapter in discovery["adapterCatalogs"]}
     for agent in options["agents"]:
@@ -369,8 +382,6 @@ def exercise(package, folder, fixture, native_fixture):
         original = guard.read_bytes()
         ready = guard.parent / "check-ready"
         release = guard.parent / "check-release"
-        before = b"    'allowed'"
-        assert original.count(before) == 1
         gate = b"""
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'check-ready'), 'ready')
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -385,7 +396,9 @@ def exercise(package, folder, fixture, native_fixture):
 
         seen = last_seen()
         try:
-            guard.write_bytes(original.replace(before, gate + before))
+            # On a denial the verifier exits early. The server must still wait
+            # for successful process exit before committing an authorized poll.
+            guard.write_bytes(original + b"\n" + gate)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 poll = pool.submit(peer.tool, "bridge_wait", expect_error=True, chat=chat, waitSeconds=0)
                 try:
@@ -516,17 +529,23 @@ def exercise(package, folder, fixture, native_fixture):
 
     assert request("lifecycle", **target, verb="disable")["status"] == "paused_all"
     assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
-    remove = request("removal", **target, purge=False, apply=False)
-    assert remove["status"] == "preview" and (project / ".governance").exists()
-    assert request("removal", **target, purge=False, apply=True, token="0" * 64)["status"] == "error"
-    assert remove["inspectionOnly"]
     for destructive in (False, True):
         plan = request("removal", **target, purge=destructive, apply=False)
-        refused = request("removal", **target, purge=destructive, apply=True, token=plan["previewToken"],
-                          phrase="PURGE " + ident, confirmedPath=plan["governancePath"])
-        assert refused["status"] == "error" and "stabilization hold" in refused["message"]
+        assert plan["status"] == "preview" and not plan["inspectionOnly"], plan
+        assert Path(plan["governancePath"]) == project / ".governance"
+        apply = dict(**target, purge=destructive, apply=True, token=plan["previewToken"])
+        if destructive:
+            apply.update(phrase="PURGE " + ident, confirmedPath=plan["governancePath"])
+        assert request("removal", **apply)["status"] == "error"
+        apply["confirmed"] = True
+        assert request("removal", **(apply | {"token": "0" * 64}))["status"] == "error"
+        assert request("removal", **(apply | {"path": str(second)}))["status"] == "error"
+        if destructive:
+            for wrong in ({"phrase": "PURGE other"}, {"confirmedPath": str(project)}):
+                assert request("removal", **(apply | wrong))["status"] in {"cancelled", "error"}
         assert (project / ".governance").exists() and (project / ".git").exists()
-        assert receipt.read_bytes() == receipt_before
+        assert receipt.read_bytes() == receipt_before and activation_path.read_bytes() == activation_before
+    print("PASS: uninstall requires confirmation, matching target, current plan and both purge answers", flush=True)
     registry = runtime / "capabilities" / "registry.json"
     current = json.loads(registry.read_text(encoding="utf-8"))
     current["capabilities"].append({"id": "fixture-catalog-addition", "version": "1", "contractIds": []})

@@ -12,6 +12,7 @@ if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encod
 . (Join-Path $PSScriptRoot 'setup-review.ps1')
 . (Join-Path $PSScriptRoot 'setup-profile.ps1')
 . (Join-Path $PSScriptRoot 'setup-deployment.ps1')
+. (Join-Path $PSScriptRoot 'setup-update.ps1')
 $script:draftRoot = $null
 $script:profileEdit = $null
 
@@ -225,7 +226,7 @@ function Resolve-Installation {
         return $match[0]
     }
     if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
-        ($request.operation -in 'review-configuration','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
+        ($request.operation -in 'review-configuration','update','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
         return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
     }
     $target = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $request.id
@@ -326,6 +327,10 @@ try {
         }
     }
     $result = switch -CaseSensitive ($request.operation) {
+        'update' {
+            if ($inspectionOnly) { throw 'The selected runtime is available for inspection only.' }
+            Invoke-SetupUpdate
+        }
         'deployment-view' {
             Invoke-SetupDeployment -Request $request -Target $deploymentTarget -InspectionOnly $inspectionOnly -RuntimeRoot $deploymentRuntime
         }
@@ -565,11 +570,31 @@ try {
             } else { Invoke-Vaw 'vaw.ps1' $options @($verb) }
         }
         'removal' {
+            if ($request.apply -isnot [bool] -or $request.purge -isnot [bool] -or
+                $request.path -isnot [string] -or ![IO.Path]::IsPathFullyQualified($request.path)) {
+                throw 'Select the installation and review the exact removal action first.'
+            }
             $target = Resolve-Installation
+            $inspectionOnly = $inspectionOnly -or !(Get-Command Invoke-VoidAgentActivationLifecycle).Parameters.ContainsKey('ConfirmedRemoval')
+            if ($target.type -ceq 'workspace' -and !(Get-Command Invoke-VoidAgentActivationLifecycle).Parameters.ContainsKey('ReviewedMemberIds')) {
+                $inspectionOnly = $true
+            }
             $options = @{InfrastructureRoot=$runtime; Id=$target.id; Action='delete'; Preview=(!$request.apply)}
             if ($request.apply) {
-                if ([string]$request.token -cnotmatch '^[A-F0-9]{64}$') { throw 'Review a current removal plan before applying.' }
+                if ($inspectionOnly) { throw 'This runtime supports removal previews only.' }
+                if ($request.confirmed -isnot [bool] -or !$request.confirmed -or
+                    $request.token -isnot [string] -or $request.token -cnotmatch '\A[A-F0-9]{64}\z') {
+                    throw 'Review and confirm a current removal plan before applying.'
+                }
+                $options.ConfirmedRemoval = $true
                 $options.ExpectedPreview = [string]$request.token
+                if ($target.type -ceq 'workspace') {
+                    if ($request.reviewedMemberIds -isnot [array] -or
+                        @($request.reviewedMemberIds | Where-Object { $_ -isnot [string] }).Count) {
+                        throw 'Review the affected projects with an updated VAW Setup.'
+                    }
+                    $options.ReviewedMemberIds = $request.reviewedMemberIds
+                }
             }
             if ($request.purge) {
                 $options.Action = 'purge'
@@ -578,9 +603,9 @@ try {
                     $options.PurgePath = [string]$request.confirmedPath
                 }
             }
-            $preview=Invoke-VoidAgentActivationLifecycle @options
-            $preview.inspectionOnly=$true
-            $preview
+            $removal=Invoke-VoidAgentActivationLifecycle @options
+            $removal.inspectionOnly=$inspectionOnly
+            $removal
         }
         'inventory' {
             $target = Resolve-Installation

@@ -156,6 +156,7 @@ function Register-VoidAgentLocalActivation {
         [switch]$ReplaceProfile,
         [string]$DefinitionId,
         [ValidatePattern('^[a-z0-9][a-z0-9._-]{0,79}$')][string]$WorkspaceOwnerId,
+        [switch]$CreatedGovernance,
         [string]$DefinitionRoot
     )
     $type = $Type.ToLowerInvariant()
@@ -226,6 +227,8 @@ function Register-VoidAgentLocalActivation {
         if ($type -ceq 'project') {
             $privateFiles += (Get-ActivationPath (Join-Path $localDirectory 'project-setup.json'))
             $privateFiles += (Get-ActivationPath (Join-Path $localDirectory 'project-setup.lock'))
+            $marker = Get-ActivationPath (Join-Path $localDirectory 'governance-origin.json')
+            if ($CreatedGovernance) { $privateFiles += $marker }
         }
         Protect-ActivationFiles $localDirectory $privateFiles
         $localLease = [IO.File]::Open($activationLock,'OpenOrCreate','ReadWrite','None')
@@ -264,10 +267,17 @@ function Register-VoidAgentLocalActivation {
             if ($needsWrite) {
                 Write-VoidAgentJsonFile -Path $activationPath -Value $record | Out-Null
             }
-            if (!$old -or $moving -or $old['deleted'] -or ($WorkspaceOwnerId -and !$old['workspaceId'])) {
+            if (!$old -or $moving -or $old['deleted'] -or ($WorkspaceOwnerId -and !$old['workspaceId']) -or $CreatedGovernance) {
                 $next = if ($old -and !$old['deleted']) { $old } else { @{type=$type} }
                 $next.activationPath = $activationPath
                 if ($WorkspaceOwnerId) { $next.workspaceId = $WorkspaceOwnerId }
+                if ($type -ceq 'project' -and $CreatedGovernance) {
+                    if (Test-Path -LiteralPath $marker) { throw 'A governance origin record already exists.' }
+                    $next.governanceId = [guid]::NewGuid().ToString('N')
+                    Write-VoidAgentJsonFile -Path $marker -Value @{id=$Id; governanceId=$next.governanceId} | Out-Null
+                } elseif ($old -and $old['governanceId'] -and !$moving) {
+                    $next.governanceId = $old.governanceId
+                }
                 $index.activations[$Id] = $next
                 Write-VoidAgentJsonFile -Path $indexPath -Value $index | Out-Null
             }

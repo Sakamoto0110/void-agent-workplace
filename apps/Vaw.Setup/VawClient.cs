@@ -22,7 +22,8 @@ internal sealed class VawClient(string runtime, string powershell)
         {
             "lifecycle" => request.Str("verb"),
             "policy" => request.Flag("apply") ? "Save policy" : "Review policy",
-            "removal" => (request.Flag("apply") ? "" : "Preview ") + (request.Flag("purge") ? "Governance removal" : "Uninstall"),
+            "removal" => (request.Flag("apply") ? "" : "Preview ") + (request.Flag("purge") ? "permanent uninstall" : "uninstall"),
+            "update" => request.Flag("apply") ? "Update installation" : "Review update",
             _ => operation.Replace('-', ' ')
         };
         var target = request.Str("path");

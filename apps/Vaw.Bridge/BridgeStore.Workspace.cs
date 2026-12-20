@@ -22,19 +22,31 @@ internal sealed partial class BridgeStore
     }
 
     private async Task<Invitation> CreateInvitationAsync(string scope, string scopeRoot,
-        string[] projectRoots, bool keepText, int days)
+        string[] projectRoots, bool keepText, int days, Action<SqliteConnection, SqliteTransaction, string>? onCreate = null,
+        CancellationToken token = default)
     {
+        if (projectRoots.Length == 0 || !Path.IsPathFullyQualified(scopeRoot))
+            throw new InvalidOperationException("Choose a registered installation and at least one project.");
         if (days is < 1 or > 3650)
             throw new InvalidOperationException("Use a retention period from 1 to 3650 days.");
-        var routes = new List<Route>();
+        var selected = new List<string>();
         foreach (string path in projectRoots)
         {
+            token.ThrowIfCancellationRequested();
+            if (!Path.IsPathFullyQualified(path)) throw new InvalidOperationException("Use an absolute project path.");
             string project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (projectRoots.Length > 1 && project.Equals(scopeRoot, PathComparison))
                 throw new InvalidOperationException("Choose registered members of the workspace.");
-            await Task.Run(() => EnsureAllowed(scope, scopeRoot, project));
-            string repository = await ReadGitAsync(project, "--git-common-dir", CancellationToken.None);
-            string top = await ReadGitAsync(project, "--show-toplevel", CancellationToken.None);
+            selected.Add(project);
+        }
+        if (selected.Distinct(PathComparer).Count() != selected.Count)
+            throw new InvalidOperationException("Select each Git repository only once.");
+        await Task.Run(() => EnsureAllowedSet(scope, scopeRoot, selected.ToArray(), token), token);
+        var routes = new List<Route>();
+        foreach (var project in selected)
+        {
+            string repository = await ReadGitAsync(project, "--git-common-dir", token);
+            string top = await ReadGitAsync(project, "--show-toplevel", token);
             if (!top.Equals(project, PathComparison)) throw new InvalidOperationException("Select the Git repository root.");
             if (routes.Any(r => r.Project.Equals(project, PathComparison) || r.Repository.Equals(repository, PathComparison)))
                 throw new InvalidOperationException("Select each Git repository only once.");
@@ -70,6 +82,8 @@ internal sealed partial class BridgeStore
                 add.ExecuteNonQuery();
             }
         }
+        onCreate?.Invoke(db, tx, id);
+        token.ThrowIfCancellationRequested();
         tx.Commit();
         return new(id, code);
     }
@@ -81,6 +95,8 @@ internal sealed partial class BridgeStore
     {
         if (!target.Repository.StartsWith(WorkspacePrefix, StringComparison.Ordinal))
             return [new(target.Project, target.Repository)];
+        if (!HasTable(db, tx, "pairing_project"))
+            throw new InvalidOperationException("The workspace pairing repository list is missing.");
         using var query = Sql(db, tx,
             "SELECT project,repository FROM pairing_project WHERE pair=$id ORDER BY project", ("$id",target.Pair));
         using var records = query.ExecuteReader();

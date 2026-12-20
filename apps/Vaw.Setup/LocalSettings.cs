@@ -7,6 +7,8 @@ internal sealed record Installation(string Id, string Root, string Type, string 
     string Setup, string Profile, bool Paused, bool SkillsEnabled, string Policy = "",
     string OwnerId = "", int ChildCount = 0, string Explanation = "")
 {
+    public string SelectionPath { get; init; } = "";
+    public InstallationFailure? Failure { get; init; }
     public bool IsMember => !string.IsNullOrEmpty(OwnerId);
     public bool HasChildren => ChildCount > 0;
     // WPF keeps selected records in a hash table while the disclosure changes.
@@ -16,7 +18,8 @@ internal sealed record Installation(string Id, string Root, string Type, string 
     public System.Windows.Thickness Indent => new(IsMember ? 22 : 0, 4, 0, 4);
     public string Label => HasChildren ? $"{(Expanded ? "▾" : "▸")}  {Id}  ({ChildCount})" : Id;
     public string Summary => $"{Type}  ·  {StateLabel}" + (Version.Length == 0 ? "" : $"  ·  {Version}");
-    public string StateLabel => State is "deleted" or "deleting" or "error" or "activation_missing" ? State.Replace('_', ' ')
+    public string StateLabel => State == "broken" ? "Broken"
+        : State is "deleted" or "deleting" or "error" or "activation_missing" ? State.Replace('_', ' ')
         : !SkillsEnabled ? (Paused ? "Disabled" : "Skills hidden") : Paused ? "Paused" : Setup == "incomplete" ? "Setup incomplete"
         : Setup == "workspace" ? "Via workspace" : Setup.Length == 0 ? "Registered" : "Active";
 
@@ -24,7 +27,8 @@ internal sealed record Installation(string Id, string Root, string Type, string 
         new(node.Str("id"), node.Str("root"), node.Str("type"), node.Str("status"), node.Str("platformVersion"),
             node.Str("setup"), node.Str("profileId"), node.Flag("paused"), node.Flag("skillsEnabled"), string.Join(", ", node.Strings("rules")),
             node.Str("ownerId"), node["childCount"]?.GetValue<int>() ?? 0,
-            string.Join(" · ", node.Strings("reasons").Append(node.Str("message")).Where(s => s.Length > 0)));
+            string.Join(" · ", node.Strings("reasons").Append(node.Str("message")).Where(s => s.Length > 0)))
+        { SelectionPath = node.Str("selectionPath") };
 }
 
 internal sealed record LocalSettings(string Root = "", string PowerShell = "", Installation[]? Installations = null, DateTimeOffset? Checked = null)

@@ -27,6 +27,24 @@ in-memory records and never runs the requested operations.
 
 The scope test checks expansion, search, member selection and denied access without creating a database. The renderer binds saved catalog data to the actual controls. It verifies that the selected row fits at both widths and checks the policy action against the runtime version. A bitmap at 120 DPI exercises a different rendering scale. It does not test Windows display scaling, native window chrome or live pointer input. Images can contain project names and absolute paths.
 
+## Uninstall review and recovery
+
+Run these from the source root with the package and test assembly above.
+The Python tests copy a clean packaged runtime into disposable directories.
+They create their own registrations and never submit a removal to the installed runtime.
+
+~~~powershell
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/maintenance-smoke.ps1 -AssemblyPath $assembly
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/workspace-links-smoke.ps1
+python -B apps/Vaw.Setup.Tests/uninstall-smoke.py $package --source . --fixture-parent $scratch
+python -B apps/Vaw.Setup.Tests/workspace-uninstall-smoke.py $package --source . --fixture-parent $scratch
+~~~
+
+The tests cover both uninstall modes, one confirmation for the complete workspace,
+changes after review, ownership of nested governance folders, isolated projects,
+skill links, stale registry mirrors and interrupted removal. Omit the source
+override to exercise a matching packaged runtime directly.
+
 ## Transport and authorization
 
 ```powershell
@@ -37,7 +55,7 @@ python -B apps/Vaw.Setup.Tests/workspace-bridge-smoke.py $bridge "$scratch/bridg
 The workspace test uses local Git repositories, a disposable membership
 guard and two real stdio peers. It checks repository selection, two-way
 messaging, reconnect, disabled members, Desktop probe receipts and history.
-Use `--legacy <older-bridge.exe>` to check that an older launcher refuses
+Use `--legacy <bridge-1.0.0.exe>` to check that a pre-workspace launcher refuses
 multi-repository invitations. It never sends a message to a real conversation.
 
 ```powershell
@@ -48,7 +66,7 @@ The packaged test uses disposable Git repositories, a copy of the runtime, two M
 
 ## Local CLI discovery
 
-Use the Windows Codex and Claude Code executables on PATH. These tests write temporary client profiles. Use a private test home without credentials. No model request or real conversation is required.
+Use the Windows Codex and Claude Code executables on PATH or in Setup's per-user search paths. These tests write temporary client profiles. Use a private test home without credentials. No model request or real conversation is required.
 
 ```powershell
 & $shell -NoProfile -File apps/Vaw.Setup.Tests/mcp-control-smoke.ps1 -SetupAssembly $assembly -BridgeExecutable $bridge
@@ -67,3 +85,37 @@ with a standalone project and workspace selections of one, two and four
 repositories. Two peers entering different repositories must see identical
 authorized sets. A subsequent invitation for another repository must not
 change what those peers see when reconnecting.
+
+## Bridge 1.3 regression suite
+
+Use the published single-file Bridge, the matching Setup assembly and the
+fixture DLL built above. Run in new scratch directories. Set `$prior` to a
+trusted 1.2.0 executable to seed a previous-version join. Omit the entire
+`--previous $prior` option when only the current server is available.
+
+~~~powershell
+$helper = Join-Path $scratch 'bridge-fixture/BridgeFixture.dll'
+python -B apps/Vaw.Setup.Tests/protocol-smoke.py $bridge $helper --scratch $scratch
+python -B apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.py $bridge $helper --previous $prior --scratch $scratch
+python -B apps/Vaw.Setup.Tests/paired-chat-smoke.py $assembly $bridge --scratch $scratch
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/session-folders-smoke.ps1 -AssemblyPath $assembly
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.ps1 -AssemblyPath $assembly -RenderDirectory "$scratch/bridge-layout"
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-agent-sync.ps1 -AssemblyPath $assembly -BridgePath $bridge
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/bridge-extension-smoke.ps1 -AssemblyPath $assembly -BridgeExecutable $bridge -Scratch "$scratch/extension"
+& $shell -NoProfile -File tests/Recovery/BridgeMaintenance.Tests.ps1 -SetupAssembly $assembly -Bridge $bridge -Fixture "$scratch/maintenance"
+~~~
+
+Protocol and lifecycle tests use independent real stdio processes. The latter
+runs the production guard script with a synthetic local activation catalog.
+It kills a test peer, delays a verifier past a wait deadline and verifies that
+the next client receives the unread request. The launcher test uses CLI doubles
+with isolated user data. The STA tests exercise WPF controls without an
+interactive desktop or real chats. The Desktop bundle test extracts the binary
+and verifies tool discovery, without installing it into a user profile.
+
+The agent synchronization test keeps the Bridge offscreen and starts two
+stdio servers against a temporary repository and database. The actual timer
+must detect invitations, participants, an active wait, a complete exchange
+and closure by the agent without losing the selected pairing. It also
+exercises the main window polling methods and checks that changing the
+status text preserves the existing MCP card and menu availability.

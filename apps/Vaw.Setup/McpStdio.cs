@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Vaw.Bridge;
 
 namespace Vaw.Setup;
 
@@ -24,7 +25,11 @@ internal static class McpStdio
         try
         {
             await SendAsync(new { id = 1, jsonrpc = "2.0", method = "initialize", @params = initialization });
-            await ReadAsync(1);
+            var hello = await ReadAsync(1);
+            if (method == "tools/list" && (hello.Str("protocolVersion") != "2025-06-18" ||
+                hello["capabilities"]?["tools"] is not JsonObject || hello["serverInfo"]?.Str("name") != "vaw-bridge" ||
+                hello["serverInfo"]?.Str("version") != BridgeRelease.Version))
+                throw new InvalidOperationException("Unexpected MCP server version or capabilities. Verify the installed Bridge.");
             await SendAsync(new { jsonrpc = "2.0", method = initialized });
             await SendAsync(new { id = 2, jsonrpc = "2.0", method, @params = parameters });
             return await ReadAsync(2);
@@ -59,9 +64,9 @@ internal static class McpStdio
         {
             while (await process.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
             {
-                JsonNode? reply = JsonNode.Parse(line);
+                JsonNode? reply = JsonNode.Parse(line, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false });
                 if (reply?["id"] is not JsonValue key || !key.TryGetValue<int>(out int received) || received != id) continue;
-                if (reply["result"] is JsonObject result) return result;
+                if (reply["error"] is null && reply["result"] is JsonObject result) return result;
                 throw new InvalidOperationException("The local client declined the status request.");
             }
             throw new InvalidOperationException("The local client exited before returning a response.");

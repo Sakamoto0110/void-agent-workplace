@@ -9,6 +9,7 @@ $idPattern = '^[a-z0-9][a-z0-9._-]{0,79}$'
 . (Join-Path $PSScriptRoot 'Policy.ps1')
 . (Join-Path $PSScriptRoot 'Lifecycle.ps1')
 . (Join-Path $PSScriptRoot 'Teardown.ps1')
+. (Join-Path $PSScriptRoot 'WorkspaceTeardown.ps1')
 . (Join-Path $PSScriptRoot 'Commands.ps1')
 . (Join-Path $PSScriptRoot 'Relocation.ps1')
 . (Join-Path $PSScriptRoot 'Resolution.ps1')
