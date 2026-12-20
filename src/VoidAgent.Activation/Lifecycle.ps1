@@ -213,7 +213,14 @@ function Assert-LifecyclePurgeTarget($Index, [string]$Id, [string]$Governance) {
         }
     }
     if (Test-Path -LiteralPath $Governance -PathType Container) {
-        return Assert-LifecycleOrdinaryTree $Governance -Fingerprint
+        try { return Assert-LifecycleOrdinaryTree $Governance -Fingerprint }
+        catch {
+            $entry = $Index.activations[$Id]
+            $hint = if (!$entry['deletionId'] -and !$entry['deleted']) {
+                ' Choose Uninstall to keep the governance folders.'
+            }
+            throw "Permanent uninstall blocked. VAW cannot verify every item in '$Governance'.$hint $($_.Exception.Message)"
+        }
     }
 }
 

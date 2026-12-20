@@ -192,6 +192,8 @@ You never need to type the member paths. Cancelling leaves the group intact.
 **Folder deletion is irreversible.** Check every affected path before
 confirming. A missing origin record on an older installation means VAW
 keeps that project's folder. Unrelated repositories stay outside the review.
+If VAW cannot read a protected file to verify its contents, permanent removal
+stops. Choose **Uninstall** to keep the folders and their protections.
 If membership, protection or reviewed contents change, review the updated
 plan. After an interruption, resume from the workspace using the same action.
 

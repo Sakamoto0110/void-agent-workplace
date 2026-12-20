@@ -50,6 +50,19 @@ try {
         $hashes = Get-ChildItem -LiteralPath (Join-Path $Runtime 'registry') -Recurse -File | Get-FileHash
         $root = Join-Path $Fixture 'Demo workspace'
         $child = Join-Path $root 'Member'
+        $governance = [IO.Directory]::CreateDirectory((Join-Path $root '.governance')).FullName
+        $index = @{activations=@{demo=@{type='workspace'}}}
+        $protected = Join-Path $governance 'protected.txt'
+        [IO.File]::WriteAllText($protected, 'fixture')
+        $handle = [IO.File]::Open($protected, 'Open', 'Read', 'None')
+        try {
+            Assert-Refused { Assert-LifecyclePurgeTarget $index 'demo' $governance } 'unreadable governance' 'Choose Uninstall'
+            $index.activations.demo.deletionId = 'pending'
+            Assert-Refused { Assert-LifecyclePurgeTarget $index 'demo' $governance } 'unreadable retry' 'Permanent uninstall blocked'
+        } finally { $handle.Dispose() }
+        if (!(Assert-LifecyclePurgeTarget $index 'demo' $governance) -or
+            [IO.File]::ReadAllText($protected) -cne 'fixture') { throw 'Failed to verify the unlocked fixture.' }
+        'PASS Inaccessible governance blocks permanent removal and preserves the original file'
         $members = @(@{id='member'; root=$child; registered=$true})
         $packages = @(foreach ($agent in 'codex','claude') {
             $path = [IO.Directory]::CreateDirectory((Join-Path $Runtime "installations/packages/$agent")).FullName
