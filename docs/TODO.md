@@ -2,9 +2,9 @@
 
 [Product roadmap](ROADMAP.md) · [Planning contract](../contracts/documentation/planning-and-closure.md)
 
-Start with **VAW-T01**. The first implementation should use disposable copies
-and leave live installations unchanged. Record the tested revision and evidence
-when completing a task.
+Start the storage work with **VAW-T01** and the documentation work with
+**VAW-T06**. Use disposable copies and leave live installations unchanged.
+Record the tested revision and evidence when completing a task.
 
 Run the structural check from the repository root with PowerShell 7.
 
@@ -92,9 +92,9 @@ Include the schema version, capture time, source revision and omissions in a man
 
 **Status:** planned
 
-Start with the project's declared documentation roots. Store repository identity, relative path, heading, revision and content digest. Test duplicate headings across members, revoked access, a missing optional scope and an uncommitted edit. Record representative queries and misses.
+Index documentation, contracts, ADRs, schemas and policies under declared roots. Extract source identity, revision, digest and an addressable heading, rule or schema pointer. Test duplicate headings across members, revoked access, a missing optional scope and an uncommitted edit.
 
-**Acceptance:** A full rebuild and an incremental update give the same results after adding, moving, editing and deleting Markdown files. A query can find a work ID, heading or phrase and open the exact source.
+**Acceptance:** A full rebuild and an incremental update return the same source locations after additions, moves, edits and deletions in all five categories. Removed and unauthorized content disappears from results.
 
 **Child report:** none
 
@@ -109,5 +109,75 @@ Start with the project's declared documentation roots. Store repository identity
 Keep queries asynchronous and cancellable. Check a locked database, an unreadable store and an empty result separately. Display the scope and destination on export, and verify that cancelling creates no file.
 
 **Acceptance:** Choose an installation, filter its logs, inspect catalog provenance, open a documentation result and export the selected view without leaving VAW. Switching scopes during a query never shows results from the previous selection.
+
+**Child report:** none
+
+## Find technical terms and decisions
+
+**Work ID:** VAW-T08
+
+**Parent:** [Documentation search](ROADMAP.md#documentation-search)
+
+**Status:** planned
+
+Build full-text search on the index from T06. Keep a separate exact-match path for code symbols, punctuation, quoted phrases, contract versions and decision IDs. Rank current decisions ahead of superseded ones and label both.
+
+**Acceptance:** A fixed query set finds the correct declaration for `bridge_connect`, distinguishes `deployment/1` from other versions and opens the decision behind a policy change. Record misses and irrelevant hits.
+
+**Child report:** none
+
+## Retrieve context on demand
+
+**Work ID:** VAW-T09
+
+**Parent:** [Documentation search](ROADMAP.md#documentation-search)
+
+**Status:** planned
+
+Use T08 to retrieve task-specific passages for retrieval-augmented generation. Follow relevant links to their authoritative sources, remove duplicates and return source locations with the selected text. Keep retrieval within the requested scope and token budget.
+
+**Acceptance:** For a decision question, the agent receives the applicable contract and its rationale within budget. Conflicting, unavailable or outdated sources produce an explicit limitation. Revoking access removes the source from the next retrieval, including cached results.
+
+**Child report:** none
+
+## Review the documentation policy
+
+**Work ID:** VAW-T10
+
+**Parent:** [Documentation policy](ROADMAP.md#documentation-policy)
+
+**Status:** planned
+
+Review the documentation contracts, project profiles, templates, validators and adapter instructions. Define audience, source of truth, update trigger and conflict handling for each document family. Specify how VAW discovers the AI → AI directory without imposing a fixed layout on its contents.
+
+**Acceptance:** A human can use an AI → human guide to complete and verify a sample task without prior chat context. Both clients can locate its agent material from the project or workspace configuration, and both routes agree on scope and revision.
+
+**Child report:** none
+
+## Measure agent handoffs
+
+**Work ID:** VAW-T11
+
+**Parent:** [Documentation policy](ROADMAP.md#documentation-policy)
+
+**Status:** planned
+
+Compare starting a task and resuming one after context loss using the current documents and the T10 directory. Include the goal, constraints, completed work, unresolved decisions, supporting sources and next action. Try compact text and a binary or extensionless fixture with a declared reader.
+
+**Acceptance:** Record tokens, tool calls, decoding time and time to the first correct action for both clients. Require lower context cost and equivalent task accuracy. Reject stale data, missing readers and unknown formats with an actionable fallback to the current source.
+
+**Child report:** none
+
+## Qualify release notes
+
+**Work ID:** VAW-T12
+
+**Parent:** [Changelog](ROADMAP.md#changelog)
+
+**Status:** planned
+
+Use a synthetic multi-repository release with related changes, a fix, a reverted change and a second build of the same version. Produce a short public summary, a complete grouped GitHub changelog and a compact private mapping to commits, build identity and qualification results.
+
+**Acceptance:** Every shipped change is covered once, a reverted change is absent and a local rebuild cannot appear as published. A reviewer can trace each entry privately. No hashes, internal references or private data appear in the public Markdown.
 
 **Child report:** none

@@ -18,7 +18,9 @@ unchanged.
 
 This is the first product roadmap. The checkpoint describes earlier work without
 inventing a previous backlog. The [Bridge qualification notes](mcp-stabilization-plan.md)
-cover their own revisions.
+cover their own revisions. The integration review added
+[workspace removal](../apps/Vaw.Setup/README.md#uninstall-a-workspace) with one
+confirmation for the workspace and its listed projects.
 
 ## What comes next
 
@@ -26,14 +28,26 @@ Start with one disposable workspace containing four repositories and one
 standalone project. Give a repository in each scope the same display name.
 Use that fixture to prove where the data goes and who can see it.
 
+### Data and administration
+
 | Order | Outcome | Starting point | Tasks |
 | --- | --- | --- | --- |
 | 1 | [Collect Bridge data locally](#bridge-storage) | Agree on installation identity and data ownership first. | [T01–T03](TODO.md#define-the-installation-boundary) |
 | 2 | [Store logs and catalogs and export databases](#vaw-data) | Reuse the same identity and event format. | [T04–T05](TODO.md#model-logs-and-catalogs) |
-| 3 | [Find project documentation](#documentation-search) | Use the catalog and existing documentation boundaries. | [T06](TODO.md#index-authorized-project-documents) |
-| 4 | [Inspect databases in VAW](#database-access) | Add each view once its data source can enforce scope. | [T07](TODO.md#browse-and-export-from-the-main-application) |
+| 3 | [Inspect databases in VAW](#database-access) | Add each view once its data source can enforce scope. | [T07](TODO.md#browse-and-export-from-the-main-application) |
 
-All four outcomes are planned. No database move or consumer opt-in is part of RC1.
+### Documentation and retrieval
+
+| Priority | Outcome | Tasks |
+| --- | --- | --- |
+| 1 | Index documentation, contracts, architecture decision records (ADRs), schemas and policies. | [T06](TODO.md#index-authorized-project-documents) |
+| 2 | Find exact symbols, technical terms and decisions through full-text search. | [T08](TODO.md#find-technical-terms-and-decisions) |
+| 3 | Retrieve a small set of relevant sources on demand for retrieval-augmented generation (RAG). | [T09](TODO.md#retrieve-context-on-demand) |
+| 4 | Review documentation policy for two audiences, agents and people. | [T10](TODO.md#review-the-documentation-policy) · [T11](TODO.md#measure-agent-handoffs) |
+| 5 | Produce a public changelog and a private change record for the same release. | [T12](TODO.md#qualify-release-notes) |
+
+These are proposals for work after RC1. Existing installations keep their current
+storage layout, documentation rules and enabled capabilities.
 
 <!-- vaw-tracking:1 -->
 
@@ -103,10 +117,16 @@ the result. Keep live databases, journals and recovery material outside
 
 **Acceptance:** A project search returns the correct document, heading and revision. Workspace search combines authorized members, identifies the source of each hit and flags missing or stale sources.
 
-Start with Markdown headings, work IDs, paths and full-text search. Honor
-[declared documentation scopes](../contracts/documentation/scoped-documentation.md).
-The source files remain editable in their repositories. Indexes can be rebuilt
-from those files without changing them.
+Build a disposable index over [declared documentation scopes](../contracts/documentation/scoped-documentation.md).
+Keep the type, repository, revision, path and section or schema pointer for
+each result. Preserve exact identifiers and punctuation. A search for
+`deployment/1` should lead to the contract. A question about why the contract
+changed should lead to the decision and the sections it affects.
+
+Use that search for on-demand RAG. Select the smallest passages that answer
+the task, include their source locations and respect a caller-supplied context
+budget. Recheck scope and freshness before returning any text. Report missing
+or conflicting evidence so an agent can ask for clarification.
 
 **Vector search is out of scope.** Revisit it only if a recorded set of real
 queries misses relevant documents because of wording and a comparison shows
@@ -130,5 +150,51 @@ policy. Distinguish an empty result from an unavailable store. Switching
 installations must clear the previous results immediately, even when the old
 query finishes late. Preview the export's scope, sensitive fields and destination
 before writing.
+
+**Child report:** none
+
+## Documentation policy
+
+**Work ID:** VAW-R05
+
+**Parent:** none
+
+**Status:** planned
+
+**Acceptance:** A person can follow the public instructions without an agent. A fresh agent can resume the same task from the designated directory with less context and no loss of scope, constraints or next steps.
+
+| Audience | Design goal | Proposed convention |
+| --- | --- | --- |
+| AI → human | Explain purpose, prerequisites, decisions, effects, risks and verification in plain language. | Use a worked example and put irreversible consequences before the action. |
+| AI → AI | Restore the minimum reliable context to begin or resume work quickly. | VAW resolves a dedicated directory declared by the project or workspace. The internal layout is flexible. |
+
+For agent material, support text, structured records, binary data and files
+without extensions when an available reader can decode them efficiently.
+Measure the cost of retrieving and decoding the context as well as the tokens
+passed to the model. The folder identifies the intended audience. Its contents
+cannot grant permissions or override current policies.
+
+Keep one authoritative source for each decision. Link both representations to
+the same revision and reject stale handoffs. Do not require two hand-written
+copies of every document.
+
+**Child report:** none
+
+## Changelog
+
+**Work ID:** VAW-R06
+
+**Parent:** none
+
+**Status:** planned
+
+**Acceptance:** A reviewer can reconcile each public change with its private evidence while the GitHub version remains readable and free of internal identifiers, private paths and source references.
+
+Lead with a short summary of the most important effects. Group related changes
+across repositories by feature, fix or compatibility impact. Keep the full
+user-facing list below the summary. Keep repository revisions, commit hashes
+and qualification evidence in a separate, private record. Distinguish a local
+candidate from a published release even when the version number is identical.
+RC1 contains only this proposal for the changelog capability.
 
 **Child report:** none
