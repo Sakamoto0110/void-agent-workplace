@@ -123,6 +123,7 @@ public partial class MainWindow : Window
         UpdateToolMenus();
         UpdateInstallationDetails();
         JsonObject answer = await Client.RequestAsync("list");
+        runtimeVersion = answer.Str("version");
         inspectionOnly = answer["inspectionOnly"]?.GetValue<bool>() != false;
         SetupTab.IsEnabled = McpTab.IsEnabled = !inspectionOnly;
         if (inspectionOnly)
@@ -133,7 +134,8 @@ public partial class MainWindow : Window
         }
         else if (McpClients.Content is null)
             McpClients.Content = BridgeWindow.CreateStandalone(this, Client);
-        Installation[] entries = answer.Items("activations").Select(Installation.From).ToArray();
+        Installation[] entries = answer.Items("activations").Select(Installation.From)
+            .Select(row => InstallationFailure.Restore(row, settings, Client.Runtime)).ToArray();
         settings = settings with { Root = Client.Runtime, Installations = entries, Checked = DateTimeOffset.Now };
         try { settings.Write(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status.Text = "Installations loaded. " + e.Message; }
@@ -922,6 +924,7 @@ public partial class MainWindow : Window
               (string.IsNullOrEmpty(item.Policy) ? "" : $"\nEffective restrictions: {item.Policy}") +
               (item.IsMember ? $"\nWorkspace: {item.OwnerId}" : "") +
               (string.IsNullOrWhiteSpace(item.Explanation) ? "" : $"\n{item.Explanation}") + cached;
+        ShowInstallationHealth(item);
         bool resolved = fresh && item?.State == "resolved";
         bool independent = resolved && !inspectionOnly && item!.Setup != "workspace";
         LifecyclePause.IsEnabled = LifecycleDisable.IsEnabled = LifecycleResume.IsEnabled = independent;
@@ -935,8 +938,7 @@ public partial class MainWindow : Window
         OpenScopeDeployments.IsEnabled = resolved && ToolOwner(item!) != null;
         UpdateScopeBridge();
         OptionalActions.Visibility = resolved ? Visibility.Visible : Visibility.Collapsed;
-        RemovalActions.Visibility = fresh && !inspectionOnly && item is { IsMember: false, State: "resolved" or "deleted" or "deleting" } ? Visibility.Visible : Visibility.Collapsed;
-        UninstallButton.IsEnabled = item?.State != "deleted";
+        UpdateMaintenanceActions(item);
     }
 
     private async void ReviewConfiguration_Click(object sender, RoutedEventArgs e)
@@ -1028,14 +1030,22 @@ public partial class MainWindow : Window
 
     private async void Lifecycle_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } target || sender is not Button { Tag: string verb }) return;
+        if (!fresh || Selected is not { } target || sender is not Button { Tag: string verb }) return;
+        if (target.State != "resolved" && !(verb == "check" && target is { State: "broken", Failure: not null })) return;
         await RunAsync(async () =>
         {
             var result = await Client.RequestAsync("lifecycle", new { id = target.Id, path = target.Root, verb });
-            if (verb != "check") InvalidateDiscovery();
+            if (verb == "check")
+            {
+                Status.Text = $"{target.Id}  ·  Check  ·  {result.Str("status")}";
+                if (!RecordInstallationCheck(target, result)) await RefreshAsync(target.Id);
+                Dialogs.Report(this, target.Id, result.Format());
+                return;
+            }
+            InvalidateDiscovery();
             await RefreshAsync(target.Id);
             Status.Text = $"{target.Id}  ·  {verb}  ·  {Selected?.StateLabel ?? result.Str("status")}";
-            if (verb is "check" or "disable") Dialogs.Report(this, target.Id, result.Format());
+            if (verb == "disable") Dialogs.Report(this, target.Id, result.Format());
         });
     }
 
@@ -1044,14 +1054,15 @@ public partial class MainWindow : Window
 
     private async Task RemoveAsync(bool purge)
     {
-        if (Selected is not { } item) return;
+        if (Selected is not { } item || !CanPreviewRemoval(item) || (!purge && item.State == "deleted")) return;
+        if (UninstallPreview(item, purge).ShowDialog() != true) return;
         await RunAsync(async () =>
         {
             var plan = await Client.RequestAsync("removal", new { id = item.Id, path = item.Root, purge, apply = false });
             if (plan.Flag("inspectionOnly"))
             {
-                MessageBox.Show(this, "Removal is suspended during stabilization. Preview only.\n\n" + plan.Format(),
-                    "Removal plan", MessageBoxButton.OK, MessageBoxImage.Information);
+                Dialogs.Report(this, purge ? "Permanent uninstall preview" : "Uninstall preview",
+                    UninstallImpact(purge) + "\n\nPreview only. No files were changed.\n\n" + plan.Format());
                 return;
             }
             string phrase = "";
@@ -1065,8 +1076,8 @@ public partial class MainWindow : Window
             else
             {
                 string paths = string.Join("\n", plan.Strings("packagePaths").Concat(plan.Strings("registryPaths")));
-                if (MessageBox.Show(this, $"Uninstall {item.Id}?\n\n{item.Root}\n{paths}\n\nGovernance is retained.",
-                    "Review uninstall", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                if (!Dialogs.Review(this, $"Uninstall {item.Id}?", $"{item.Root}\n\n{UninstallImpact(false)}\n\n{paths}",
+                    "Uninstall")) return;
             }
             Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("removal", new

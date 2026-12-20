@@ -65,17 +65,19 @@ internal static class Dialogs
 
     public static (string Phrase, string Path)? ConfirmPurge(Window owner, string id, string governancePath, string summary)
     {
-        var window = WindowFor(owner, "Permanently remove governance");
+        var window = WindowFor(owner, "Permanent uninstall");
         var root = new DockPanel { Margin = new Thickness(18) };
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
-        var purge = new Button { Content = "Permanently remove", IsEnabled = false };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
+        var purge = new Button { Content = "Permanent uninstall", IsEnabled = false, Foreground = (Brush)owner.FindResource("Error") };
         buttons.Children.Add(cancel);
         buttons.Children.Add(purge);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
         var form = new StackPanel();
-        form.Children.Add(new TextBlock { Text = "This removes the entire governance directory, including tracked files.",
+        form.Children.Add(new TextBlock { Text = "This cannot be undone.", FontSize = 19, Foreground = (Brush)owner.FindResource("Error"),
+            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        form.Children.Add(new TextBlock { Text = "This deletes the entire .governance folder, including files tracked by Git.",
             FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) });
         form.Children.Add(new TextBlock { Text = "Type PURGE " + id });
         var phrase = new TextBox();

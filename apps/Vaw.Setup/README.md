@@ -163,9 +163,38 @@ inspection. Changes require a compatible runtime and package generation.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**
 suppresses discovery without pausing. **Disable** combines pause and hidden
 skills. **Resume** restores local access subject to inherited restrictions.
-Removal and destructive cleanup are suspended in 0.17. Preview remains available.
+Removal and destructive cleanup are suspended in 0.17. **Uninstall** keeps the
+`.governance` folder and removes managed registration files and packages.
+**Permanent uninstall** also removes the entire folder, including tracked files.
+**VAW cannot undo this deletion.**
+Both buttons ask before opening a read-only preview. Neither preview removes files.
 Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
+
+### Inspect a failed check
+
+When **Check** reports a broken installation, its row changes to **Broken**.
+The details show the failing components, version, path and profile. **View
+error log** reopens the failure details saved by Setup. **Check again** runs
+a fresh read-only check. Neither action repairs or reactivates the project.
+The local Setup settings retain the last failure across restarts for the same
+installation and version. Checks made by older builds did not store this log.
+
+### Review an installation update
+
+For an older installation, **Installed → Review update** compares the installed
+version with the selected VAW runtime. Review new, removed and changed capabilities.
+Eligible additions start checked. Clear any optional ones you do not want and
+choose **Review choices** to recalculate the plan. **Apply update** uses only
+the reviewed selection. Changes to the inputs require a fresh review.
+
+A verified standalone project can replace its adapters when the only failed
+check is an older adapter version. Setup validates new packages in separate
+folders before switching the setup receipt. The previous packages stay in
+place and the new edition retains the previous receipt. A missing project
+identity, legacy storage, a protected installation or another failed check
+prevents the update. Workspace generations remain under the stabilization
+hold. Setup cannot update a single member independently.
 
 In **Installed**, **Review configuration** reads the current package selections
 and restrictions for the project or workspace members. A selected item can still

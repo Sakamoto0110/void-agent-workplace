@@ -12,6 +12,7 @@ if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encod
 . (Join-Path $PSScriptRoot 'setup-review.ps1')
 . (Join-Path $PSScriptRoot 'setup-profile.ps1')
 . (Join-Path $PSScriptRoot 'setup-deployment.ps1')
+. (Join-Path $PSScriptRoot 'setup-update.ps1')
 $script:draftRoot = $null
 $script:profileEdit = $null
 
@@ -225,7 +226,7 @@ function Resolve-Installation {
         return $match[0]
     }
     if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
-        ($request.operation -in 'review-configuration','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
+        ($request.operation -in 'review-configuration','update','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
         return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
     }
     $target = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $request.id
@@ -326,6 +327,10 @@ try {
         }
     }
     $result = switch -CaseSensitive ($request.operation) {
+        'update' {
+            if ($inspectionOnly) { throw 'The selected runtime is available for inspection only.' }
+            Invoke-SetupUpdate
+        }
         'deployment-view' {
             Invoke-SetupDeployment -Request $request -Target $deploymentTarget -InspectionOnly $inspectionOnly -RuntimeRoot $deploymentRuntime
         }

@@ -272,6 +272,16 @@
                 <StackPanel>
                   <TextBlock x:Name="InstalledTitle" Text="Select an installation" Foreground="{StaticResource Ink}" FontSize="23" FontWeight="SemiBold"/>
                   <TextBlock x:Name="InstalledSummary" Style="{StaticResource MutedText}" Margin="0,8,0,7"/>
+                  <StackPanel x:Name="BrokenDetails" Visibility="Collapsed" Margin="0,5,0,0">
+                    <TextBlock x:Name="FailedCheckTime" FontWeight="SemiBold" Foreground="{StaticResource Error}"/>
+                    <TextBlock x:Name="FailedCheckSummary" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                    <WrapPanel>
+                      <Button Content="View error log" Style="{StaticResource Primary}" Click="ViewErrorLog_Click"
+                              ToolTip="Read the last failed check without running it again."/>
+                      <Button x:Name="RecheckButton" Content="Check again" Tag="check" Click="Lifecycle_Click"
+                              ToolTip="Run a new read-only check. No repairs will be made."/>
+                    </WrapPanel>
+                  </StackPanel>
                   <WrapPanel x:Name="InstalledActions" Visibility="Collapsed">
                     <Button x:Name="PolicyButton" Content="Policies" Style="{StaticResource Primary}" Click="Policy_Click"/>
                     <Button x:Name="OpenScopeDeployments" Content="Deployments" Click="OpenDeployments_Click"
@@ -287,6 +297,17 @@
                     <Button Content="Review configuration" Click="ReviewConfiguration_Click"/>
                   </WrapPanel>
                 </StackPanel>
+              </Border>
+              <Border x:Name="InstallationUpdate" Style="{StaticResource Panel}" Visibility="Collapsed">
+                <DockPanel>
+                  <Button x:Name="InstallUpdateButton" Content="Review update" DockPanel.Dock="Right"
+                          VerticalAlignment="Center" Margin="12,0,0,0" Click="ReviewUpdate_Click"
+                          ToolTip="Compare the installed capabilities with this runtime before choosing what to add."/>
+                  <StackPanel>
+                    <TextBlock Text="Version update" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="UpdateVersions" Foreground="{StaticResource Accent}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
               </Border>
               <Border x:Name="ConfigurationReview" Style="{StaticResource Panel}" Visibility="Collapsed">
                 <StackPanel>
@@ -316,9 +337,17 @@
                 <StackPanel>
                   <TextBlock Text="Uninstall" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
                   <WrapPanel>
-                    <Button x:Name="UninstallButton" Content="Preview uninstall" Click="Uninstall_Click"/>
-                    <Button Content="Preview governance removal" Click="Purge_Click"/>
+                    <Button x:Name="UninstallButton" Content="Uninstall" Click="Uninstall_Click"
+                            ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Keep the .governance folder. Remove VAW packages and managed registration files. Preview only during stabilization."/>
+                    <Button x:Name="PermanentUninstallButton" Content="Permanent uninstall" Click="Purge_Click"
+                            Foreground="{StaticResource Error}"
+                            ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Remove the entire .governance folder, including files tracked by Git. This cannot be undone. Preview only during stabilization."/>
                   </WrapPanel>
+                  <TextBlock Foreground="{StaticResource Error}" FontWeight="SemiBold" Margin="0,2,0,4"
+                             Text="Permanent uninstall deletes .governance. This cannot be undone."/>
+                  <TextBlock Style="{StaticResource MutedText}" Text="Preview only. Uninstall is suspended during stabilization."/>
                 </StackPanel>
               </Border>
             </StackPanel>
