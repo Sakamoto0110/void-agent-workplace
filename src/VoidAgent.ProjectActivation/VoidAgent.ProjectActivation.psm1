@@ -374,6 +374,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         [switch]$Register,
         [string]$ActivationId,
         [string]$WorkspaceOwnerId,
+        [switch]$CreatedGovernance,
         [ValidatePattern('^[A-F0-9]{64}$')][string]$UpdateToken,
         [switch]$ReplaceAdapters
     )
@@ -419,6 +420,7 @@ function Invoke-VoidAgentProjectActivationPlan {
         $registration = @{Type='Project'; Root=$plan.repositoryRoot; InfrastructureRoot=$platformRoot}
         if ($ActivationId) { $registration.Id = $ActivationId }
         if ($WorkspaceOwnerId) { $registration.WorkspaceOwnerId = $WorkspaceOwnerId }
+        if ($CreatedGovernance) { $registration.CreatedGovernance = $true }
         if ($ProfileId -or $plan.bindingKind -ceq 'remote') {
             $registration.DefinitionId = $plan.profileId
             $registration.DefinitionRoot = $plan.profilesPath

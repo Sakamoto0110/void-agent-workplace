@@ -33,6 +33,17 @@ function Get-VoidAgentActivationRestrictions {
         $root = Get-LifecycleTargetRoot $entry.activationPath
         if (!$target.Equals($root, $pathComparison) -and
             !($entry.type -ceq 'workspace' -and (Test-LifecycleDescendant $target $root))) { continue }
+        # A completed workspace removal does not retire an independent project
+        # just because its checkout is inside the same directory.
+        if ($entry.type -ceq 'workspace' -and $entry['deleted'] -and !$entry['deletionId'] -and
+            (Test-LifecycleDescendant $target $root)) {
+            $independent = $index.activations.Values | Where-Object {
+                $_.type -ceq 'project' -and !$_['workspaceId'] -and !$_['deleted'] -and !$_['deletionId'] -and
+                (Get-LifecycleTargetRoot $_.activationPath).Equals($target,$pathComparison) -and
+                (Test-Path -LiteralPath $_.activationPath -PathType Leaf)
+            }
+            if ($independent) { continue }
+        }
         if ($entry['deletionId']) { $result.deleting = $true }
         if ($entry['deletionId'] -or $entry['deleted']) { $result.removed = $true }
         if ($entry['paused'] -or $result.removed) { $result.paused = $true }
@@ -81,6 +92,7 @@ function Invoke-VoidAgentActivationLifecycle {
         [switch]$Preview,
         [string]$ExpectedPreview,
         [switch]$ConfirmedRemoval,
+        [string[]]$ReviewedMemberIds,
         [string]$PurgePhrase,
         [string]$PurgePath
     )
@@ -111,7 +123,7 @@ function Invoke-VoidAgentActivationLifecycle {
         if ($resolved.status -cne 'resolved') { throw "Activation '$id' could not be resolved." }
         $activationHash = Get-VoidAgentFileHash -Path $resolved.activationPath
     }
-    $plan = if ($removing) { Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action }
+    $plan = if ($removing) { Get-LifecycleRemovalPlan $index $id $infrastructure $root $Action }
     $snapshot = $selected | ConvertTo-Json -Depth 25 -Compress
     $previewToken = if ($removing) {
         $payload = [ordered]@{id=$id; root=$root; runtime=$infrastructure; action=$Action
@@ -122,12 +134,11 @@ function Invoke-VoidAgentActivationLifecycle {
         throw 'The removal plan changed. Review it again before applying.'
     }
     if ($Preview -or !$PSCmdlet.ShouldProcess($governance, "VAW activation $Action")) {
-        return @{status='preview'; action=$Action; id=$id; governancePath=$governance
-            previewToken=$previewToken
-            registryPaths=@($plan.registries | ForEach-Object { $_.path })
-            packagePaths=@($plan.packages | ForEach-Object { $_.path })
-            managedFiles=@($plan.files | ForEach-Object { $_.path })
-            purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
+        if (!$removing) { return @{status='preview'; action=$Action; id=$id; governancePath=$governance} }
+        $review = Get-LifecycleRemovalPreview $plan $id $root
+        $review.status = 'preview'
+        $review.previewToken = $previewToken
+        return $review
     }
     # Only an explicitly approved, matching review can leave inspection mode.
     if ($removing -and (!$ConfirmedRemoval -or !$ExpectedPreview)) { Assert-VawTransitionAllowed $Action }
@@ -171,10 +182,11 @@ function Invoke-VoidAgentActivationLifecycle {
             if ('protectRemoval' -cin $rules -or 'readOnly' -cin $rules) {
                 throw 'Owner policy protects this installation against removal.'
             }
-            $fresh = Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action
+            $fresh = Get-LifecycleRemovalPlan $index $id $infrastructure $root $Action
             if (($fresh | ConvertTo-Json -Depth 25 -Compress) -cne ($plan | ConvertTo-Json -Depth 25 -Compress)) {
                 throw 'The teardown target changed. Preview the operation again before retrying.'
             }
+            Assert-LifecycleMemberApproval $fresh $ReviewedMemberIds $infrastructure
             Complete-LifecycleTeardown $index $indexPath $id $infrastructure $root $governance $activationHash $fresh
             if ($Action -eq 'purge') {
                 return @{status='purged'; id=$id; type=$current.type; root=$root; governancePath=$governance}

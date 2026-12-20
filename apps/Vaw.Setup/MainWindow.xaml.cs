@@ -1066,24 +1066,28 @@ public partial class MainWindow : Window
                 !string.Equals(folder, Path.Combine(item.Root, ".governance"), StringComparison.OrdinalIgnoreCase) ||
                 token.Length != 64 || !token.All(char.IsAsciiHexDigitUpper))
                 throw new InvalidOperationException("The removal plan does not match the selected installation. Refresh and try again.");
-            string summary = RemovalSummary(item, plan, purge);
+            var targets = RemovalTargets(item, plan, purge);
+            string summary = $"{item.Root}\n\n{UninstallImpact(purge)}\n\n{targets[0].Details}";
             if (plan["inspectionOnly"]?.GetValue<bool>() != false)
             {
+                foreach (var member in targets.Skip(1))
+                    summary += $"\n\n{member.Id}  ·  {member.GovernancePath}\n{member.Effect}\n{member.Details}";
                 Dialogs.Report(this, purge ? "Permanent uninstall preview" : "Uninstall preview",
                     "This runtime is available for inspection only. No files were changed.\n\n" + summary);
                 return;
             }
-            var review = Dialogs.RemovalReview(this, item.Id, purge, folder, summary);
+            var review = item.Type == "workspace"
+                ? Dialogs.WorkspaceRemovalReview(this, targets)
+                : Dialogs.RemovalReview(this, item.Id, purge, folder, summary);
             if (review.ShowDialog() != true || !IsLoaded || !CanPreviewRemoval(item) || Selected != item) return;
-            var (phrase, confirmedPath) = review.Tag is ValueTuple<string, string> answers ? answers : ("", "");
-            if (purge && (phrase != $"PURGE {item.Id}" || confirmedPath != folder)) return;
+            var request = ConfirmedRemoval(item, targets, token, review.Tag as PurgeAnswer);
+            if (request == null) return;
             Status.Text = WorkingStatus;
-            var result = await Client.RequestAsync("removal", new
-            {
-                id = item.Id, path = item.Root, purge, apply = true, confirmed = true, phrase, confirmedPath, token
-            });
+            var result = await Client.RequestAsync("removal", request);
             InvalidateDiscovery();
-            if (result.Str("status") is "deleted" or "purged" && bridgeWindows.TryGetValue(item.Id, out var window)) window.Close();
+            if (result.Str("status") is "deleted" or "purged")
+                foreach (var target in targets.Where(t => t.Action != "detach"))
+                    if (bridgeWindows.TryGetValue(target.Id, out var window)) window.Close();
             await RefreshAsync(item.Id);
             Status.Text = $"{item.Id}  ·  {result.Str("status")}";
         }, loading: true);

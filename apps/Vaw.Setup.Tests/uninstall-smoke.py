@@ -24,8 +24,11 @@ def exercise(package, source, folder):
     support = package / "Support"
     if source:
         support = source / "apps/Vaw.Setup/Support"
-        for name in ("Lifecycle.ps1", "Teardown.ps1"):
-            module = Path("src/VoidAgent.Activation") / name
+        for module in ("Activate.ps1", "src/VoidAgent.Registration/Registration.ps1",
+                       "src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1",
+                       "src/VoidAgent.Activation/VoidAgent.Activation.psm1",
+                       "src/VoidAgent.Activation/Lifecycle.ps1", "src/VoidAgent.Activation/Teardown.ps1",
+                       "src/VoidAgent.Activation/WorkspaceTeardown.ps1", "src/VoidAgent.Activation/Resolution.ps1"):
             shutil.copyfile(source / module, runtime / module)
     shell = package / "powershell/pwsh.exe"
     env = os.environ | {"LOCALAPPDATA": str(folder / "appdata"), "VAW_SETUP_SETTINGS_DIR": str(folder / "settings"),

@@ -175,6 +175,26 @@ preview-only. An inspection-only runtime cannot perform either operation.
 Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 
+### Uninstall a workspace
+
+Open **Installed**, select the workspace and review its project list. Confirm
+the workspace once for the whole list. **Permanent uninstall** asks for
+`PURGE <workspace-id>` and the workspace's absolute `.governance` path.
+You never need to type the member paths. Cancelling leaves the group intact.
+
+| Target in the review | Uninstall | Permanent uninstall |
+| --- | --- | --- |
+| Workspace | Keep its governance folder | Delete its entire governance folder |
+| Registered project with verified VAW-created governance | Uninstall and keep the folder | Uninstall and delete the entire folder, including files added later |
+| Registered project with pre-existing or unverified governance | Remove the VAW installation and keep the folder | Remove the VAW installation and keep the folder |
+| Member with workspace access only | End workspace access | End workspace access |
+
+**Folder deletion is irreversible.** Check every affected path before
+confirming. A missing origin record on an older installation means VAW
+keeps that project's folder. Unrelated repositories stay outside the review.
+If membership, protection or reviewed contents change, review the updated
+plan. After an interruption, resume from the workspace using the same action.
+
 ### Inspect a failed check
 
 When **Check** reports a broken installation, its row changes to **Broken**.

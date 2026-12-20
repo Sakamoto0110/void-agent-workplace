@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 
@@ -19,6 +20,9 @@ public partial class MainWindow
     {
         RemovalActions.Visibility = CanPreviewRemoval(item) ? Visibility.Visible : Visibility.Collapsed;
         UninstallButton.IsEnabled = item?.State != "deleted";
+        RemovalScope.Text = item?.Type == "workspace"
+            ? "Removal includes registered member projects. Review which folders will be kept or deleted before confirming."
+            : "Review the affected paths before confirming either action.";
         bool update = HasUpdate(item);
         InstallationUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
         UpdateVersions.Text = update ? $"VAW {item!.Version}   →   {runtimeVersion}" : "";
@@ -28,22 +32,70 @@ public partial class MainWindow
         ? "Permanent uninstall deletes the entire .governance folder, including files tracked by Git. VAW cannot undo this."
         : "Uninstall keeps the .governance folder and removes VAW packages and managed registration files.";
 
-    private static string RemovalSummary(Installation item, JsonObject plan, bool permanent)
+    private static string ManagedPaths(JsonObject plan)
     {
-        var lines = new List<string> { item.Root, "", UninstallImpact(permanent) };
+        var lines = new List<string>();
         void AddPaths(string title, string key)
         {
             var paths = plan.Strings(key).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (paths.Length == 0) return;
-            lines.Add("");
+            if (lines.Count != 0) lines.Add("");
             lines.Add(title);
             lines.AddRange(paths);
         }
         AddPaths("Managed packages", "packagePaths");
         AddPaths("Managed files", "managedFiles");
+        AddPaths("Managed skill links to remove (links only)", "exposureLinks");
         AddPaths("Registries (owned entries only)", "registryPaths");
+        AddPaths("Registry entries kept due to conflicting revisions", "preservedRegistries");
         AddPaths("Dedicated generations", "purgeDirectories");
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static RemovalTarget[] RemovalTargets(Installation item, JsonObject plan, bool permanent)
+    {
+        var targets = new List<RemovalTarget>
+        {
+            new(item.Id, plan.Str("governancePath"), permanent ? "purge" : "delete", ManagedPaths(plan))
+        };
+        if (item.Type != "workspace")
+        {
+            if (plan["members"] is JsonArray { Count: > 0 })
+                throw new InvalidOperationException("Unexpected members in a project removal plan. Refresh and try again.");
+            return targets.ToArray();
+        }
+        if (plan["members"] is not JsonArray members)
+            throw new InvalidOperationException("This runtime cannot preview workspace members. Update the runtime before uninstalling.");
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { item.Id };
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in members)
+        {
+            string id = node.Str("id"), root = node.Str("root"), action = node.Str("action");
+            string folder = Path.Combine(root, ".governance");
+            if (node is not JsonObject member || string.IsNullOrWhiteSpace(id) || !ids.Add(id) ||
+                !Path.IsPathFullyQualified(root) || !roots.Add(root) ||
+                !string.Equals(Path.GetFullPath(root), root, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(Path.GetDirectoryName(root), item.Root, StringComparison.OrdinalIgnoreCase) ||
+                member["registered"]?.GetValue<bool>() is not bool registered ||
+                (registered ? action != "delete" && !(permanent && action == "purge") : action != "detach") ||
+                (registered && !string.Equals(member.Str("governancePath"), folder, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("The workspace member plan is incomplete or inconsistent. Refresh before uninstalling.");
+            targets.Add(new(id, registered ? member.Str("governancePath") : folder, action, ManagedPaths(member)));
+        }
+        return targets.ToArray();
+    }
+
+    private static object? ConfirmedRemoval(Installation item, RemovalTarget[] targets, string token, PurgeAnswer? answer)
+    {
+        bool purge = targets[0].Action == "purge";
+        if (purge && answer != new PurgeAnswer(item.Id, "PURGE " + item.Id, targets[0].GovernancePath)) return null;
+        return new
+        {
+            id = item.Id, path = item.Root, purge, apply = true, confirmed = true, token,
+            phrase = answer?.Phrase ?? "", confirmedPath = answer?.ConfirmedPath ?? "",
+            reviewedMemberIds = targets.Skip(1).Select(t => t.Id).ToArray()
+        };
     }
 
     private async void ReviewUpdate_Click(object sender, RoutedEventArgs e)

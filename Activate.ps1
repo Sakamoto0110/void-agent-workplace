@@ -50,7 +50,8 @@ try {
         $status = 'resolved'
     } elseif (-not $layout.governanceExists) {
         if ($PSCmdlet.ShouldProcess($layout.governancePath, 'Initialize governance directory')) {
-            [IO.Directory]::CreateDirectory($layout.governancePath) | Out-Null
+            # A concurrent creator must not turn an existing folder into VAW property.
+            New-Item -Path $layout.governancePath -ItemType Directory -ErrorAction Stop | Out-Null
             $layout = Resolve-VoidAgentGovernanceLayout -Type $Type -Root $layout.root
             $status = 'initialized'
         } else {
@@ -73,6 +74,7 @@ try {
             InfrastructureRoot=$PSScriptRoot; Relocate=$Relocate
         }
         if ($ActivationId) { $registration.Id = $ActivationId }
+        if ($Type -eq 'Project' -and $status -eq 'initialized') { $registration.CreatedGovernance = $true }
         if ($WorkspaceOwnerId) { $registration.WorkspaceOwnerId = $WorkspaceOwnerId }
         if ($Type -eq 'Project' -and $ProfileId) {
             $registration.DefinitionId = $ProfileId
@@ -87,6 +89,7 @@ try {
         if ($installProject) {
             Import-Module (Join-Path $PSScriptRoot 'src/VoidAgent.ProjectActivation/VoidAgent.ProjectActivation.psm1')
             $install = @{RepositoryPath=$layout.root; Adapter=$Adapter; ReplaceAdapters=$ReplaceAdapters; Register=$true}
+            if ($status -eq 'initialized' -and !$Relocate) { $install.CreatedGovernance = $true }
             if ($ActivationId) { $install.ActivationId = $ActivationId }
             if ($WorkspaceOwnerId) { $install.WorkspaceOwnerId = $WorkspaceOwnerId }
             foreach ($name in 'Capability','ExcludedSkill','ProfileId','ProfileRevision','ProfilesPath','BindingsPath','RemoteName','Local','CodexDestination','ClaudeDestination') {

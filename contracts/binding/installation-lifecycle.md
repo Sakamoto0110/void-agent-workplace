@@ -178,3 +178,28 @@ changes. After an interruption, review the same action again to finish the
 same teardown. Uninstall keeps a local retirement marker
 so that a later **Permanent uninstall** can find the target. That later run
 removes the marker and the index entry.
+
+### Workspace removal
+
+The workspace is the unit of approval. Derive the affected projects from
+verified membership and the activation index. Never discover removal targets
+by scanning for nested directories named `.governance`. Show the owner and
+each member's action, managed paths, retained registry mirrors and affected
+skill links before accepting the workspace confirmation. Bind approval to
+the member IDs and the full reviewed plan. Permanent removal requires the
+owner's phrase and path once for the entire list.
+
+Remove registered member installations before removing the workspace. A
+member with only shared access loses that access. Preserve folders that
+predate installation or lack proof of creation. A project created with a new
+governance directory receives an origin identifier in the private index and
+a matching `state/governance-origin.json` inside its governance folder. Only
+a matching pair for the selected registration qualifies a nested folder for
+permanent removal. Ordinary uninstall retains this proof so a later permanent
+workspace removal can identify the same folders.
+
+Recheck membership, content and owner restrictions under the activation lock.
+Record the group journal before changing any member. Retry an interrupted
+operation through the same workspace, with a fresh review. The final index
+write retires or removes all affected registrations together. Filesystem work
+is sequential and may be partially complete after an interruption.

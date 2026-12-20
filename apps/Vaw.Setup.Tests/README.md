@@ -27,6 +27,24 @@ in-memory records and never runs the requested operations.
 
 The scope test checks expansion, search, member selection and denied access without creating a database. The renderer binds saved catalog data to the actual controls. It verifies that the selected row fits at both widths and checks the policy action against the runtime version. A bitmap at 120 DPI exercises a different rendering scale. It does not test Windows display scaling, native window chrome or live pointer input. Images can contain project names and absolute paths.
 
+## Uninstall review and recovery
+
+Run these from the source root with the package and test assembly above.
+The Python tests copy a clean packaged runtime into disposable directories.
+They create their own registrations and never submit a removal to the installed runtime.
+
+~~~powershell
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/maintenance-smoke.ps1 -AssemblyPath $assembly
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/workspace-links-smoke.ps1
+python -B apps/Vaw.Setup.Tests/uninstall-smoke.py $package --source . --fixture-parent $scratch
+python -B apps/Vaw.Setup.Tests/workspace-uninstall-smoke.py $package --source . --fixture-parent $scratch
+~~~
+
+The tests cover both uninstall modes, one confirmation for the complete workspace,
+changes after review, ownership of nested governance folders, isolated projects,
+skill links, stale registry mirrors and interrupted removal. Omit the source
+override to exercise a matching packaged runtime directly.
+
 ## Transport and authorization
 
 ```powershell

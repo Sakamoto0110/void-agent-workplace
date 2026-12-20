@@ -151,6 +151,7 @@ function Get-VoidAgentScopeCatalog {
                     $row.profileId = $setup.profileId
                 }
                 foreach ($other in $rows) {
+                    if ($other.status -ceq 'deleted' -and $row.registered -and !$row['ownerId']) { continue }
                     if ($other.type -ceq 'workspace' -and $other['root'] -and (Test-LifecycleDescendant $row.root $other.root) -and
                         ($other.status -cne 'resolved' -or ($other['installedSelection'] -and !$row['ownerId']))) {
                         throw 'Parent workspace could not verify this project.'

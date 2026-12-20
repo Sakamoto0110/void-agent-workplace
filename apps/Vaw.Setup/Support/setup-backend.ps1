@@ -576,6 +576,9 @@ try {
             }
             $target = Resolve-Installation
             $inspectionOnly = $inspectionOnly -or !(Get-Command Invoke-VoidAgentActivationLifecycle).Parameters.ContainsKey('ConfirmedRemoval')
+            if ($target.type -ceq 'workspace' -and !(Get-Command Invoke-VoidAgentActivationLifecycle).Parameters.ContainsKey('ReviewedMemberIds')) {
+                $inspectionOnly = $true
+            }
             $options = @{InfrastructureRoot=$runtime; Id=$target.id; Action='delete'; Preview=(!$request.apply)}
             if ($request.apply) {
                 if ($inspectionOnly) { throw 'This runtime supports removal previews only.' }
@@ -585,6 +588,13 @@ try {
                 }
                 $options.ConfirmedRemoval = $true
                 $options.ExpectedPreview = [string]$request.token
+                if ($target.type -ceq 'workspace') {
+                    if ($request.reviewedMemberIds -isnot [array] -or
+                        @($request.reviewedMemberIds | Where-Object { $_ -isnot [string] }).Count) {
+                        throw 'Review the affected projects with an updated VAW Setup.'
+                    }
+                    $options.ReviewedMemberIds = $request.reviewedMemberIds
+                }
             }
             if ($request.purge) {
                 $options.Action = 'purge'

@@ -347,7 +347,7 @@
                   </WrapPanel>
                   <TextBlock Foreground="{StaticResource Error}" FontWeight="SemiBold" Margin="0,2,0,4"
                              Text="Permanent uninstall deletes .governance. This cannot be undone."/>
-                  <TextBlock Style="{StaticResource MutedText}" Text="Review the affected paths before confirming either action."/>
+                  <TextBlock x:Name="RemovalScope" Style="{StaticResource MutedText}" Text="Review the affected paths before confirming either action."/>
                 </StackPanel>
               </Border>
             </StackPanel>

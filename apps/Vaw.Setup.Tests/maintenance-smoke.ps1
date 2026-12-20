@@ -101,15 +101,20 @@ try {
     if($owner.FindName('InstallationUpdate').Visibility -ne 'Visible' -or $owner.FindName('RemovalActions').Visibility -ne 'Visible'){
         throw 'A failed check hid update review or uninstall previews.'
     }
+    $parse=$type.GetMethod('RemovalTargets',[Reflection.BindingFlags]'Static,NonPublic')
+    $dialogs=$assembly.GetType('Vaw.Setup.Dialogs')
     foreach($permanent in $false,$true) {
         $button=$owner.FindName($(if($permanent){'PermanentUninstallButton'}else{'UninstallButton'}))
         $effect=if($permanent){'Remove the entire .governance'}else{'Keep the .governance'}
         if(!$button.ToolTip.StartsWith($effect)){throw 'Missing governance tooltip.'}
         $folder='C:\Demo\Example\.governance'
         $sample=[Text.Json.Nodes.JsonNode]::Parse('{"packagePaths":["C:\\Demo\\Example\\.governance\\state\\packages\\codex"]}')
-        $summary=$type.GetMethod('RemovalSummary',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($broken,$sample,$permanent))
+        $sample['governancePath']=$folder
+        $targets=$parse.Invoke($null,@($broken,$sample,$permanent))
+        $impact=$type.GetMethod('UninstallImpact',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($permanent))
+        $summary="$($broken.Root)`n`n$impact`n`n$($targets[0].Details)"
         if($summary -notlike '*Managed packages*' -or $summary -notlike '*\packages\codex*'){throw 'Missing removal plan.'}
-        $prompt=$assembly.GetType('Vaw.Setup.Dialogs').GetMethod('RemovalReview').Invoke($null,@($owner,'example',$permanent,$folder,$summary))
+        $prompt=$dialogs.GetMethod('RemovalReview').Invoke($null,@($owner,'example',$permanent,$folder,$summary))
         $buttons=$prompt.Content.Children[0].Children
         if(!$buttons[0].IsDefault -or !$buttons[0].IsCancel -or $buttons[1].Content -ne $button.Content -or
             $prompt.Title -notlike "$($button.Content)*"){throw 'Missing safe confirmation.'}
@@ -129,6 +134,91 @@ try {
         } elseif(!$buttons[1].IsEnabled -or $summary -notlike '*keeps the .governance*'){throw 'Ordinary removal unavailable.'}
         $prompt.Close()
     }
+    $item['type']='workspace'
+    $item['status']='resolved'
+    $group=$install.GetMethod('From').Invoke($null,[object[]]@(,$item))
+    $refresh.Invoke($owner,@($group))
+    if($owner.FindName('RemovalScope').Text -notlike '*registered member projects*'){throw 'Missing workspace warning.'}
+    $plan=[Text.Json.Nodes.JsonNode]::Parse(@'
+{"governancePath":"C:\\Demo\\Example\\.governance","members":[
+  {"id":"editor","registered":true,"action":"purge","root":"C:\\Demo\\Example\\Editor",
+   "preservedRegistries":["C:\\Demo\\registry\\bindings.json"],"exposureLinks":["C:\\Demo\\Example\\Editor\\.agents\\skills"],
+   "governancePath":"C:\\Demo\\Example\\Editor\\.governance","packagePaths":["C:\\Demo\\Example\\Editor\\.governance\\state\\packages\\codex"]},
+  {"id":"engine","registered":true,"action":"delete","root":"C:\\Demo\\Example\\Engine",
+   "governancePath":"C:\\Demo\\Example\\Engine\\.governance","managedFiles":["C:\\Demo\\Example\\Engine\\.governance\\state\\activation.json"]},
+  {"id":"shared","registered":false,"action":"detach","root":"C:\\Demo\\Example\\Shared"}
+]}
+'@)
+    function Assert-RejectedPlan($PlanToCheck,[bool]$Permanent) {
+        try { $null=$parse.Invoke($null,@($group,$PlanToCheck,$Permanent)) }
+        catch [Management.Automation.MethodInvocationException] {
+            if($_.Exception.GetBaseException() -is [InvalidOperationException]){return}
+            throw
+        }
+        throw 'Accepted an incomplete or inconsistent workspace removal plan.'
+    }
+    Assert-RejectedPlan $sample $true
+    Assert-RejectedPlan $plan $false
+    $invalid=$plan.DeepClone()
+    $invalid['members'][0]['root']='C:\Demo\Other\Editor'
+    Assert-RejectedPlan $invalid $true
+    $invalid=$plan.DeepClone()
+    $invalid['members'][0]['id']='engine'
+    Assert-RejectedPlan $invalid $true
+    $invalid=$plan.DeepClone()
+    $invalid['members'][2]['action']='purge'
+    Assert-RejectedPlan $invalid $true
+    $confirm=$type.GetMethod('ConfirmedRemoval',[Reflection.BindingFlags]'Static,NonPublic')
+    $answerType=$assembly.GetType('Vaw.Setup.PurgeAnswer')
+    foreach($permanent in $true,$false) {
+        if(!$permanent){$plan['members'][0]['action']='delete'}
+        $targets=$parse.Invoke($null,@($group,$plan,$permanent))
+        if(($targets.Id -join ',') -cne 'example,editor,engine,shared'){throw 'Missing reviewed member.'}
+        $prompt=$dialogs.GetMethod('WorkspaceRemovalReview').Invoke($null,@($owner,$targets))
+        $buttons=$prompt.Content.Children[1].Children
+        $accept=$buttons[$buttons.Count-1]
+        $cancel=$buttons[$buttons.Count-2]
+        $cards=$prompt.Content.Children[2].Content.Children
+        if(!$cancel.IsCancel -or !$cancel.IsDefault -or $cards.Count -ne 4 -or
+           $cards[2].Child.Children[1].Text -notlike '*Keep .governance*' -or
+           $cards[3].Child.Children[1].Text -notlike '*access only*' -or
+           $cards[1].Child.Children[3].Content.Text -notlike '*links only*\.agents\skills*' -or
+           $cards[1].Child.Children[3].Content.Text -notlike '*kept due to conflicting revisions*\registry\bindings.json*' -or
+           $cards[1].Child.Children[3].Content.Text -notlike '*\packages\codex*' -or
+           $cards[2].Child.Children[3].Content.Text -notlike '*activation.json*'){throw 'Incomplete workspace preview.'}
+        Render-Dialog $prompt "workspace-$permanent"
+        $boxes=@($cards | ForEach-Object { $_.Child.Children } | Where-Object { $_ -is [Windows.Controls.TextBox] })
+        $answer=$null
+        if($permanent) {
+            if($boxes.Count -ne 2 -or $accept.IsEnabled){throw 'Only the workspace must require a phrase and path.'}
+            if($null -ne $confirm.Invoke($null,@($group,$targets,'token',$answer))){throw 'Purge request lacks consent.'}
+            $boxes[0].Text='PURGE editor'
+            $boxes[1].Text=$targets[1].GovernancePath
+            $childAnswer=[Activator]::CreateInstance($answerType,@($targets[1].Id,$boxes[0].Text,$boxes[1].Text))
+            if($accept.IsEnabled -or $null -ne $confirm.Invoke($null,@($group,$targets,'token',$childAnswer))){
+                throw 'A member cannot confirm the workspace removal.'
+            }
+            $boxes[0].Text='PURGE example'
+            if($accept.IsEnabled){throw 'A member folder cannot confirm a workspace.'}
+            $boxes[1].Text=$targets[0].GovernancePath
+            if(!$accept.IsEnabled){throw 'The correct workspace confirmation was rejected.'}
+            $answer=[Activator]::CreateInstance($answerType,@($targets[0].Id,$boxes[0].Text,$boxes[1].Text))
+            $boxes[0].Text='PURGE EXAMPLE'
+            if($accept.IsEnabled){throw 'A changed answer did not disable permanent removal.'}
+        }elseif(!$accept.IsEnabled -or $boxes.Count){throw 'Ordinary review must need only one confirmation.'}
+        $payload=$confirm.Invoke($null,@($group,$targets,'token',$answer))
+        $request=[Text.Json.JsonSerializer]::Serialize($payload,$payload.GetType()) | ConvertFrom-Json
+        if(!$request.apply -or !$request.confirmed -or $request.purge -ne $permanent -or
+           ($request.reviewedMemberIds -join ',') -cne 'editor,engine,shared' -or $request.PSObject.Properties['memberConfirmations']){
+            throw 'The request does not match the reviewed membership and mode.'
+        }
+        if($permanent -and ($request.phrase -cne 'PURGE example' -or $request.confirmedPath -cne $targets[0].GovernancePath)){
+            throw 'Incorrect workspace consent sent.'
+        }
+        if($null -ne $prompt.Tag){throw 'Review without explicit consent produced answers.'}
+        $prompt.Close()
+    }
+    'PASS Workspace member effects, incomplete plan refusal and single workspace confirmation'
     $type.GetField('runtimeVersion',$flags).SetValue($owner,'0.16.0.0')
     $refresh.Invoke($owner,@($row))
     if($owner.FindName('InstallationUpdate').Visibility -ne 'Collapsed'){throw 'Same-version upgrade offered.'}
