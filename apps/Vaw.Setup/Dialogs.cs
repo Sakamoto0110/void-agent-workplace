@@ -63,38 +63,46 @@ internal static class Dialogs
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AcceptsReturn = true, Margin = new Thickness(0, 0, 0, 8)
     };
 
-    public static (string Phrase, string Path)? ConfirmPurge(Window owner, string id, string governancePath, string summary)
+    public static Window RemovalReview(Window owner, string id, bool permanent, string governancePath, string summary)
     {
-        var window = WindowFor(owner, "Permanent uninstall");
+        string action = permanent ? "Permanent uninstall" : "Uninstall";
+        var window = WindowFor(owner, $"{action}  ·  {id}", 690, permanent ? 610 : 480);
         var root = new DockPanel { Margin = new Thickness(18) };
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
-        var purge = new Button { Content = "Permanent uninstall", IsEnabled = false, Foreground = (Brush)owner.FindResource("Error") };
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(purge);
+        var accept = new Button { Content = action, IsEnabled = !permanent };
+        buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, IsDefault = true });
+        buttons.Children.Add(accept);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
         var form = new StackPanel();
-        form.Children.Add(new TextBlock { Text = "This cannot be undone.", FontSize = 19, Foreground = (Brush)owner.FindResource("Error"),
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
-        form.Children.Add(new TextBlock { Text = "This deletes the entire .governance folder, including files tracked by Git.",
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) });
-        form.Children.Add(new TextBlock { Text = "Type PURGE " + id });
-        var phrase = new TextBox();
-        form.Children.Add(phrase);
-        form.Children.Add(new TextBlock { Text = "Type the full path shown below." });
-        form.Children.Add(new TextBlock { Text = governancePath, Margin = new Thickness(0, 4, 0, 4) });
-        var path = new TextBox();
-        form.Children.Add(path);
+        form.Children.Add(new TextBlock { Text = $"{action} for {id}?", FontSize = 20, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 8) });
+        if (permanent)
+        {
+            var error = (Brush)owner.FindResource("Error");
+            accept.Foreground = error;
+            form.Children.Add(new TextBlock { Text = "Permanent deletion cannot be undone.", Foreground = error,
+                FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+            form.Children.Add(new TextBlock { Text = "This deletes the entire .governance folder, including files tracked by Git.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+            form.Children.Add(new TextBlock { Text = "Type PURGE " + id });
+            var phrase = new TextBox { Margin = new Thickness(0, 4, 0, 10) };
+            form.Children.Add(phrase);
+            form.Children.Add(new TextBlock { Text = "Confirm the exact folder by typing its full path." });
+            form.Children.Add(new TextBlock { Text = governancePath, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) });
+            var path = new TextBox { Margin = new Thickness(0, 0, 0, 12) };
+            form.Children.Add(path);
+            void Update() => accept.IsEnabled = phrase.Text == "PURGE " + id && path.Text == governancePath;
+            phrase.TextChanged += (_, _) => Update();
+            path.TextChanged += (_, _) => Update();
+            accept.Click += (_, _) => window.Tag = (phrase.Text, path.Text);
+        }
         var details = Readout(summary);
-        details.Height = 150;
+        details.Height = permanent ? 190 : 320;
         form.Children.Add(details);
         root.Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        void Update() => purge.IsEnabled = phrase.Text == "PURGE " + id && path.Text == governancePath;
-        phrase.TextChanged += (_, _) => Update();
-        path.TextChanged += (_, _) => Update();
-        purge.Click += (_, _) => window.DialogResult = true;
+        accept.Click += (_, _) => window.DialogResult = true;
         window.Content = root;
-        return window.ShowDialog() == true ? (phrase.Text, path.Text) : null;
+        return window;
     }
 }

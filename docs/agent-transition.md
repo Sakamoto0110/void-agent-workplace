@@ -58,17 +58,17 @@ Run these from inside the project or workspace, or pass `-Id <id>` from elsewher
 ./vaw.ps1 pause -All       # also hide the skills; only the resume skill stays
 ./vaw.ps1 resume
 ./vaw.ps1 check            # full read-only verification
-./vaw.ps1 uninstall        # preview
-./vaw.ps1 uninstall -Apply
-./vaw.ps1 uninstall -IncludeGovernance -Apply   # also removes .governance after two typed confirmations
+./vaw.ps1 uninstall                           # preview
+./vaw.ps1 uninstall -IncludeGovernance        # preview permanent removal
 ./vaw.ps1 relocate -To <new-folder>             # preview a move of the installation's folder
 ./vaw.ps1 relocate -To <new-folder> -Apply      # move it; requires pause -All
 ./vaw.ps1 relocate -Undo                        # move it back
 ```
 
-Read-only operations keep working while paused. Uninstall removes the
-installation's packages, locator and owned registry entries, and keeps
-`.governance` unless `-IncludeGovernance` is given. See the
+Read-only operations keep working while paused. Confirm removal in VAW Setup
+under **Installed**. **Uninstall** removes the installation's packages, locator
+and owned registry entries and keeps `.governance`. **Permanent uninstall**
+also removes that folder after two typed confirmations. See the
 [installation lifecycle contract](../contracts/binding/installation-lifecycle.md).
 
 ## Activate project adapters

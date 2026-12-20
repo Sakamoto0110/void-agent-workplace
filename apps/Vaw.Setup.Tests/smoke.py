@@ -529,17 +529,23 @@ def exercise(package, folder, fixture, native_fixture):
 
     assert request("lifecycle", **target, verb="disable")["status"] == "paused_all"
     assert request("lifecycle", **target, verb="resume")["status"] in {"resumed", "active"}
-    remove = request("removal", **target, purge=False, apply=False)
-    assert remove["status"] == "preview" and (project / ".governance").exists()
-    assert request("removal", **target, purge=False, apply=True, token="0" * 64)["status"] == "error"
-    assert remove["inspectionOnly"]
     for destructive in (False, True):
         plan = request("removal", **target, purge=destructive, apply=False)
-        refused = request("removal", **target, purge=destructive, apply=True, token=plan["previewToken"],
-                          phrase="PURGE " + ident, confirmedPath=plan["governancePath"])
-        assert refused["status"] == "error" and "stabilization hold" in refused["message"]
+        assert plan["status"] == "preview" and not plan["inspectionOnly"], plan
+        assert Path(plan["governancePath"]) == project / ".governance"
+        apply = dict(**target, purge=destructive, apply=True, token=plan["previewToken"])
+        if destructive:
+            apply.update(phrase="PURGE " + ident, confirmedPath=plan["governancePath"])
+        assert request("removal", **apply)["status"] == "error"
+        apply["confirmed"] = True
+        assert request("removal", **(apply | {"token": "0" * 64}))["status"] == "error"
+        assert request("removal", **(apply | {"path": str(second)}))["status"] == "error"
+        if destructive:
+            for wrong in ({"phrase": "PURGE other"}, {"confirmedPath": str(project)}):
+                assert request("removal", **(apply | wrong))["status"] in {"cancelled", "error"}
         assert (project / ".governance").exists() and (project / ".git").exists()
-        assert receipt.read_bytes() == receipt_before
+        assert receipt.read_bytes() == receipt_before and activation_path.read_bytes() == activation_before
+    print("PASS: uninstall requires confirmation, matching target, current plan and both purge answers", flush=True)
     registry = runtime / "capabilities" / "registry.json"
     current = json.loads(registry.read_text(encoding="utf-8"))
     current["capabilities"].append({"id": "fixture-catalog-addition", "version": "1", "contractIds": []})

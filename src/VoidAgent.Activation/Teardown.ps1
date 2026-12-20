@@ -49,10 +49,24 @@ function Get-LifecycleOtherOwners($Index, [string]$Id) {
 
 function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure, [string]$Root, [string]$Action) {
     $entry = $Index.activations[$Id]
-    if ($entry['deletionId']) { return $entry.teardown }
     $governance = Join-Path $Root '.governance'
-    if ($Action -eq 'purge') { Assert-LifecyclePurgeTarget $Index $Id $governance }
+    if ($entry['deletionId']) {
+        # A retry keeps the original targets but reviews the remaining content.
+        $remaining = [ordered]@{}
+        foreach ($key in $entry.teardown.Keys) { $remaining[$key] = $entry.teardown[$key] }
+        if ($Action -eq 'purge') {
+            $remaining.governanceHash = Assert-LifecyclePurgeTarget $Index $Id $governance
+            $staged = Get-ActivationPath (Join-Path $Root "recovery/vaw-deletions/$($entry.deletionId)")
+            if (Test-Path -LiteralPath $staged) {
+                if (Test-Path -LiteralPath $governance) { throw 'A different governance folder now occupies the removal target.' }
+                $remaining.stagedHash = Assert-LifecycleOrdinaryTree $staged -Fingerprint
+            }
+        }
+        return $remaining
+    }
     $plan = [ordered]@{action=$Action; registries=@(); packages=@(); files=@(); generations=@()}
+    # Bind consent to authored content too, not just VAW's managed records.
+    if ($Action -eq 'purge') { $plan.governanceHash = Assert-LifecyclePurgeTarget $Index $Id $governance }
     if ($entry['deleted']) {
         $plan.generations = @($entry['generations'] | Where-Object { $_ })
         return $plan
@@ -92,6 +106,12 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
         }
     })
     $plan.packages = @($packages | Where-Object path -NotIn $otherPackages)
+    foreach ($package in $plan.packages) {
+        foreach ($skill in $package.skills) {
+            $directory = Get-ActivationPath (Join-Path $package.path $skill)
+            if (Test-Path -LiteralPath $directory) { Assert-LifecycleOrdinaryTree $directory }
+        }
+    }
     $registryPaths = @(@($record['bindingsPath']) + @($record['registryMirrors']) + @($packages | ForEach-Object { $_.bindingsPath }) +
         @($(if ($setup) { $setup['bindingsPath'] })) | Where-Object { $_ } | ForEach-Object { Get-ActivationPath $_ } | Select-Object -Unique)
     if ($registryPaths.Count) {
@@ -103,7 +123,8 @@ function Get-LifecycleTeardownPlan($Index, [string]$Id, [string]$Infrastructure,
     $identity = if ($entry.type -ceq 'project' -and (Read-ProjectIdentity $Root $Infrastructure $Id)) {
         Join-Path $governance 'profile.json'
     }
-    $plan.files = @(foreach ($file in $entry.activationPath, $setupPath, $selector, $activationLock, $setupLock, $identity) {
+    # Keep the activation locator until the receipt is gone, even on interruption.
+    $plan.files = @(foreach ($file in $selector, $setupPath, $activationLock, $setupLock, $identity, $entry.activationPath) {
         if (!$file) { continue }
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         if ($file -eq $selector) {

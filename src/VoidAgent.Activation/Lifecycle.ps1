@@ -53,12 +53,22 @@ function Assert-VoidAgentActivationAllowsWork {
     }
 }
 
-function Assert-LifecycleOrdinaryTree([string]$Path) {
+function Assert-LifecycleOrdinaryTree([string]$Path, [switch]$Fingerprint) {
     $root = Get-ActivationPath $Path
+    if ($Fingerprint) { $inventory = [Collections.Generic.List[string]]::new() }
     foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse -ErrorAction Stop) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "The governance tree contains a symbolic link or junction: '$($item.FullName)'."
         }
+        if ($Fingerprint) {
+            $hash = if ($item.PSIsContainer) { 'directory' } else { Get-VoidAgentFileHash $item.FullName }
+            $inventory.Add("$hash $([IO.Path]::GetRelativePath($root, $item.FullName))")
+        }
+    }
+    if ($Fingerprint) {
+        $inventory.Sort([StringComparer]::Ordinal)
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($inventory -join [char]0))
+        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     }
 }
 
@@ -70,6 +80,7 @@ function Invoke-VoidAgentActivationLifecycle {
         [Parameter(Mandatory)][ValidateSet('pause','resume','disable','enable','delete','purge')][string]$Action,
         [switch]$Preview,
         [string]$ExpectedPreview,
+        [switch]$ConfirmedRemoval,
         [string]$PurgePhrase,
         [string]$PurgePath
     )
@@ -103,7 +114,8 @@ function Invoke-VoidAgentActivationLifecycle {
     $plan = if ($removing) { Get-LifecycleTeardownPlan $index $id $infrastructure $root $Action }
     $snapshot = $selected | ConvertTo-Json -Depth 25 -Compress
     $previewToken = if ($removing) {
-        $payload = [ordered]@{snapshot=$snapshot; activationHash=$activationHash; plan=$plan} | ConvertTo-Json -Depth 25 -Compress
+        $payload = [ordered]@{id=$id; root=$root; runtime=$infrastructure; action=$Action
+            snapshot=$snapshot; activationHash=$activationHash; plan=$plan} | ConvertTo-Json -Depth 25 -Compress
         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($payload)))
     }
     if ($ExpectedPreview -and $ExpectedPreview -cne $previewToken) {
@@ -114,9 +126,11 @@ function Invoke-VoidAgentActivationLifecycle {
             previewToken=$previewToken
             registryPaths=@($plan.registries | ForEach-Object { $_.path })
             packagePaths=@($plan.packages | ForEach-Object { $_.path })
+            managedFiles=@($plan.files | ForEach-Object { $_.path })
             purgeDirectories=@(if ($Action -eq 'purge') { $plan.generations | ForEach-Object { $_.path } })}
     }
-    if ($removing) { Assert-VawTransitionAllowed $Action }
+    # Only an explicitly approved, matching review can leave inspection mode.
+    if ($removing -and (!$ConfirmedRemoval -or !$ExpectedPreview)) { Assert-VawTransitionAllowed $Action }
     if ($Action -eq 'purge') {
         if ($root.Equals($infrastructure, $pathComparison) -or (Test-LifecycleDescendant $infrastructure $governance)) {
             throw 'Purge cannot remove governance from the VAW runtime itself.'
@@ -143,7 +157,17 @@ function Invoke-VoidAgentActivationLifecycle {
             throw 'The activation changed during the operation. Resolve it again before retrying.'
         }
         if ($removing) {
-            $rules = (Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective
+            $rules = @((Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective)
+            if ($current.type -ceq 'workspace') {
+                if ($current['memberPolicies']) {
+                    foreach ($member in $current.memberPolicies.Values) { $rules += $member.rules }
+                }
+                foreach ($child in $index.activations.Values) {
+                    if ($child.type -cne 'project' -or $child['deleted']) { continue }
+                    $childRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($child.activationPath,'../../..'))
+                    if (Test-LifecycleDescendant $childRoot $root) { $rules += $child['ownerPolicy'] }
+                }
+            }
             if ('protectRemoval' -cin $rules -or 'readOnly' -cin $rules) {
                 throw 'Owner policy protects this installation against removal.'
             }
@@ -176,7 +200,9 @@ function Assert-LifecyclePurgeTarget($Index, [string]$Id, [string]$Governance) {
             throw "The governance directory contains another registered activation ('$otherId')."
         }
     }
-    if (Test-Path -LiteralPath $Governance -PathType Container) { Assert-LifecycleOrdinaryTree $Governance }
+    if (Test-Path -LiteralPath $Governance -PathType Container) {
+        return Assert-LifecycleOrdinaryTree $Governance -Fingerprint
+    }
 }
 
 function Remove-LifecycleGovernance($Target, [string]$Root, [string]$Governance) {

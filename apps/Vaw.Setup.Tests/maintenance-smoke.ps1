@@ -105,16 +105,28 @@ try {
         $button=$owner.FindName($(if($permanent){'PermanentUninstallButton'}else{'UninstallButton'}))
         $effect=if($permanent){'Remove the entire .governance'}else{'Keep the .governance'}
         if(!$button.ToolTip.StartsWith($effect)){throw 'Missing governance tooltip.'}
-        $prompt=$type.GetMethod('UninstallPreview',$flags).Invoke($owner,@($broken,$permanent))
-        if($permanent -and ($button.ToolTip -notlike '*cannot be undone*' -or
-            $prompt.Content.Children[1].Content.Children[1].Text -ne 'C:\Demo\Example\.governance' -or
-            $prompt.Content.Children[1].Content.Children[2].Text -notlike '*cannot be undone*')){
-            throw 'Permanent uninstall must identify the exact folder and explicitly warn that removal is irreversible.'
-        }
+        $folder='C:\Demo\Example\.governance'
+        $sample=[Text.Json.Nodes.JsonNode]::Parse('{"packagePaths":["C:\\Demo\\Example\\.governance\\state\\packages\\codex"]}')
+        $summary=$type.GetMethod('RemovalSummary',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($broken,$sample,$permanent))
+        if($summary -notlike '*Managed packages*' -or $summary -notlike '*\packages\codex*'){throw 'Missing removal plan.'}
+        $prompt=$assembly.GetType('Vaw.Setup.Dialogs').GetMethod('RemovalReview').Invoke($null,@($owner,'example',$permanent,$folder,$summary))
         $buttons=$prompt.Content.Children[0].Children
-        if(!$buttons[0].IsDefault -or !$buttons[0].IsCancel -or $buttons[1].Content -ne 'View preview' -or
+        if(!$buttons[0].IsDefault -or !$buttons[0].IsCancel -or $buttons[1].Content -ne $button.Content -or
             $prompt.Title -notlike "$($button.Content)*"){throw 'Missing safe confirmation.'}
+        $fields=$prompt.Content.Children[1].Content.Children
         Render-Dialog $prompt "uninstall-$permanent"
+        if($permanent){
+            if($button.ToolTip -notlike '*cannot be undone*' -or $fields[6].Text -cne $folder -or
+                $fields[1].Text -notlike '*cannot be undone*' -or $buttons[1].IsEnabled){throw 'Missing irreversible warning or target.'}
+            $fields[4].Text='PURGE example'
+            $fields[7].Text=$folder+'-other'
+            if($buttons[1].IsEnabled){throw 'Wrong governance path accepted.'}
+            $fields[4].Text='purge example'
+            $fields[7].Text=$folder
+            if($buttons[1].IsEnabled){throw 'Wrong confirmation accepted.'}
+            $fields[4].Text='PURGE example'
+            if(!$buttons[1].IsEnabled){throw 'Exact confirmations did not unlock permanent removal.'}
+        } elseif(!$buttons[1].IsEnabled -or $summary -notlike '*keeps the .governance*'){throw 'Ordinary removal unavailable.'}
         $prompt.Close()
     }
     $type.GetField('runtimeVersion',$flags).SetValue($owner,'0.16.0.0')
@@ -124,7 +136,7 @@ try {
     $refresh.Invoke($owner,@($row))
     if($owner.FindName('RemovalActions').Visibility -ne 'Collapsed'){throw 'Cached registration allows removal.'}
     if((Test-Path -LiteralPath $empty) -or $owner.IsVisible){throw 'Unexpected live access'}
-    'PASS Both preview confirmations, tooltips and stale list protections'
+    'PASS Both uninstall reviews, exact purge answers, tooltips and stale list protections'
 } finally {
     $owner.Close()
     $app.Shutdown()

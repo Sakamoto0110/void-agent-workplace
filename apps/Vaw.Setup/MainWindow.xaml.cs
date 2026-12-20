@@ -1055,34 +1055,32 @@ public partial class MainWindow : Window
     private async Task RemoveAsync(bool purge)
     {
         if (Selected is not { } item || !CanPreviewRemoval(item) || (!purge && item.State == "deleted")) return;
-        if (UninstallPreview(item, purge).ShowDialog() != true) return;
         await RunAsync(async () =>
         {
             var plan = await Client.RequestAsync("removal", new { id = item.Id, path = item.Root, purge, apply = false });
-            if (plan.Flag("inspectionOnly"))
+            if (!IsLoaded || Selected != item) return;
+            string folder = plan.Str("governancePath");
+            string token = plan.Str("previewToken");
+            if (plan.Str("status") != "preview" || plan.Str("id") != item.Id ||
+                plan.Str("action") != (purge ? "purge" : "delete") ||
+                !string.Equals(folder, Path.Combine(item.Root, ".governance"), StringComparison.OrdinalIgnoreCase) ||
+                token.Length != 64 || !token.All(char.IsAsciiHexDigitUpper))
+                throw new InvalidOperationException("The removal plan does not match the selected installation. Refresh and try again.");
+            string summary = RemovalSummary(item, plan, purge);
+            if (plan["inspectionOnly"]?.GetValue<bool>() != false)
             {
                 Dialogs.Report(this, purge ? "Permanent uninstall preview" : "Uninstall preview",
-                    UninstallImpact(purge) + "\n\nPreview only. No files were changed.\n\n" + plan.Format());
+                    "This runtime is available for inspection only. No files were changed.\n\n" + summary);
                 return;
             }
-            string phrase = "";
-            string confirmedPath = "";
-            if (purge)
-            {
-                var confirmation = Dialogs.ConfirmPurge(this, item.Id, plan.Str("governancePath"), plan.Format());
-                if (confirmation is null) return;
-                (phrase, confirmedPath) = confirmation.Value;
-            }
-            else
-            {
-                string paths = string.Join("\n", plan.Strings("packagePaths").Concat(plan.Strings("registryPaths")));
-                if (!Dialogs.Review(this, $"Uninstall {item.Id}?", $"{item.Root}\n\n{UninstallImpact(false)}\n\n{paths}",
-                    "Uninstall")) return;
-            }
+            var review = Dialogs.RemovalReview(this, item.Id, purge, folder, summary);
+            if (review.ShowDialog() != true || !IsLoaded || !CanPreviewRemoval(item) || Selected != item) return;
+            var (phrase, confirmedPath) = review.Tag is ValueTuple<string, string> answers ? answers : ("", "");
+            if (purge && (phrase != $"PURGE {item.Id}" || confirmedPath != folder)) return;
             Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("removal", new
             {
-                id = item.Id, path = item.Root, purge, apply = true, phrase, confirmedPath, token = plan.Str("previewToken")
+                id = item.Id, path = item.Root, purge, apply = true, confirmed = true, phrase, confirmedPath, token
             });
             InvalidateDiscovery();
             if (result.Str("status") is "deleted" or "purged" && bridgeWindows.TryGetValue(item.Id, out var window)) window.Close();

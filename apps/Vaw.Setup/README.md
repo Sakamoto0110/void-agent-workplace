@@ -163,11 +163,15 @@ inspection. Changes require a compatible runtime and package generation.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**
 suppresses discovery without pausing. **Disable** combines pause and hidden
 skills. **Resume** restores local access subject to inherited restrictions.
-Removal and destructive cleanup are suspended in 0.17. **Uninstall** keeps the
+In **Installed**, select an installation to review its removal. **Uninstall** keeps the
 `.governance` folder and removes managed registration files and packages.
 **Permanent uninstall** also removes the entire folder, including tracked files.
 **VAW cannot undo this deletion.**
-Both buttons ask before opening a read-only preview. Neither preview removes files.
+Both buttons open a read-only review of managed files, packages and registry
+entries. Cancel is the default. Confirm **Uninstall** to proceed. For permanent
+removal, type `PURGE <id>` and the exact absolute folder path shown, then click
+**Permanent uninstall**. A changed plan requires another review. The CLI remains
+preview-only. An inspection-only runtime cannot perform either operation.
 Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 

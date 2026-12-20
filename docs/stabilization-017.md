@@ -22,7 +22,12 @@ The development checkout, selected runtime and installed adapter packages have i
 | Consumer `.governance/state/` | Activation locator, private receipt, locks and default standalone adapter packages | Restore together with the corresponding registry and definitions |
 | `.local/` | Regenerable cache and disposable tests only | No durable input, registration or freeze belongs here |
 
-Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Preserve the originals under `policies/frozen-capabilities/` across installation transitions. Worktree closure is permanently retired. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, uninstall, purge, relocation, package switching and rollback. Read-only planning remains available.
+Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Preserve the originals under `policies/frozen-capabilities/` across installation transitions. Worktree closure is permanently retired. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, unattended removal, relocation, package switching and rollback. Read-only planning remains available.
+
+VAW Setup allows an operator to confirm a fresh uninstall plan for the selected
+registration. Permanent uninstall additionally requires the exact phrase and
+governance path. The runtime checks owner restrictions and revalidates the
+reviewed targets before removal. CLI uninstall remains preview-only.
 
 ## Resolution and administration
 

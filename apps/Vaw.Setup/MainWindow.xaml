@@ -339,15 +339,15 @@
                   <WrapPanel>
                     <Button x:Name="UninstallButton" Content="Uninstall" Click="Uninstall_Click"
                             ToolTipService.ShowOnDisabled="True"
-                            ToolTip="Keep the .governance folder. Remove VAW packages and managed registration files. Preview only during stabilization."/>
+                            ToolTip="Keep the .governance folder. Review and remove VAW packages and managed registration files."/>
                     <Button x:Name="PermanentUninstallButton" Content="Permanent uninstall" Click="Purge_Click"
                             Foreground="{StaticResource Error}"
                             ToolTipService.ShowOnDisabled="True"
-                            ToolTip="Remove the entire .governance folder, including files tracked by Git. This cannot be undone. Preview only during stabilization."/>
+                            ToolTip="Remove the entire .governance folder, including files tracked by Git. This cannot be undone."/>
                   </WrapPanel>
                   <TextBlock Foreground="{StaticResource Error}" FontWeight="SemiBold" Margin="0,2,0,4"
                              Text="Permanent uninstall deletes .governance. This cannot be undone."/>
-                  <TextBlock Style="{StaticResource MutedText}" Text="Preview only. Uninstall is suspended during stabilization."/>
+                  <TextBlock Style="{StaticResource MutedText}" Text="Review the affected paths before confirming either action."/>
                 </StackPanel>
               </Border>
             </StackPanel>

@@ -1,7 +1,5 @@
 using System.Text.Json.Nodes;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace Vaw.Setup;
 
@@ -30,32 +28,22 @@ public partial class MainWindow
         ? "Permanent uninstall deletes the entire .governance folder, including files tracked by Git. VAW cannot undo this."
         : "Uninstall keeps the .governance folder and removes VAW packages and managed registration files.";
 
-    private Window UninstallPreview(Installation item, bool permanent)
+    private static string RemovalSummary(Installation item, JsonObject plan, bool permanent)
     {
-        string action = permanent ? "Permanent uninstall" : "Uninstall";
-        var window = Dialogs.WindowFor(this, $"{action}  ·  {item.Id}", 560, permanent ? 365 : 330);
-        var root = new DockPanel { Margin = new Thickness(20) };
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var previewButton = new Button { Content = "View preview" };
-        previewButton.Click += (_, _) => window.DialogResult = true;
-        buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, IsDefault = true });
-        buttons.Children.Add(previewButton);
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        root.Children.Add(buttons);
-        var body = new StackPanel();
-        body.Children.Add(new TextBlock { Text = $"Preview {action.ToLowerInvariant()} for {item.Id}?",
-            FontSize = 20, FontWeight = FontWeights.SemiBold });
-        body.Children.Add(new TextBlock { Text = permanent ? System.IO.Path.Combine(item.Root, ".governance") : item.Root,
-            Style = (Style)FindResource("MutedText"), Margin = new Thickness(0, 5, 0, 16) });
-        if (permanent)
-            body.Children.Add(new TextBlock { Text = "Permanent deletion cannot be undone.", Foreground = (Brush)FindResource("Error"),
-                FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
-        body.Children.Add(new TextBlock { Text = UninstallImpact(permanent) });
-        body.Children.Add(new TextBlock { Text = "This preview makes no changes. Uninstall is suspended during stabilization.",
-            Margin = new Thickness(0, 12, 0, 10), Foreground = (Brush)FindResource("Warning") });
-        root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        window.Content = root;
-        return window;
+        var lines = new List<string> { item.Root, "", UninstallImpact(permanent) };
+        void AddPaths(string title, string key)
+        {
+            var paths = plan.Strings(key).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (paths.Length == 0) return;
+            lines.Add("");
+            lines.Add(title);
+            lines.AddRange(paths);
+        }
+        AddPaths("Managed packages", "packagePaths");
+        AddPaths("Managed files", "managedFiles");
+        AddPaths("Registries (owned entries only)", "registryPaths");
+        AddPaths("Dedicated generations", "purgeDirectories");
+        return string.Join(Environment.NewLine, lines);
     }
 
     private async void ReviewUpdate_Click(object sender, RoutedEventArgs e)
