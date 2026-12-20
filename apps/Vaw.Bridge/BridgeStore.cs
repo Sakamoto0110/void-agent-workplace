@@ -34,6 +34,8 @@ internal sealed record BridgeFailure(string Time, string Role, string Operation,
 internal sealed record Invitation(string Id, string Code);
 internal sealed record BridgeRepository(string Name, string Root);
 internal sealed record BridgeScope(string Kind, string Id, string Root, BridgeRepository[] Repositories);
+internal sealed record BridgeLink(string Scope, string Root, string[] Projects,
+    bool CodexJoined, bool ClaudeJoined, bool CodexListening, bool ClaudeListening);
 internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -294,29 +296,34 @@ internal sealed partial class BridgeStore(string vawRoot)
     // Read-only navigation hints. A saved participant outlives its MCP process.
     // Do not prune history, fetch chat identities or run the access guard here.
     // Opening a pairing and operating on it still require the usual checks.
-    internal IReadOnlyList<(string Scope, string Root, string Project)> LinkedProjects()
+    internal IReadOnlyList<(string Scope, string Root, string Project)> LinkedProjects() =>
+        LinkedPairings().SelectMany(link => link.Projects.Select(project => (link.Scope, link.Root, project))).Distinct().ToArray();
+
+    internal IReadOnlyList<BridgeLink> LinkedPairings()
     {
         if (!File.Exists(Database)) return [];
         using var db = Open();
         using var tx = db.BeginTransaction(deferred: true);
         using var command = Sql(db, tx, """
-            SELECT p.id, p.scope, p.scope_root, p.project, p.repository FROM pairing p
-            WHERE p.enabled=1 AND EXISTS (
-                SELECT 1 FROM member m WHERE m.pair=p.id AND m.role IN ('codex','claude'))
+            SELECT p.id, p.scope, p.scope_root, p.project, p.repository, c.pair IS NOT NULL, a.pair IS NOT NULL
+            FROM pairing p LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
+            LEFT JOIN member a ON a.pair=p.id AND a.role='claude'
+            WHERE p.enabled=1 AND (c.pair IS NOT NULL OR a.pair IS NOT NULL)
             """);
-        var pairs = new List<PairTarget>();
+        var pairs = new List<(PairTarget Target, bool Codex, bool Claude)>();
         using (var rows = command.ExecuteReader())
-            while (rows.Read()) pairs.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2),
-                rows.GetString(3), rows.GetString(4)));
-        var links = new HashSet<(string Scope, string Root, string Project)>();
-        foreach (var pair in pairs)
+            while (rows.Read()) pairs.Add((new(rows.GetString(0), rows.GetString(1), rows.GetString(2),
+                rows.GetString(3), rows.GetString(4)), rows.GetBoolean(5), rows.GetBoolean(6)));
+        var links = new List<BridgeLink>();
+        foreach (var (pair, codex, claude) in pairs)
         {
             if (InvitationExpired(db, tx, pair.Pair) || Starting(db, tx, pair.Pair)) continue;
             Route[] routes;
             try { routes = Routes(db, tx, pair); }
             catch (InvalidOperationException) { continue; }
-            if (routes.All(route => BridgeEnabled(db, tx, pair.Scope, pair.Root, route.Project)))
-                foreach (var route in routes) links.Add((pair.Scope, pair.Root, route.Project));
+            if (!routes.All(route => BridgeEnabled(db, tx, pair.Scope, pair.Root, route.Project))) continue;
+            links.Add(new(pair.Scope, pair.Root, routes.Select(route => route.Project).ToArray(), codex, claude,
+                codex && Listening(db, tx, pair.Pair, "codex"), claude && Listening(db, tx, pair.Pair, "claude")));
         }
         tx.Commit();
         return links.ToArray();
@@ -425,8 +432,8 @@ internal sealed partial class BridgeStore(string vawRoot)
             pairs[i] = pair with
             {
                 Projects = projects, Enabled = enabled, Expired = expired, Starting = starting,
-                CodexListening = enabled && Listening(db, pair.Id, "codex", pair.Codex),
-                ClaudeListening = enabled && Listening(db, pair.Id, "claude", pair.Claude)
+                CodexListening = enabled && pair.Codex != null && Listening(db, null, pair.Id, "codex"),
+                ClaudeListening = enabled && pair.Claude != null && Listening(db, null, pair.Id, "claude")
             };
         }
         return pairs;

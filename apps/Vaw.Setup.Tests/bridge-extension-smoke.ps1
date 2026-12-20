@@ -16,7 +16,8 @@ $destination = Join-Path $Scratch 'vaw-bridge.mcpb'
 Copy-Item -LiteralPath $BridgeExecutable -Destination $copy
 Set-Content -LiteralPath "$folder/private.txt" -Value 'Not part of this extension.'
 Set-Content -LiteralPath "$runtime/vaw.ps1" -Value '# Empty runtime for discovery only.'
-$export.Invoke($null, @($copy, $runtime, $destination))
+$arguments = [object[]]@([string]$copy, [string]$runtime, [string]$destination)
+$export.Invoke($null, $arguments)
 $archive = [IO.Compression.ZipFile]::OpenRead($destination)
 try {
     if ($archive.Entries.Count -ne 2 -or
@@ -34,13 +35,13 @@ if ($manifest.name -cne 'vaw-bridge' -or $command.command -cne '${__dirname}/ser
     (Get-FileHash -LiteralPath $entry).Hash -cne (Get-FileHash -LiteralPath $BridgeExecutable).Hash -or
     (& $entry --version) -cne "VAW Bridge $($manifest.version)") { throw 'Incorrect Desktop server identity.' }
 $initial = [Text.Json.Nodes.JsonNode]::Parse('{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"VAW extension test","version":"1"}}')
-$request = [object[]]@($entry, [string[]]$command.args, $initial.PSObject.BaseObject, 'notifications/initialized', 'tools/list', [Text.Json.Nodes.JsonObject]::new())
+$request = [object[]]@([string]$entry, [string[]]$command.args, $initial.PSObject.BaseObject, 'notifications/initialized', 'tools/list', [Text.Json.Nodes.JsonObject]::new())
 $tools = $query.Invoke($null, $request).GetAwaiter().GetResult().ToJsonString() | ConvertFrom-Json -AsHashtable
 if ((Compare-Object @('bridge_connect','bridge_wait','bridge_ask','bridge_reply','bridge_leave') $tools.tools.name) -or
     (Test-Path -LiteralPath "$runtime/mcp/bridge.sqlite")) { throw 'Unexpected tool discovery or traffic.' }
 $prior = (Get-FileHash -LiteralPath $destination).Hash
 Set-Content -LiteralPath "$folder/Vaw.Bridge.dll" -Value 'Development output'
 $blocked = $false
-try { $export.Invoke($null, @($copy, $runtime, $destination)) } catch { $blocked = $true }
+try { $export.Invoke($null, $arguments) } catch { $blocked = $true }
 if (!$blocked -or $prior -cne (Get-FileHash -LiteralPath $destination).Hash) { throw 'A partial export replaced a valid bundle.' }
 "PASS $($manifest.version) Desktop bundle, packaged executable, handshake, five tools and failed export preservation"

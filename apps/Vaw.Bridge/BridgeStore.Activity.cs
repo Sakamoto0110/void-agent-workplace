@@ -101,13 +101,13 @@ internal sealed partial class BridgeStore
         }
     }
 
-    private static bool Listening(SqliteConnection db, string pair, string role, string? chat)
+    private static bool Listening(SqliteConnection db, SqliteTransaction? tx, string pair, string role)
     {
-        if (chat == null || !HasTable(db, null, "bridge_listener")) return false;
-        using var active = Sql(db, null, """
-            SELECT 1 FROM bridge_listener WHERE pair=$pair AND role=$role AND chat=$chat
-                AND expires>$now AND expires<=$limit
-            """, ("$pair",pair), ("$role",role), ("$chat",chat), ("$now",Now()),
+        if (!HasTable(db, tx, "bridge_listener")) return false;
+        using var active = Sql(db, tx, """
+            SELECT 1 FROM bridge_listener l JOIN member m ON m.pair=l.pair AND m.role=l.role AND m.chat=l.chat
+            WHERE l.pair=$pair AND l.role=$role AND l.expires>$now AND l.expires<=$limit
+            """, ("$pair",pair), ("$role",role), ("$now",Now()),
             ("$limit",When(DateTimeOffset.UtcNow.AddSeconds(LeaseSeconds))));
         return active.ExecuteScalar() != null;
     }

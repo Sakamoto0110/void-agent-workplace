@@ -80,7 +80,11 @@ try {
     if ($Action -eq 'inventory') {
         $pairs=$store.List('test',$owner)
         $saved=$read.Invoke($store,[object[]]@(,$pairs))
-        @{launches=@($saved.Keys); starting=@($pairs | Where-Object Starting | ForEach-Object Id)} | ConvertTo-Json -Compress
+        $closed=@{}
+        foreach($item in $pairs) {
+            if ($item.Closed -and $item.SavedTitle) { $closed[$item.Id]=$item.SavedTitle }
+        }
+        @{launches=@($saved.Keys); closed=$closed; starting=@($pairs | Where-Object Starting | ForEach-Object Id)} | ConvertTo-Json -Compress
         return
     }
     $check=$launcher.GetMethod('CheckSignInAsync',[Reflection.BindingFlags]'NonPublic,Static')
@@ -366,6 +370,13 @@ def exercise(folder, assembly, bridge, shell):
             assert db.execute("SELECT enabled,invite_hash FROM pairing WHERE id=?", (pending["Id"],)).fetchone() == (0, None)
             assert db.execute("SELECT count(*) FROM pending_launch").fetchone() == (0,)
     print("PASS interrupted launcher blocked traffic until expiry and left confirmed sessions untouched")
+    with contextlib.closing(Peer(bridge, "codex", runtime)) as codex:
+        LAB["connect"](codex, pair["CodexThread"], engine)
+        assert codex.tool("bridge_leave", chat=pair["CodexThread"])["state"] == "disconnected"
+    final = launch("inventory")
+    assert final["closed"] == {pair["PairId"]: TITLE}
+    assert final["launches"] == [same["PairId"]]
+    print("PASS closed chat keeps its title without a reopen target and a second pair stays available")
 
 
 if __name__ == "__main__":

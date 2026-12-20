@@ -14,6 +14,8 @@ public partial class MainWindow
     private bool readingScopes;
     private bool readingLinks;
     private Installation[] linkedProjects = [];
+    private IReadOnlyList<BridgeLink>? bridgeLinks;
+    private readonly Dictionary<string, (Installation Owner, TextBlock Status)> bridgeStatus = [];
     private string lastScopes = "";
 
     private void InitializeMonitoring()
@@ -81,22 +83,57 @@ public partial class MainWindow
         var source = client;
         try
         {
-            var links = await Task.Run(() => new BridgeStore(source.Runtime).LinkedProjects());
-            if (source != client || entries != Installations.ItemsSource) return;
+            var links = await Task.Run(() => new BridgeStore(source.Runtime).LinkedPairings());
+            if (source != client || entries != Installations.ItemsSource || !fresh || inspectionOnly) return;
             var projects = entries.Where(project => project.Type == "project" && !project.Paused && project.SkillsEnabled &&
                 ToolOwner(project) is { Paused: false, SkillsEnabled: true } owner &&
                 links.Any(link => link.Scope == owner.Id &&
                     string.Equals(link.Root, owner.Root, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(link.Project, project.Root, StringComparison.OrdinalIgnoreCase))).ToArray();
+                    link.Projects.Contains(project.Root, StringComparer.OrdinalIgnoreCase))).ToArray();
             if (!linkedProjects.SequenceEqual(projects)) SetBridgeConnections(projects);
+            bridgeLinks = links;
+            UpdateBridgeStatus();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
             InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (source == client && entries == Installations.ItemsSource && linkedProjects.Length > 0)
-                SetBridgeConnections([]);
+            if (source == client && entries == Installations.ItemsSource)
+            {
+                if (linkedProjects.Length > 0) SetBridgeConnections([]);
+                bridgeLinks = null;
+                UpdateBridgeStatus();
+            }
         }
         finally { readingLinks = false; }
+    }
+
+    // Use the same snapshot as the menu. Updating only the label keeps focus,
+    // selection and open actions intact as agents join, wait and leave.
+    private void UpdateBridgeStatus()
+    {
+        foreach (var (owner, status) in bridgeStatus.Values)
+        {
+            string text = BridgeSummary(owner);
+            if (status.Text != text) status.Text = text;
+        }
+    }
+
+    private string BridgeSummary(Installation owner)
+    {
+        if (owner.Paused || !owner.SkillsEnabled) return "Bridge unavailable";
+        if (bridgeLinks == null) return "Pairing status unavailable";
+        var rows = bridgeLinks.Where(link => link.Scope == owner.Id &&
+            string.Equals(link.Root, owner.Root, StringComparison.OrdinalIgnoreCase) &&
+            linkedProjects.Any(project => link.Projects.Contains(project.Root, StringComparer.OrdinalIgnoreCase))).ToArray();
+        if (rows.Length == 0) return "No joined chats";
+        if (rows.Length > 1)
+        {
+            int listening = rows.Count(row => row.CodexListening || row.ClaudeListening);
+            return $"{rows.Length} pairings  ·  {rows.Count(row => row.CodexJoined && row.ClaudeJoined)} with both chats  ·  {listening} with listeners";
+        }
+        var link = rows[0];
+        static string Role(bool joined, bool listening) => listening ? "listening" : joined ? "joined" : "not joined";
+        return $"Codex {Role(link.CodexJoined, link.CodexListening)}  ·  Claude {Role(link.ClaudeJoined, link.ClaudeListening)}";
     }
 
     private void SetBridgeConnections(Installation[] projects)
@@ -131,15 +168,18 @@ public partial class MainWindow
         readingScopes = true;
         try
         {
-            var runtime = client.Runtime;
+            var source = client;
+            var runtime = source.Runtime;
+            var catalog = settings.Installations;
             var scopes = settings.Installations?.Where(row => row.State == "resolved" && !row.IsMember).ToArray() ?? [];
             var store = new BridgeStore(runtime);
             var snapshot = await Task.Run(() => scopes.Select(item =>
                 (item, enabled: store.IsEnabled(item.Id, item.Root))).ToArray());
-            if (runtime != client?.Runtime || inspectionOnly || !fresh) return;
+            if (source != client || catalog != settings.Installations || inspectionOnly || !fresh) return;
             string key = runtime + string.Join('|', snapshot.Select(row => $"{row.item} {row.enabled}"));
             if (lastScopes == key && BridgeScopes.Children.Count > 0) return;
             lastScopes = key;
+            bridgeStatus.Clear();
             BridgeScopes.Children.Clear();
             if (scopes.Length == 0)
                 BridgeScopes.Children.Add(Description("Register a project or workspace to enable bridge access."));
@@ -149,6 +189,14 @@ public partial class MainWindow
                 card.Children.Add(new TextBlock { Text = item.Id, FontWeight = FontWeights.SemiBold, FontSize = 16 });
                 card.Children.Add(new TextBlock { Text = item.Summary + "\n" + item.Root,
                     TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("MutedText") });
+                if (enabled)
+                {
+                    var status = new TextBlock { Text = BridgeSummary(item), TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 4, 0, 0) };
+                    System.Windows.Automation.AutomationProperties.SetAutomationId(status, $"BridgeStatus-{item.Id}");
+                    bridgeStatus[item.Id] = (item, status);
+                    card.Children.Add(status);
+                }
                 var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
                 var access = new CheckBox { IsChecked = enabled, Content = "Allow bridge", IsEnabled = !item.Paused && item.SkillsEnabled };
                 async void ChangeBridgeAccess(object sender, RoutedEventArgs e) => await RunAsync(async () =>
@@ -182,6 +230,7 @@ public partial class MainWindow
         catch (Exception e)
         {
             lastScopes = "";
+            bridgeStatus.Clear();
             BridgeScopes.Children.Clear();
             BridgeScopes.Children.Add(Description(e.Message));
         }

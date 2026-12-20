@@ -66,6 +66,7 @@ function Set-BridgeSnapshot([string]$State) {
         $pair.Starting=$State -eq 'starting'
         $pair.Expired=$State -eq 'expired'
         $pair.Closed=$State -eq 'closed'
+        if ($pair.Closed) { $pair.SavedTitle='Model review' }
         $launch=$null
         if ($enabled -and $id) {
             $launch=[Activator]::CreateInstance($asm.GetType('Vaw.Bridge.PairedChatResult'),@(
@@ -141,6 +142,9 @@ if($diagnostics.FindName('TraceStatus').Text -ne 'Waiting for read' -or
     (Read-BridgeField messages).Text.Contains('private message')){throw 'Live trace or metadata regression'}
 Set-BridgeSnapshot closed
 Test-BridgeLayout closed
+if($list.SelectedItem.Label -notlike '*Closed*Model review*' -or $new.FindName('Reopen').Visibility -ne 'Collapsed'){
+    throw 'A closed chat lost its title or can still be reopened'
+}
 if($diagnostics.FindName('TraceStatus').Text -notlike '*Closed*' -or
     (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField sendPing).IsEnabled -or
     (Read-BridgeField claudeStatus).Text -like '*Listening*'){throw 'Ended pairing still appears active'}

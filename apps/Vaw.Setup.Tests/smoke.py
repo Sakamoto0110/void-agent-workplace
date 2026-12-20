@@ -220,7 +220,10 @@ def exercise(package, folder, fixture, native_fixture):
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
-    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment"}
+    # A portable copy has neither the source runtime's private release nor an
+    # installation grant. Neither deployment route may enter a project plan.
+    assert catalog_entries["deployment", "1"]["state"] == "frozen"
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment", "deployment"}
     planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
                for adapter in discovery["adapterCatalogs"]}
     for agent in options["agents"]:
@@ -369,8 +372,6 @@ def exercise(package, folder, fixture, native_fixture):
         original = guard.read_bytes()
         ready = guard.parent / "check-ready"
         release = guard.parent / "check-release"
-        before = b"    'allowed'"
-        assert original.count(before) == 1
         gate = b"""
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'check-ready'), 'ready')
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -385,7 +386,9 @@ def exercise(package, folder, fixture, native_fixture):
 
         seen = last_seen()
         try:
-            guard.write_bytes(original.replace(before, gate + before))
+            # On a denial the verifier exits early. The server must still wait
+            # for successful process exit before committing an authorized poll.
+            guard.write_bytes(original + b"\n" + gate)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 poll = pool.submit(peer.tool, "bridge_wait", expect_error=True, chat=chat, waitSeconds=0)
                 try:

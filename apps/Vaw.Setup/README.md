@@ -246,6 +246,14 @@ permissions** controls access independently of the selection.
 
 ### Resume or end a conversation
 
+Agent actions appear automatically in an open Setup. The main menu and MCP
+cards check the pairing database every two seconds. The open Bridge checks
+the pair list, listener state and diagnostics every four seconds. These are
+polling intervals, so a slow access check can delay an update. For multiple
+pairs, the card counts conversations once even when they share several
+repositories. Open **Pairings and traffic** for the individual participants.
+An older server can record joins but does not report an active wait.
+
 The **Pairings** list stays visible above every tab, including **New chats**.
 Select the saved pair to see the actual shared repositories, starting checkouts
 and the two participant states. A title identifies a VAW-created pair. Two
