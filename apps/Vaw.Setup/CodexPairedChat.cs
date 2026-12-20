@@ -20,12 +20,32 @@ internal static class CodexPairedChat
             // applies to subsequent turns too. Use the existing user registration.
             await using var session = new ChatProcess(executable, root, ["app-server", "--listen", "stdio://",
                 "-c", "sandbox_mode=\"read-only\"", "-c", "web_search=\"disabled\"",
-                "-c", "mcp_servers.vaw_bridge.enabled_tools=[\"bridge_connect\"]"]);
+                "-c", "mcp_servers.vaw_bridge.enabled_tools=[\"bridge_connect\"]"], token);
             string threadId = "";
             string turnId = "";
             JsonObject? arguments = null;
-            bool connecting = false, approved = false;
+            bool callStarted = false, connecting = false, approved = false;
             JsonObject? completed = null;
+            JsonValue? pendingApproval = null;
+
+            void ObserveTurn(JsonObject turn)
+            {
+                var id = turn.Str("id");
+                if (!Guid.TryParseExact(id, "D", out var parsed) || parsed == Guid.Empty ||
+                    (turnId.Length != 0 && turnId != id) || turn["error"] != null ||
+                    turn.Str("status") is not ("inProgress" or "completed"))
+                    throw new InvalidDataException();
+                turnId = id;
+                if (turn.Str("status") == "completed") completed = turn;
+            }
+
+            async Task ApproveAsync(JsonValue request)
+            {
+                if (!connecting || approved || completed != null) throw new InvalidDataException();
+                approved = true;
+                await session.SendAsync(new { jsonrpc = "2.0", id = request,
+                    result = new { action = "accept", content = new { }, _meta = (object?)null } }, token);
+            }
 
             // A click on Create authorizes exactly one bridge_connect with the
             // generated arguments. Never persist a decision or answer other forms.
@@ -36,16 +56,18 @@ internal static class CodexPairedChat
                 var data = frame["params"] as JsonObject;
                 if (method == "mcpServer/elicitation/request")
                 {
-                    if (!connecting || approved || completed != null || frame["id"] is not JsonValue request ||
+                    if (!connecting || approved || pendingApproval != null || completed != null || frame["id"] is not JsonValue request ||
                         data == null || data.Str("threadId") != threadId || data.Str("turnId") != turnId ||
                         data.Str("mode") != "form" || data.Str("serverName") != "vaw_bridge" ||
                         data["requestedSchema"]?["properties"] is not JsonObject { Count: 0 } ||
                         data["_meta"] is not JsonObject meta || meta.Str("codex_approval_kind") != "mcp_tool_call" ||
                         meta.Str("tool_name") != "bridge_connect" || !JsonNode.DeepEquals(arguments, meta["tool_params"]))
                         throw new InvalidDataException();
-                    approved = true;
-                    await session.SendAsync(new { jsonrpc = "2.0", id = request,
-                        result = new { action = "accept", content = new { }, _meta = (object?)null } }, token);
+                    // Do not accept an early form on a notification alone. First
+                    // match the turn ID against the actual turn/start response.
+                    if (expected == 3) pendingApproval = request;
+                    else if (expected == 0) await ApproveAsync(request);
+                    else throw new InvalidDataException();
                     return null;
                 }
                 if (frame["id"] is not null)
@@ -59,9 +81,15 @@ internal static class CodexPairedChat
                 if (data is null || data.Str("threadId") != threadId) return null;
                 switch (method)
                 {
+                    // A quick turn can announce its ID before the RPC reply, or
+                    // finish in the reply without a second completion notice.
+                    case "turn/started" when arguments != null:
+                        ObserveTurn(data["turn"] as JsonObject ?? throw new InvalidDataException());
+                        break;
                     case "turn/completed":
-                        if (completed != null) throw new InvalidDataException();
-                        completed = data["turn"] as JsonObject ?? throw new InvalidDataException();
+                        if (arguments == null || data["turn"].Str("status") != "completed")
+                            throw new InvalidDataException();
+                        ObserveTurn(data["turn"]!.AsObject());
                         break;
                     case "error" when !data.Flag("willRetry"):
                     case "thread/closed":
@@ -71,10 +99,10 @@ internal static class CodexPairedChat
                             throw new InvalidDataException();
                         if (item.Str("type") == "mcpToolCall")
                         {
-                            if (connecting || turnId.Length == 0 || data.Str("turnId") != turnId ||
+                            if (callStarted || completed != null || turnId.Length == 0 || data.Str("turnId") != turnId ||
                                 item.Str("server") != "vaw_bridge" || item.Str("tool") != "bridge_connect" ||
                                 !JsonNode.DeepEquals(arguments, item["arguments"])) throw new InvalidDataException();
-                            connecting = true;
+                            callStarted = connecting = true;
                         }
                         break;
                     case "item/completed" when data["item"].Str("type") == "mcpToolCall":
@@ -118,14 +146,9 @@ internal static class CodexPairedChat
                 threadId,
                 input = new[] { new { type = "text", text = PairedChatLauncher.Prompt(arguments), text_elements = Array.Empty<object>() } }
             });
-            var turn = started["turn"];
-            turnId = turn.Str("id");
-            if (!Guid.TryParseExact(turnId, "D", out var id) || id == Guid.Empty ||
-                turn.Str("status") is not ("inProgress" or "completed") || turn?["error"] != null)
-                throw new InvalidDataException();
+            ObserveTurn(started["turn"] as JsonObject ?? throw new InvalidDataException());
+            if (pendingApproval != null) await ApproveAsync(pendingApproval);
             while (completed == null) await ReceiveAsync(0);
-            if (completed.Str("id") != turnId || completed.Str("status") != "completed" || completed["error"] != null)
-                throw new InvalidDataException();
 
             // The first turn materializes the rollout and may generate a title.
             // Name it afterwards and verify the actual metadata before handing off.

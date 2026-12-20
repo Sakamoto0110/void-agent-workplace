@@ -10,7 +10,7 @@ public partial class BridgeDiagnostics : UserControl
 {
     private Exchange[] recent = [];
     private BridgeFailure[] currentErrors = [];
-    private string? pairId;
+    private Pairing? selected;
     private bool rebinding;
 
     public BridgeDiagnostics() => InitializeComponent();
@@ -18,11 +18,12 @@ public partial class BridgeDiagnostics : UserControl
     internal void Update(Pairing? pair, IReadOnlyList<Exchange> history,
         IReadOnlyList<BridgeFailure> errors, DateTimeOffset observedAt)
     {
-        bool changedPair = pair?.Id != pairId;
-        pairId = pair?.Id;
+        bool changedPair = pair?.Id != selected?.Id;
+        bool changedState = pair?.Enabled != selected?.Enabled || pair?.Closed != selected?.Closed || pair?.Expired != selected?.Expired;
+        selected = pair;
         RefreshedAt.Text = pair is null ? "" : $"Observed {observedAt.ToLocalTime():HH:mm:ss}";
         Exchange[] metadata = history.Select(row => row with { Question = null, Answer = null }).ToArray();
-        if (changedPair || !recent.SequenceEqual(metadata))
+        if (changedPair || changedState || !recent.SequenceEqual(metadata))
         {
             recent = metadata;
             QueuedCount.Text = recent.Count(row => row.Read is null && row.Replied is null && row.Collected is null).ToString();
@@ -63,7 +64,7 @@ public partial class BridgeDiagnostics : UserControl
         string? keep = resetSelection || FollowNewest.IsChecked == true ? null : (Traffic.SelectedItem as TrafficRow)?.Exchange.Id;
         string? direction = CodexTraffic.IsChecked == true ? "codex" : ClaudeTraffic.IsChecked == true ? "claude" : null;
         TrafficRow[] rows = recent.Where(row => direction is null || row.Sender == direction)
-            .Select(row => new TrafficRow(row)).ToArray();
+            .Select(row => new TrafficRow(row, selected)).ToArray();
         rebinding = true;
         try
         {
@@ -82,7 +83,8 @@ public partial class BridgeDiagnostics : UserControl
         TraceEmpty.Visibility = row is null ? Visibility.Visible : Visibility.Collapsed;
         if (row is null)
         {
-            EmptyText.Text = pairId is null ? "Select a pairing to monitor MCP traffic."
+            EmptyText.Text = selected is null ? "Select a pairing to monitor MCP traffic."
+                : recent.Length == 0 && !selected.Enabled ? "This pairing has no recorded exchanges."
                 : recent.Length == 0 ? "Waiting for the first exchange on this pairing."
                 : "There are no recent exchanges in this direction.";
             TraceStages.Children.Clear();
@@ -112,9 +114,9 @@ public partial class BridgeDiagnostics : UserControl
         for (int index = 0; index < stages.Length; index++)
         {
             var stage = stages[index];
-            bool waiting = stage.Time is null && index == lastObserved + 1;
+            bool waiting = selected?.Enabled == true && stage.Time is null && index == lastObserved + 1;
             string detail = stage.Time is not null ? Clock(stage.Time, precise: true)
-                : index < lastObserved ? "No event recorded" : waiting ? "Waiting" : "Pending";
+                : index < lastObserved ? "No event recorded" : selected?.Enabled != true ? "—" : waiting ? "Waiting" : "Pending";
             Brush color = ThemeBrush(stage.Time is not null ? (stage.To > stage.From ? "TraceCodex" : "TraceClaude")
                 : waiting ? "Warning" : "Muted");
             TraceStages.Children.Add(Stage(stage.Label, detail, stage.From, stage.To, color, stage.Time is not null, waiting));
@@ -154,16 +156,21 @@ public partial class BridgeDiagnostics : UserControl
 
     private sealed record ErrorRow(string Heading, string Detail);
 
-    private sealed record TrafficRow(Exchange Exchange)
+    internal static string ExchangeStatus(Exchange row, Pairing? pair) => row.ProbeResult == "ack" ? "ACK confirmed"
+        : row.ProbeResult == "unexpected" ? "Unexpected reply"
+        : row.Collected is not null ? "Round trip complete"
+        : pair is { Closed: true } ? "Closed before completion"
+        : pair is { Expired: true } ? "Invitation expired"
+        : pair is { Enabled: false } ? "Pairing unavailable"
+        : row.Replied is not null ? "Reply waiting for read"
+        : row.Read is not null ? "Awaiting reply" : "Waiting for read";
+
+    private sealed record TrafficRow(Exchange Exchange, Pairing? Pair)
     {
         public string Direction => Exchange.SetupProbe ? "VAW Setup → Claude"
             : Exchange.Sender == "codex" ? "Codex → Claude" : "Claude → Codex";
         public Brush DirectionColor => ThemeBrush(Exchange.Sender == "codex" ? "TraceCodex" : "TraceClaude");
-        public string Status => Exchange.ProbeResult == "ack" ? "ACK confirmed"
-            : Exchange.ProbeResult == "unexpected" ? "Unexpected reply"
-            : Exchange.Collected is not null ? "Round trip complete"
-            : Exchange.Replied is not null ? "Reply waiting for read"
-            : Exchange.Read is not null ? "Awaiting reply" : "Waiting for read";
+        public string Status => ExchangeStatus(Exchange, Pair);
         public string ShortCaption => $"{Clock(Exchange.Queued)}  ·  {Exchange.Id[..Math.Min(8, Exchange.Id.Length)]}";
         public string AccessibleName => $"{Direction} · {Status} · {ShortCaption}";
         public override string ToString() => AccessibleName;

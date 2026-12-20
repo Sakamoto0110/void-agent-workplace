@@ -12,9 +12,12 @@ internal sealed class ChatProcess : IAsyncDisposable
 {
     private readonly Process process;
     private readonly Task errors;
+    private readonly CancellationToken lifetime;
 
-    internal ChatProcess(string executable, string root, string[] arguments)
+    internal ChatProcess(string executable, string root, string[] arguments, CancellationToken lifetime)
     {
+        this.lifetime = lifetime;
+        lifetime.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
             throw new InvalidOperationException("The requested chat client is unavailable.");
         var info = new ProcessStartInfo(executable)
@@ -38,7 +41,8 @@ internal sealed class ChatProcess : IAsyncDisposable
     {
         string? line = await process.StandardOutput.ReadLineAsync(token);
         if (line is null) throw new InvalidOperationException("The client closed before confirming the chat.");
-        return JsonNode.Parse(line) as JsonObject ?? throw new InvalidOperationException("Invalid chat client response.");
+        return JsonNode.Parse(line, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })
+            as JsonObject ?? throw new InvalidOperationException("Invalid chat client response.");
     }
 
     internal async Task<string> CompleteAsync(string input, CancellationToken token)
@@ -55,16 +59,24 @@ internal sealed class ChatProcess : IAsyncDisposable
     {
         using (process)
         {
+            // On cancellation, stop our bootstrap worker and its MCP children
+            // before closing the pipe can let the parent exit on its own.
+            if (lifetime.IsCancellationRequested) Stop();
             try { process.StandardInput.Close(); } catch (IOException) { }
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
             catch (TimeoutException)
             {
-                try { process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) when (process.HasExited) { }
+                Stop();
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
             }
             try { await errors.WaitAsync(TimeSpan.FromSeconds(1)); }
             catch (TimeoutException) { }
         }
+    }
+
+    private void Stop()
+    {
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) when (process.HasExited) { }
     }
 }

@@ -8,8 +8,10 @@ namespace Vaw.Setup;
 
 internal static class PairedChatLauncher
 {
-    internal static async Task<(string Codex, string Claude)> CheckClientsAsync(string bridge, string runtime, string codexRoot)
+    internal static async Task<(string Codex, string Claude)> CheckClientsAsync(string bridge, string runtime, string codexRoot,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (!File.Exists(bridge)) throw new InvalidOperationException("The packaged VAW Bridge is missing.");
         foreach (string scheme in new[] { "codex", "claude" })
         {
@@ -20,11 +22,15 @@ internal static class PairedChatLauncher
 
         async Task<string> RequireAsync(string role)
         {
+            token.ThrowIfCancellationRequested();
             var control = new McpClientControl(role, bridge, runtime);
             string exe = control.FindCli() ?? throw new InvalidOperationException($"Install the {role} CLI first.");
-            var status = role == "codex" ? await control.ReadCodexAsync(exe, codexRoot) : await control.ReadAsync();
+            var status = await (role == "codex" ? control.ReadCodexAsync(exe, codexRoot) : control.ReadAsync()).WaitAsync(token);
             if (status != McpClientStatus.Registered)
                 throw new InvalidOperationException($"Check {role} in MCP clients before creating chats ({status}).");
+            if (control.RegisteredLauncher is not { } registered ||
+                !Path.GetFullPath(registered).Equals(Path.GetFullPath(bridge), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Update the {role} registration to the current VAW Bridge before opening chats.");
             return exe;
         }
 
@@ -41,11 +47,12 @@ internal static class PairedChatLauncher
 
     // A registered server only describes the transport. Check both accounts
     // before issuing a shared invitation or spending the first model turn.
-    internal static async Task CheckSignInAsync(string codex, string claude)
+    internal static async Task CheckSignInAsync(string codex, string claude, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var limit = TimeSpan.FromSeconds(15);
         var folder = Path.GetTempPath();
-        var status = await VawClient.RunAsync(claude, ["auth", "status", "--json"], folder, timeout: limit);
+        var status = await VawClient.RunAsync(claude, ["auth", "status", "--json"], folder, timeout: limit).WaitAsync(token);
         bool signedIn = false;
         try
         {
@@ -55,7 +62,8 @@ internal static class PairedChatLauncher
         catch (System.Text.Json.JsonException) { }
         if (!signedIn)
             throw new InvalidOperationException("Check Claude Code sign-in. Run claude auth login in a terminal, then try again. No chats were created.");
-        var codexStatus = await VawClient.RunAsync(codex, ["login", "status"], folder, timeout: limit);
+        token.ThrowIfCancellationRequested();
+        var codexStatus = await VawClient.RunAsync(codex, ["login", "status"], folder, timeout: limit).WaitAsync(token);
         if (codexStatus.ExitCode != 0)
             throw new InvalidOperationException("Check Codex sign-in. Run codex login in a terminal, then try again. No chats were created.");
     }
@@ -69,12 +77,9 @@ internal static class PairedChatLauncher
             throw new InvalidOperationException("Select a repository from this pairing for each chat.");
         token.ThrowIfCancellationRequested();
         var store = new BridgeStore(runtime);
-        var invitation = roots.Length == 1
-            ? await store.CreatePairAsync(scope, scopeRoot, roots[0], keepText, days)
-            : await store.CreateWorkspacePairAsync(scope, scopeRoot, roots, keepText, days);
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));
+        var invitation = await store.LaunchInvitationAsync(scope, scopeRoot, roots, keepText, days, timeout.Token);
         string stage = "Codex";
         try
         {
@@ -82,7 +87,7 @@ internal static class PairedChatLauncher
             Guid thread = await CodexPairedChat.CreateAsync(codexExe, codexRoot, title, invitation.Code, timeout.Token);
             if (thread == Guid.Empty) throw new InvalidOperationException();
             stage = "Codex Bridge connection";
-            store.CheckFirstJoin(scope, scopeRoot, invitation.Id, thread, codexRoot);
+            store.CheckFirstJoin(scope, scopeRoot, invitation.Id, thread, codexRoot, timeout.Token);
 
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Claude Code";
@@ -92,7 +97,7 @@ internal static class PairedChatLauncher
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Bridge verification";
             var launch = new PairedChatResult(invitation.Id, thread, session, title, codexRoot, claudeRoot);
-            store.ConfirmLaunch(scope, scopeRoot, roots, launch);
+            store.ConfirmLaunch(scope, scopeRoot, roots, launch, timeout.Token);
             return launch;
         }
         catch (Exception)
@@ -116,11 +121,18 @@ internal static class PairedChatLauncher
         Initialize this new VAW chat. Call only the vaw_bridge MCP tool bridge_connect once, with these exact JSON arguments:
         {arguments.ToJsonString()}
         Stop after the call. Report connected or the error briefly. Do not repeat the code, inspect files, run commands or start work.
-        When this chat resumes in the desktop app and Bridge is needed, reconnect using the same chat UUID and worktree with an empty code.
+        In the desktop app, reconnect only when needed with the same chat UUID and worktree and an empty code.
+        Use scope.id for the shared project or workspace, and scope.repositories for the authorized set. Your checkout is the starting location.
+        A wait timeout does not close the pairing. For a pending request use bridge_wait with the original requestId.
+        Keep listening only while the user requests it. Use bridge_leave when the user asks to end the pairing for both chats.
         """;
 
-    internal static async Task<string> OpenAsync(PairedChatResult launch, string claudeExe)
+    internal static async Task<string> OpenAsync(string runtime, string scope, string scopeRoot, PairedChatResult launch,
+        string claudeExe, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        new BridgeStore(runtime).CheckReopen(scope, scopeRoot, launch, token);
+        token.ThrowIfCancellationRequested();
         var failures = new List<string>();
         try
         {
@@ -129,9 +141,11 @@ internal static class PairedChatLauncher
         catch (Exception) { failures.Add("Codex"); }
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
             await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeRoot, launch.ClaudeSession, timeout.Token);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { failures.Add("Claude"); }
         return failures.Count == 0 ? "Paired. Sent both chats to the desktop apps."
             : $"Paired. Could not open {string.Join(" and ", failures)}. Use Reopen chats to retry without creating another pair.";

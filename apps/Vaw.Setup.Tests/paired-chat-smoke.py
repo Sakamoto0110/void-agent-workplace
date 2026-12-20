@@ -9,13 +9,14 @@ import runpy
 import sqlite3
 import sys
 import tempfile
+import time
 import uuid
 
 from smoke import Peer, run
 
 
 LAB = runpy.run_path(str(Path(__file__).with_name("workspace-bridge-smoke.py")))
-TITLE = "Workspace review 42"
+TITLE = "Workspace review 42 · aprovação"
 
 # A real apphost preserves stdin, argument boundaries and the chosen checkout on Windows.
 WRAPPER = r"""
@@ -46,7 +47,7 @@ return child.ExitCode;
 """
 
 DRIVER = r"""
-param([string]$Assembly,[string]$Bridge,[string]$Title)
+param([string]$Assembly,[string]$Bridge,[string]$Title,[string]$Action='launch')
 $ErrorActionPreference='Stop'
 $dir=Split-Path -Parent $Assembly
 $env:PATH="$dir;$dir\runtimes\win-x64\native;$env:PATH"
@@ -67,12 +68,43 @@ if (Test-Path -LiteralPath "$PSScriptRoot\shared-root") {
     $values[5]=$engine
 }
 try {
-    $check=$launcher.GetMethod('CheckSignInAsync',[Reflection.BindingFlags]'NonPublic,Static')
-    $null=$check.Invoke($null,[object[]]@($values[9],$values[10])).GetAwaiter().GetResult()
-    $pair=$launch.Invoke($null,$values).GetAwaiter().GetResult()
     $read=$store.GetType().GetMethod('LaunchedChats',[Reflection.BindingFlags]'NonPublic,Instance')
+    $reopen=$store.GetType().GetMethod('CheckReopen',[Reflection.BindingFlags]'NonPublic,Instance')
+    if ($Action -eq 'interrupt') {
+        # End the host without a receipt or a catch block, as after an unexpected exit.
+        $begin=$store.GetType().GetMethod('LaunchInvitationAsync',[Reflection.BindingFlags]'NonPublic,Instance')
+        $pending=$begin.Invoke($store,[object[]]@('test',$owner,[string[]]@($engine,$editor),$false,30,$stop.Token))
+        $pending.GetAwaiter().GetResult() | ConvertTo-Json -Compress
+        return
+    }
+    if ($Action -eq 'inventory') {
+        $pairs=$store.List('test',$owner)
+        $saved=$read.Invoke($store,[object[]]@(,$pairs))
+        @{launches=@($saved.Keys); starting=@($pairs | Where-Object Starting | ForEach-Object Id)} | ConvertTo-Json -Compress
+        return
+    }
+    $check=$launcher.GetMethod('CheckSignInAsync',[Reflection.BindingFlags]'NonPublic,Static')
+    $null=$check.Invoke($null,[object[]]@($values[9],$values[10],$stop.Token)).GetAwaiter().GetResult()
+    $work=$launch.Invoke($null,$values)
+    if ($Action -eq 'cancel') {
+        while (!$work.IsCompleted -and !(Test-Path -LiteralPath "$PSScriptRoot\joined-both")) {
+            Start-Sleep -Milliseconds 50
+        }
+        $stop.Cancel()
+    }
+    $pair=$work.GetAwaiter().GetResult()
     $saved=$read.Invoke($store,[object[]]@(,$store.List('test',$owner)))
     if (!$pair.Equals($saved[$pair.PairId])) {throw 'Missing or inconsistent launch metadata'}
+    $null=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
+    $store.SetEnabled('test',$owner,$false,$engine)
+    try {
+        $null=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
+        throw 'Reopen accepted a disabled member'
+    } catch {
+        if ($_.Exception.GetBaseException().Message -notmatch 'Enable') {throw}
+    } finally {
+        $store.SetEnabled('test',$owner,$true,$engine)
+    }
     $desktop=$assemblyFile.GetType('Vaw.Setup.ClaudePairedChat',$true)
     $open=$desktop.GetMethod('OpenAsync',[Reflection.BindingFlags]'NonPublic,Static')
     $null=$open.Invoke($null,[object[]]@($values[10],$values[5],$pair.ClaudeSession,$stop.Token)).GetAwaiter().GetResult()
@@ -100,7 +132,8 @@ def stub(role, folder, args):
         payload, = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
         assert payload["chat"] == chat and Path(payload["worktree"]) == cwd
         assert payload["code"] and all(payload["code"] not in arg for arg in args)
-        if role == "codex":
+        assert "scope.repositories" in text and "requestId" in text
+        if role == "codex" and not (folder / "terminal-reply").exists():
             refs = dict(threadId=thread["id"], turnId=turn["id"])
             item = dict(type="mcpToolCall", server="vaw_bridge", tool="bridge_connect", arguments=payload)
             print(json.dumps(dict(method="item/started", params=dict(refs, item=item))), flush=True)
@@ -110,20 +143,43 @@ def stub(role, folder, args):
             approval = dict(refs, mode="form", serverName="vaw_bridge", _meta=meta,
                             requestedSchema=dict(type="object", properties={}))
             print(json.dumps(dict(method="mcpServer/elicitation/request", id=0, params=approval)), flush=True)
+            if (folder / "early-approval").exists():
+                mismatch = (folder / "wrong-turn").exists()
+                reply_turn = dict(turn, id=str(uuid.uuid4())) if mismatch else turn
+                print(json.dumps(dict(id=msg["id"], result=dict(turn=reply_turn))), flush=True)
+                if mismatch:
+                    if not sys.stdin.buffer.readline():
+                        (folder / "refused-turn").touch()
+                    sys.exit(0)
             reply = sys.stdin.buffer.readline()
             if changed:
                 if not reply:
                     (folder / "refused").touch()
                 sys.exit(0)
             assert json.loads(reply) == dict(jsonrpc="2.0", id=0, result=dict(action="accept", content={}, _meta=None))
+            if (folder / "second-approval").exists():
+                print(json.dumps(dict(method="mcpServer/elicitation/request", id=1, params=approval)), flush=True)
+                if not sys.stdin.buffer.readline():
+                    (folder / "refused-second").touch()
+                sys.exit(0)
         if not (folder / f"skip-{role}").exists():
             with contextlib.closing(Peer(bridge, role, runtime)) as peer:
-                LAB["connect"](peer, chat, cwd, payload["code"])
+                response = LAB["connect"](peer, chat, cwd, payload["code"])
+                projects = {cwd} if (folder / "shared-root").exists() else {cwd.parent / n for n in ("Engine", "Editor")}
+                LAB["check_scope"](response, ("test", cwd.parent), cwd, cwd, projects)
+                if role == "codex" and (folder / "withdraw-editor").exists():
+                    (cwd.parent / "Editor" / "deny-bridge").touch()
+                if role == "claude" and (folder / "cancel-after-join").exists():
+                    peer.tool("bridge_wait", chat=chat, waitSeconds=0, expect_error=True)
+                    (folder / "joined-both").touch()
+                    time.sleep(90)
 
     if role == "claude":
         project = "Engine" if (folder / "shared-root").exists() else "Editor"
         assert cwd == folder / "Test Workspace" / project and "-p" in args
         assert args[args.index("--name") + 1] == TITLE
+        assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args
+        assert args[args.index("--allowedTools") + 1:args.index("--disallowedTools")] == ["mcp__vaw_bridge__bridge_connect"]
         server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["vaw_bridge"]
         assert Path(server["command"]) == Path(bridge) and server["args"] == ["claude", str(runtime)]
         chat = args[args.index("--session-id") + 1]
@@ -131,6 +187,8 @@ def stub(role, folder, args):
         print(json.dumps(dict(type="result", subtype="success", session_id=chat, is_error=False, result="OK")))
     else:
         assert role == "codex" and args[0] == "app-server"
+        assert 'mcp_servers.vaw_bridge.enabled_tools=["bridge_connect"]' in args
+        assert 'sandbox_mode="read-only"' in args
         assert cwd == folder / "Test Workspace" / "Engine"
         thread = dict(id=str(uuid.uuid4()), cwd=str(cwd), ephemeral=False)
         turn = dict(id=str(uuid.uuid4()), status="inProgress")
@@ -150,7 +208,16 @@ def stub(role, folder, args):
             elif name == "thread/read":
                 assert thread["name"] == TITLE
                 result = dict(thread=thread)
-            print(json.dumps(dict(id=msg["id"], result=result)), flush=True)
+            early = name == "turn/start" and (folder / "early-approval").exists()
+            if name == "turn/start" and (folder / "terminal-reply").exists():
+                join(msg["params"]["input"][0]["text"], thread["id"])
+                result = dict(turn=dict(turn, status="completed", error=None))
+                print(json.dumps(dict(id=msg["id"], result=result)), flush=True)
+                continue
+            elif early:
+                print(json.dumps(dict(method="turn/started", params=dict(threadId=thread["id"], turn=turn))), flush=True)
+            else:
+                print(json.dumps(dict(id=msg["id"], result=result)), flush=True)
             if name == "turn/start":
                 join(msg["params"]["input"][0]["text"], thread["id"])
                 completed = dict(threadId=thread["id"], turn=dict(turn, status="completed", error=None))
@@ -184,9 +251,9 @@ def exercise(folder, assembly, bridge, shell):
     for role in ("codex", "claude"):
         (clients / f"{role}.exe").write_bytes((clients / "stub.exe").read_bytes())
 
-    def launch():
+    def launch(action="launch"):
         result = run([shell, "-STA", "-NoProfile", "-NonInteractive", "-File", folder / "launch.ps1",
-                      assembly, bridge, TITLE], cwd=folder)
+                      assembly, bridge, TITLE, action], cwd=folder)
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
@@ -205,12 +272,15 @@ def exercise(folder, assembly, bridge, shell):
     assert first != second and [first, second] == [(p / "session.txt").read_text() for p in (engine, editor)]
     print("PASS named sessions, actual joins, distinct checkouts and interactive Claude handoff to the expected ID", flush=True)
     (folder / "skip-claude").touch()
+    (folder / "terminal-reply").touch()
     (editor / "session.txt").unlink()
     failure = launch()
     assert "failure" in failure and not failure["timeout"] and (editor / "session.txt").exists(), failure
+    (folder / "terminal-reply").unlink()
     with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
         active, revoked = db.execute("SELECT id,enabled,invite_hash FROM pairing ORDER BY rowid")
         assert active == (pair["PairId"], 1, None) and revoked[1:] == (0, None)
+        assert db.execute("SELECT pair FROM pending_launch").fetchall() == []
         receipt, = db.execute("SELECT pair,title,codex,claude,codex_root,claude_root FROM paired_launch")
         assert receipt[:4] == (pair["PairId"], TITLE, first, second)
         assert (Path(receipt[4]), Path(receipt[5])) == (engine, editor)
@@ -223,6 +293,10 @@ def exercise(folder, assembly, bridge, shell):
         LAB["connect"](codex, first, engine)
         LAB["connect"](claude, second, editor)
         LAB["exchange"](codex, first, claude, second)
+        LAB["connect"](codex, first, editor)
+        assert pair["PairId"] not in launch("inventory")["launches"]
+        LAB["connect"](codex, first, engine)
+        assert pair["PairId"] in launch("inventory")["launches"]
     print("PASS false OK revoked only the partial pair and the earlier pair still exchanges messages")
     (folder / "skip-claude").unlink()
     (folder / "skip-codex").touch()
@@ -230,18 +304,68 @@ def exercise(folder, assembly, bridge, shell):
     failure = launch()
     assert "failure" in failure and not failure["timeout"] and not (editor / "session.txt").exists(), failure
     (folder / "skip-codex").unlink()
+    (folder / "withdraw-editor").touch()
+    failure = launch()
+    assert "failure" in failure and not failure["timeout"] and (editor / "deny-bridge").exists(), failure
+    assert not (editor / "session.txt").exists()
+    (editor / "deny-bridge").unlink()
+    (folder / "withdraw-editor").unlink()
+    print("PASS terminal turn reply and permission withdrawal before starting the second chat", flush=True)
     (folder / "shared-root").touch()
+    (folder / "early-approval").touch()
+    (folder / "wrong-turn").touch()
+    failure = launch()
+    assert "failure" in failure and not failure["timeout"] and (folder / "refused-turn").exists(), failure
+    (folder / "wrong-turn").unlink()
     same = launch()
+    (folder / "early-approval").unlink()
     assert "failure" not in same and same["PairId"] != pair["PairId"], same
     with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
         rows = db.execute("SELECT checkout FROM member WHERE pair=?", (same["PairId"],))
         assert [Path(row[0]) for row in rows] == [engine, engine]
         assert db.execute("SELECT count(*) FROM pairing WHERE enabled=1").fetchone() == (2,)
-    print("PASS missing Codex join stopped before Claude, shared project pair and saved reopen identities")
+    print("PASS missing first join stopped Claude, early approval, checkout changes and disabled reopen guard")
     (folder / "wrong-approval").touch()
     failure = launch()
     assert "failure" in failure and not failure["timeout"] and (folder / "refused").exists(), failure
-    print("PASS rejected a tool approval for a different chat UUID")
+    (folder / "wrong-approval").unlink()
+    (folder / "second-approval").touch()
+    failure = launch()
+    assert "failure" in failure and not failure["timeout"] and (folder / "refused-second").exists(), failure
+    (folder / "second-approval").unlink()
+    print("PASS rejected another chat UUID and a second approval during bootstrap", flush=True)
+    (folder / "cancel-after-join").touch()
+    failure = launch("cancel")
+    (folder / "cancel-after-join").unlink()
+    assert (folder / "joined-both").exists() and "Canceled" in failure["failure"], failure
+    with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+        assert db.execute("SELECT count(*) FROM pairing WHERE enabled=1").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM pending_launch").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM paired_launch").fetchone() == (2,)
+    print("PASS cancellation with both members joined revoked only the unconfirmed pair", flush=True)
+
+    pending = launch("interrupt")
+    assert launch("inventory")["starting"] == [pending["Id"]]
+    with contextlib.closing(Peer(bridge, "codex", runtime)) as codex, \
+            contextlib.closing(Peer(bridge, "claude", runtime)) as claude:
+        left, right = str(uuid.uuid4()), str(uuid.uuid4())
+        LAB["connect"](codex, left, engine, pending["Code"])
+        LAB["connect"](claude, right, editor, pending["Code"])
+        codex.tool("bridge_ask", chat=left, requestId=str(uuid.uuid4()), message="blocked before confirmation",
+                   waitSeconds=0, expect_error=True)
+        claude.tool("bridge_wait", chat=right, waitSeconds=0, expect_error=True)
+        with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+            assert db.execute("SELECT count(*) FROM message WHERE pair=?", (pending["Id"],)).fetchone() == (0,)
+            db.execute("UPDATE pairing SET invite_until='2001-01-01T00:00:00.0000000+00:00' WHERE id=?", (pending["Id"],))
+            db.commit()
+        inventory = launch("inventory")
+        assert not inventory["starting"] and set(inventory["launches"]) == {pair["PairId"], same["PairId"]}
+        LAB["connect"](codex, left, engine, denied=True)
+        LAB["connect"](claude, right, editor, denied=True)
+        with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+            assert db.execute("SELECT enabled,invite_hash FROM pairing WHERE id=?", (pending["Id"],)).fetchone() == (0, None)
+            assert db.execute("SELECT count(*) FROM pending_launch").fetchone() == (0,)
+    print("PASS interrupted launcher blocked traffic until expiry and left confirmed sessions untouched")
 
 
 if __name__ == "__main__":

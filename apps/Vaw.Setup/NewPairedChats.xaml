@@ -23,7 +23,7 @@
       <Button x:Name="Create" Content="Create and open both chats" Style="{StaticResource Primary}" IsEnabled="False"/>
       <Button x:Name="Stop" Content="Cancel" Visibility="Collapsed"/>
       <Button x:Name="Reopen" Content="Reopen chats" Visibility="Collapsed"
-              ToolTip="Open the selected pair again without sending a message."/>
+              ToolTip="Open the saved Codex and Claude conversations created by VAW. Listening requires a separate request in the chat."/>
     </WrapPanel>
     <ScrollViewer x:Name="ProjectViewport" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Form" Margin="0,0,8,0">

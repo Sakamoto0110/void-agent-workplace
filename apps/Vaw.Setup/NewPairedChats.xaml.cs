@@ -5,23 +5,35 @@ namespace Vaw.Setup;
 
 public partial class NewPairedChats : UserControl
 {
+    private bool allowed = true;
+    private IReadOnlyDictionary<string, bool>? permissions;
+
+    internal void SetAccess(bool enabled, IReadOnlyDictionary<string, bool> access)
+    {
+        allowed = enabled;
+        permissions = access;
+        UpdateSelection();
+    }
+
     public NewPairedChats()
     {
         InitializeComponent();
         ProjectGrip.Attach(44, 138, Codex, Claude);
         ProjectViewport.SizeChanged += (_, _) => ProjectGrip.SetLimit(ProjectViewport.ActualHeight - 84);
-        Separate.Click += (_, _) =>
-        {
-            bool split = Separate.IsChecked == true;
-            SecondColumn.Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            Claude.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
-            ProjectLabel.Text = split ? "Starting projects" : "Project for both chats";
-            if (split && Claude.SelectedItem == null) Claude.SelectedItem = Codex.SelectedItem;
-            UpdateSelection();
-        };
+        Separate.Click += (_, _) => SetSplit();
         Codex.SelectionChanged += (_, _) => UpdateSelection();
         Claude.SelectionChanged += (_, _) => UpdateSelection();
         ChatName.TextChanged += (_, _) => UpdateSelection();
+    }
+
+    private void SetSplit()
+    {
+        bool split = Separate.IsChecked == true;
+        SecondColumn.Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Claude.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        ProjectLabel.Text = split ? "Starting projects" : "Project for both chats";
+        if (split && Claude.SelectedItem == null) Claude.SelectedItem = Codex.SelectedItem;
+        UpdateSelection();
     }
 
     internal void SetProjects(Installation[] choices, string? preferred)
@@ -38,7 +50,8 @@ public partial class NewPairedChats : UserControl
         // Do not guess which workspace member the user wants.
         Codex.SelectedItem = choices.Length == 1 ? choices[0] : choices.FirstOrDefault(row =>
             string.Equals(row.Root, preferred, StringComparison.OrdinalIgnoreCase));
-        UpdateSelection();
+        if (choices.Length <= 1) Separate.IsChecked = false;
+        SetSplit();
     }
 
     internal Installation? First => Codex.SelectedItem as Installation;
@@ -56,12 +69,16 @@ public partial class NewPairedChats : UserControl
             if (required || box.ReadLocalValue(IsEnabledProperty) is false) box.IsChecked = required;
             box.IsEnabled = !required;
         }
-        Create.IsEnabled = ready && Form.IsEnabled;
+        var selection = Selected;
+        bool grant = allowed && (permissions == null || selection.All(row => permissions.GetValueOrDefault(row.Root)));
+        Create.IsEnabled = ready && grant && Form.IsEnabled;
         Share.Visibility = ready && Codex.Items.Count > (First == Second ? 1 : 2) ? Visibility.Visible : Visibility.Collapsed;
         Locations.Text = !ready ? "Select a registered project by name." :
             First == Second ? First!.Root : $"Codex   {First!.Root}\nClaude   {Second!.Root}";
         Placeholder.Text = ready ? $"Optional · defaults to {DefaultName}" : "Optional · same name in both apps";
         Placeholder.Visibility = ChatName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Summary.Text = ready ? "Shared access   " + string.Join("  ·  ", Selected.Select(row => row.Id)) : "";
+        Summary.Text = !allowed ? "Allow the Bridge to create chats." :
+            !ready ? "" : (grant ? "Shared repositories  ·  " : "Check repository permissions in Connection  ·  ") +
+            string.Join("  ·  ", selection.Select(row => row.Id));
     }
 }

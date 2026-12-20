@@ -11,9 +11,19 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
     private readonly bool codex = role == "codex";
     internal string? RegisteredLauncher { get; private set; }
     internal string? ToolPreferences { get; private set; }
+    internal bool CurrentLauncher => SamePath(RegisteredLauncher, bridge) && File.Exists(bridge);
+    private McpClientStatus observed = McpClientStatus.Unknown;
+
+    private void ResetObservation()
+    {
+        RegisteredLauncher = null;
+        ToolPreferences = null;
+        observed = McpClientStatus.Unknown;
+    }
 
     internal async Task<McpClientStatus> ReadAsync()
     {
+        ResetObservation();
         string? cli = FindCli();
         if (cli is null) return McpClientStatus.Unavailable;
         try { return await ReadAsync(cli); }
@@ -29,8 +39,10 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
         string cli = FindCli() ?? throw new InvalidOperationException("The client CLI was not found.");
         string? reviewed = RegisteredLauncher;
         string? preferences = ToolPreferences;
+        var reviewedState = observed;
         var before = await ReadAsync(cli);
-        if (!register && (reviewed is null || !SamePath(RegisteredLauncher, reviewed) || preferences != ToolPreferences))
+        if (!register && (reviewed is null || before != reviewedState || !SamePath(RegisteredLauncher, reviewed) ||
+            preferences != ToolPreferences))
             throw new InvalidOperationException("The registration changed. Refresh before removing it.");
         if (register && before != McpClientStatus.Missing || !register && before is not (McpClientStatus.Registered or McpClientStatus.Disabled))
             throw new InvalidOperationException("The registration changed or is managed elsewhere. Refresh its status.");
@@ -50,7 +62,14 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
             throw new InvalidOperationException("The client did not confirm the registration change.");
     }
 
-    private Task<McpClientStatus> ReadAsync(string cli) => codex ? ReadCodexAsync(cli) : ReadClaudeAsync();
+    private async Task<McpClientStatus> ReadAsync(string cli)
+    {
+        ResetObservation();
+        observed = codex ? await ReadCodexAsync(cli) : await ReadClaudeAsync();
+        if (observed is not (McpClientStatus.Registered or McpClientStatus.Disabled))
+            RegisteredLauncher = null;
+        return observed;
+    }
 
     internal async Task<McpClientStatus> ReadCodexAsync(string cli, string? cwd = null)
     {
@@ -72,7 +91,7 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
 
     internal McpClientStatus InspectCodex(JsonObject response)
     {
-        ToolPreferences = null;
+        ResetObservation();
         if (response["config"] is not JsonObject effective || response["layers"] is not JsonArray layers)
             return McpClientStatus.Unknown;
         JsonObject? user = null;
@@ -98,6 +117,7 @@ internal sealed class McpClientControl(string role, string bridge, string runtim
 
     internal McpClientStatus InspectClaude(JsonNode? settings)
     {
+        ResetObservation();
         if (settings is not JsonObject document) return McpClientStatus.Unknown;
         if (!document.ContainsKey("mcpServers")) return McpClientStatus.Missing;
         if (document["mcpServers"] is not JsonObject servers) return McpClientStatus.Unknown;

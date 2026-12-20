@@ -11,6 +11,7 @@ internal sealed partial class BridgeWindow
     private readonly TextBlock selectionCount = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Expander access = new() { Header = "Repository permissions" };
     private readonly StackPanel permissions = new();
+    private Dictionary<string, bool> memberAccess = new(Paths);
     private readonly Button selectAll = new() { Content = "Select all" };
     private readonly Button clearSelection = new() { Content = "Clear" };
 
@@ -18,13 +19,15 @@ internal sealed partial class BridgeWindow
     {
         if (target.Type != "workspace")
         {
-            body.Children.Add(new TextBlock { Text = "Repository", FontWeight = FontWeights.SemiBold });
+            body.Children.Add(new TextBlock { Text = "Repository for a new invitation", FontWeight = FontWeights.SemiBold });
+            projects.Height = double.NaN;
+            projects.Margin = new Thickness(0, 5, 0, 8);
             body.Children.Add(projects);
             return;
         }
 
         var heading = new DockPanel { LastChildFill = false };
-        heading.Children.Add(new TextBlock { Text = "Repositories for one invitation", FontWeight = FontWeights.SemiBold,
+        heading.Children.Add(new TextBlock { Text = "New invitation scope", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         heading.Children.Add(selectionCount);
         foreach (var button in new[] { clearSelection, selectAll })
@@ -62,6 +65,7 @@ internal sealed partial class BridgeWindow
             invitation.Clear();
             UpdateProjectSelection();
         };
+        projects.Margin = new Thickness(0, 0, 0, 7);
         body.Children.Add(projects);
         access.Content = permissions;
         access.Expanded += (_, _) => UpdateMember();
@@ -80,8 +84,7 @@ internal sealed partial class BridgeWindow
             {
                 bool allow = toggle.IsChecked == true;
                 try { await Task.Run(() => store.SetEnabled(target.Id, target.Root, allow, root)); }
-                finally { UpdateMember(); }
-                await RefreshAsync();
+                finally { await RefreshAsync(); }
             });
             permissions.Children.Add(toggle);
         }
@@ -93,8 +96,8 @@ internal sealed partial class BridgeWindow
         if (!access.IsExpanded) return;
         foreach (CheckBox toggle in permissions.Children)
         {
-            toggle.IsEnabled = enabled.IsChecked == true;
-            toggle.IsChecked = store.IsEnabled(target.Id, target.Root, (string)toggle.Tag);
+            toggle.IsEnabled = !stale && enabled.IsChecked == true;
+            toggle.IsChecked = memberAccess.GetValueOrDefault((string)toggle.Tag);
         }
     }
 
@@ -104,8 +107,26 @@ internal sealed partial class BridgeWindow
         selectionCount.Text = $"{selected.Length} of {projects.Items.Count} selected";
         clearSelection.IsEnabled = !working && selected.Length > 0;
         selectAll.IsEnabled = !working && selected.Length < projects.Items.Count;
-        sendPing.IsEnabled = !working && pairs.SelectedItem is PairRow { Pair: { Enabled: true, Claude: not null } pair } &&
-            SameProjects(pair.Projects, selected);
+        var row = pairs.SelectedItem as PairRow;
+        var pair = row?.Pair;
+        bool ready = !closed && !stale && !working;
+        enabled.IsEnabled = ready;
+        access.IsEnabled = !stale;
+        bool canInvite = ready && enabled.IsChecked == true && selected.Length > 0 &&
+            selected.All(root => memberAccess.GetValueOrDefault(root));
+        if (ready && selected.Length > 0 && !canInvite) selectionCount.Text += "  ·  Access blocked";
+        createInvitation.IsEnabled = canInvite;
+        link.IsEnabled = canInvite && claudeChats.SelectedItem is ClaudeChat;
+        copyInvitation.IsEnabled = canInvite && pair != null && pair.Id == preferredPair && CanCopy(pair) &&
+            !string.IsNullOrEmpty(invitation.Text) && SameProjects(pair.Projects, selected);
+        endPair.Visibility = stale || pair == null ? Visibility.Collapsed : Visibility.Visible;
+        sendPing.Visibility = stale || pair == null || newChatsTab.IsSelected ? Visibility.Collapsed : Visibility.Visible;
+        endPair.IsEnabled = ready && pair is { Closed: false, Starting: false };
+        copyTest.IsEnabled = ready && pair is { Enabled: true, Codex: not null, Claude: not null };
+        sendPing.IsEnabled = ready && pair is { Enabled: true, Claude: not null };
+        newChats.Reopen.IsEnabled = ready && row?.Launch != null;
+        newChats.UpdateSelection();
+        if (!ready) newChats.Create.IsEnabled = false;
     }
 
     private string[] ProjectSelection()

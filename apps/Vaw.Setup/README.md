@@ -213,7 +213,10 @@ reasoning are outside this log.
 **MCP** shows installation access switches, an independent server check
 and local client registration controls. Access can be turned off without
 uninstalling VAW. **Verify MCP tools** starts a short-lived test server.
-Codex and Claude Code own their active stdio server processes. Registration
+The check verifies the negotiated protocol, local Bridge version, names and
+input schemas for both roles. A running client can still have an earlier
+server in memory. Reload the MCP integration or restart the client after an
+update. Codex and Claude Code own their active stdio server processes. Registration
 removal requires confirmation and a matching executable, role and runtime.
 The panel also recognizes an earlier portable launcher under the same
 runtime's `tools/vaw/windows-x64/VAW-Setup-*/bridge` directory and its legacy equivalent.
@@ -241,9 +244,41 @@ repository. For example, Codex can work in the engine and Claude in the
 editor while sharing a single conversation and history. **Repository
 permissions** controls access independently of the selection.
 
+### Resume or end a conversation
+
+The **Pairings** list stays visible above every tab, including **New chats**.
+Select the saved pair to see the actual shared repositories, starting checkouts
+and the two participant states. A title identifies a VAW-created pair. Two
+pairs can have the same title, so compare the short ID as well. Client sidebar
+groups and Claude environments remain independent of the authorized Git roots.
+
+| State | Next step |
+| --- | --- |
+| Starting chats | Wait for both initial joins and the launch confirmation. Messages are blocked until then. |
+| Waiting for a participant | Use the same invitation before it expires. A manual invitation lasts 15 minutes. |
+| Joined | The identity is saved. Reopen the conversation and ask it to listen if needed. |
+| Listening | A wait is in progress. A lost process can leave this indicator visible for up to six seconds, plus the panel refresh interval. |
+| Access blocked | Check the installation, selected member permissions and owner policy. **Refresh** forces a new check. |
+| Invitation expired | Close the incomplete row and issue a fresh invitation. A completed join survives expiry. |
+| Closed | The connection has ended for both participants. Use a new invitation to pair again. |
+
+**New chats → Reopen chats** is available for a valid pair that Setup created.
+It checks the saved identities, checkouts, client registrations and current
+permissions, then opens the original sessions. A manual invitation does not
+record two desktop launch destinations. Reopen such chats in their clients.
+In either case, reconnect with the original chat UUID and checkout and omit
+the code. Ask the receiving chat to listen. No background agent is started.
+
+An idle timeout, client exit, delayed approval or canceled wait ends that wait.
+Explicit **End pairing** or `bridge_leave` closes the pairing for both sides.
+After a lost response, retry the same request UUID with exactly the same
+message. If both sides ask at once, reply to the incoming request, then resume
+`bridge_wait` with the original outgoing UUID. A client may require a separate
+approval for these operations even if local filesystem access is unrestricted.
+
 ### Start two new chats
 
-Drag the lower-right grip below **Linked conversations** to change the list
+Drag the lower-right grip below **Pairings** to change the list
 height. A separate grip below the project lists in **New chats** resizes
 both columns together. Double-click a grip to fit the list to its contents.
 With the grip focused, use the arrow keys to resize it or Enter to fit.
@@ -314,7 +349,7 @@ single-repository pairings retain their original scope.
 
 ### Read the invitation scope in an agent chat
 
-VAW Bridge 1.2.0 returns the same scope on a successful `bridge_connect`
+VAW Bridge 1.3.0 returns the same scope on a successful `bridge_connect`
 and on a reconnect without a code. Use the returned fields when describing
 what the conversation covers.
 
@@ -364,6 +399,16 @@ Two active database locations block access. Each pairing controls its retention.
 The snapshot omits invitation secrets and transient payloads. Retained text
 can be sensitive. Keep exports private and use a full independent backup
 for disaster recovery.
+
+The **History** settings apply to new invitations. With text retention off,
+the queue holds the pending question until reply and the answer until
+collection plus a one-hour retry window. The next traffic or history operation
+removes expired content. An expired collected answer returns an explicit error.
+Unanswered work stays queued on an open pair. Ending a pair clears its
+transient payloads. The activity list and exported history omit transient text.
+The timer can reuse a successful policy observation for up to 30 seconds for
+display. Actual delivery and membership changes verify current permissions.
+Do not distribute a Desktop bundle. It targets the runtime path on this machine.
 
 ## Integration smoke test
 

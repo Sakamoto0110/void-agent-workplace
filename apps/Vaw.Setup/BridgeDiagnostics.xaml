@@ -26,19 +26,19 @@
       <Border Style="{StaticResource MetricCard}">
         <StackPanel>
           <TextBlock x:Name="QueuedCount" Text="0" Style="{StaticResource MetricValue}" Foreground="{StaticResource Warning}"/>
-          <TextBlock Text="Waiting for read" Style="{StaticResource MutedText}" FontSize="12"/>
+          <TextBlock Text="Unread requests" Style="{StaticResource MutedText}" FontSize="12"/>
         </StackPanel>
       </Border>
       <Border Style="{StaticResource MetricCard}">
         <StackPanel>
           <TextBlock x:Name="WaitingCount" Text="0" Style="{StaticResource MetricValue}"/>
-          <TextBlock Text="Awaiting reply" Style="{StaticResource MutedText}" FontSize="12"/>
+          <TextBlock Text="Read, no reply" Style="{StaticResource MutedText}" FontSize="12"/>
         </StackPanel>
       </Border>
       <Border Style="{StaticResource MetricCard}">
         <StackPanel>
           <TextBlock x:Name="ReplyCount" Text="0" Style="{StaticResource MetricValue}"/>
-          <TextBlock Text="Reply queued" Style="{StaticResource MutedText}" FontSize="12"/>
+          <TextBlock Text="Unread replies" Style="{StaticResource MutedText}" FontSize="12"/>
         </StackPanel>
       </Border>
       <Border Style="{StaticResource MetricCard}">

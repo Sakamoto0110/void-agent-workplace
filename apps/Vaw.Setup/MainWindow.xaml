@@ -231,7 +231,7 @@
           <DockPanel Margin="0,0,12,0">
             <StackPanel DockPanel.Dock="Top">
               <TextBlock Text="Bridge access" FontSize="21" FontWeight="SemiBold"/>
-              <TextBlock Text="Open a project or workspace to manage members, invitations and live traffic."
+              <TextBlock Text="Allow bridge grants access. Open Pairings and traffic to see saved chats, listening status and shared repositories."
                          Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,8"/>
               <Button Content="Refresh installations" Click="Refresh_Click" HorizontalAlignment="Left"/>
             </StackPanel>

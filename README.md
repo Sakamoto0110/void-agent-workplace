@@ -18,6 +18,10 @@ Internal provenance always retains all four components.
 > session. Check both directions in [Diagnostics](apps/Vaw.Setup/README.md#pair-codex-and-claude)
 > before relying on a handoff.
 
+Bridge 1.3.0 shows saved chats, listening status and the actual repository
+set for each pairing. See [resume or end a conversation](apps/Vaw.Setup/README.md#resume-or-end-a-conversation)
+for reconnects, timeouts and the effect of closing a pairing.
+
 ## Build the Windows tools
 
 On Windows x64, install Git for Windows and double-click **`tools\Build.bat`**

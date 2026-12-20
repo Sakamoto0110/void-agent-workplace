@@ -24,7 +24,7 @@ internal static class ClaudePairedChat
             "--allowedTools", "mcp__vaw_bridge__bridge_connect",
             "--disallowedTools", "mcp__vaw_bridge__bridge_ask", "mcp__vaw_bridge__bridge_wait",
             "mcp__vaw_bridge__bridge_reply", "mcp__vaw_bridge__bridge_leave"
-        ]);
+        ], token);
         string output = await session.CompleteAsync(prompt, token);
         if (!Confirmed(output, sessionId))
             throw new InvalidOperationException("Claude Code did not confirm the requested session. Check the pairing before retrying.");

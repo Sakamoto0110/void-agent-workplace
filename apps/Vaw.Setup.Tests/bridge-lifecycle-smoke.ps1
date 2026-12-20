@@ -1,0 +1,226 @@
+# Run with PowerShell 7 -STA and a framework-dependent Setup build.
+# Exercise the actual WPF presenter with synthetic snapshots, no desktop or real MCP data.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$AssemblyPath, [string]$RenderDirectory)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName PresentationFramework
+$asm=[Reflection.Assembly]::LoadFrom($AssemblyPath)
+$app=[Vaw.Setup.App]::new()
+$app.InitializeComponent()
+$owner=[Windows.Window]::new()
+$owner.ShowActivated=$false
+$owner.ShowInTaskbar=$false
+[void][Windows.Interop.WindowInteropHelper]::new($owner).EnsureHandle()
+$flags=[Reflection.BindingFlags]'NonPublic,Instance'
+$absent=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$entry=[Text.Json.Nodes.JsonNode]::Parse('{"id":"demo-workspace","type":"workspace","status":"resolved","root":"C:\\Demo","skillsEnabled":true,"childCount":4}')
+$installation=$asm.GetType('Vaw.Setup.Installation')
+$workspace=$installation.GetMethod('From').Invoke($null,[object[]]@(,$entry))
+$client=[Activator]::CreateInstance($asm.GetType('Vaw.Setup.VawClient'),[object[]]@("$absent","$absent\never.exe"))
+$windowType=$asm.GetType('Vaw.Setup.BridgeWindow')
+$window=[Activator]::CreateInstance($windowType,[object[]]@($owner,$client,$workspace))
+function Read-BridgeField([string]$Name) { $windowType.GetField($Name,$flags).GetValue($window) }
+$projects=[string[]]@('C:\Demo\Calibrator','C:\Demo\CLI','C:\Demo\Engine','C:\Demo\Studio')
+$members=[Array]::CreateInstance($installation,4)
+$access=[Collections.Generic.Dictionary[string,bool]]::new()
+foreach($i in 0..3) {
+    $entry['id']='demo-'+[IO.Path]::GetFileName($projects[$i]).ToLowerInvariant()
+    $entry['root']=$projects[$i]
+    $entry['type']='project'
+    $entry['ownerId']='demo-workspace'
+    $members[$i]=$installation.GetMethod('From').Invoke($null,[object[]]@(,$entry))
+    $access[$projects[$i]]=$true
+}
+$windowType.GetMethod('SetWorkspaceProjects',$flags).Invoke($window,[object[]]@(,$projects))
+$new=Read-BridgeField newChats
+$new.GetType().GetMethod('SetProjects',$flags).Invoke($new,@($members,$projects[2]))
+$list=Read-BridgeField pairs
+$draft=Read-BridgeField projects
+$draft.SelectAll()
+$diagnostics=Read-BridgeField diagnostics
+$tabs=Read-BridgeField tabs
+$pairId=[guid]::NewGuid().ToString('N')
+$codex=[guid]::NewGuid()
+$claude=[guid]::NewGuid()
+$now=[DateTimeOffset]::UtcNow
+$history=[Array]::CreateInstance($asm.GetType('Vaw.Bridge.Exchange'),1)
+$history[0]=[Activator]::CreateInstance($history.GetType().GetElementType(),@(
+    [guid]::NewGuid().ToString(), $pairId, 'codex', $now.ToString('O'), $null, $null, $null, 'private message', $null, $false, $null))
+$failures=[Array]::CreateInstance($asm.GetType('Vaw.Bridge.BridgeFailure'),0)
+function Set-BridgeSnapshot([string]$State) {
+    $allowed=$State -ne 'blocked'
+    $enabled=$State -in 'waiting','joined','listening'
+    $id=$null
+    if($State -notin 'waiting','expired','starting'){$id=$claude.ToString()}
+    $rows=[Array]::CreateInstance($asm.GetType('Vaw.Setup.BridgeWindow+PairRow'),[int]($State -ne 'empty'))
+    $selection=$null
+    if ($rows.Length) {
+        $until=if($State -eq 'expired'){$now.AddMinutes(-5)}else{$now.AddMinutes(10)}
+        $pair=[Activator]::CreateInstance($asm.GetType('Vaw.Bridge.Pairing'),@(
+            $pairId,'demo-workspace','C:\Demo','group',$codex.ToString(),$id,
+            $now.ToString('O'),$now.ToString('O'),$until.ToString('O'),$enabled,$false,30))
+        $pair.Projects=$projects
+        $pair.CodexCheckout=$projects[2]
+        if($id){$pair.ClaudeCheckout=$projects[0]}
+        $pair.ClaudeListening=$State -eq 'listening'
+        $pair.Starting=$State -eq 'starting'
+        $pair.Expired=$State -eq 'expired'
+        $pair.Closed=$State -eq 'closed'
+        $launch=$null
+        if ($enabled -and $id) {
+            $launch=[Activator]::CreateInstance($asm.GetType('Vaw.Bridge.PairedChatResult'),@(
+                $pairId,$codex,$claude,'Model review',$projects[2],$projects[0]))
+        }
+        $rows[0]=[Activator]::CreateInstance($rows.GetType().GetElementType(),@($pair,$launch))
+        $selection=$pairId
+    }
+    $snapshot=[Activator]::CreateInstance($asm.GetType('Vaw.Setup.BridgeWindow+StatusSnapshot'),@(
+        $allowed,$access,$rows,$selection,$history,$failures))
+    $windowType.GetMethod('ApplyStatus',$flags).Invoke($window,[object[]]@(,$snapshot))
+}
+$canvas=[Windows.Controls.ContentControl]::new()
+foreach($name in 'Background','Foreground','FontSize','FontFamily'){$canvas.$name=$window.$name}
+$canvas.HorizontalContentAlignment=$canvas.VerticalContentAlignment='Stretch'
+$content=$window.Content
+$window.Content=$null
+$surface=[Windows.Controls.Border]::new()
+$surface.Background=$app.FindResource('Background')
+$surface.Child=$content
+$canvas.Content=$surface
+function Test-BridgeLayout([string]$Name,[int]$Width=855,[int]$Height=755) {
+    $canvas.Measure([Windows.Size]::new($Width,$Height))
+    $canvas.Arrange([Windows.Rect]::new(0,0,$Width,$Height))
+    $canvas.UpdateLayout()
+    # ListBox.ScrollIntoView can post work after the presenter generates rows.
+    $canvas.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $canvas.UpdateLayout()
+    if($tabs.ActualHeight -lt 165 -or $tabs.TranslatePoint([Windows.Point]::new(0,$tabs.ActualHeight),$canvas).Y -gt $Height+1){
+        throw "Bridge controls clipped at $Width x $Height"
+    }
+    if(!$RenderDirectory){return}
+    [void][IO.Directory]::CreateDirectory($RenderDirectory)
+    $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new($Width,$Height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($canvas)
+    $encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream=[IO.File]::Create((Join-Path $RenderDirectory "$Name.png"))
+    try{$encoder.Save($stream)}finally{$stream.Dispose()}
+}
+
+Set-BridgeSnapshot empty
+Test-BridgeLayout empty
+if($list.Visibility -ne 'Collapsed' -or (Read-BridgeField endPair).IsEnabled){throw 'Empty pairing controls'}
+Set-BridgeSnapshot waiting
+$windowType.GetField('preferredPair',$flags).SetValue($window,$pairId)
+(Read-BridgeField invitation).Text='synthetic'
+if(!(Read-BridgeField copyInvitation).IsEnabled -or (Read-BridgeField sendPing).IsEnabled){throw 'Invitation action mismatch'}
+Set-BridgeSnapshot joined
+if((Read-BridgeField invitation).Text -or !(Read-BridgeField copyTest).IsEnabled -or !(Read-BridgeField sendPing).IsEnabled){
+    throw 'Fully joined invitation controls'
+}
+$selected=$list.SelectedItem
+Set-BridgeSnapshot listening
+if(![object]::ReferenceEquals($selected,$list.SelectedItem)){throw 'Polling replaced a selected pairing'}
+if((Read-BridgeField codexStatus).Text -notlike '*Joined*Engine*' -or (Read-BridgeField claudeStatus).Text -notlike '*Listening*Calibrator*'){
+    throw 'Wrong role, checkout or listener state'
+}
+foreach($project in $projects){
+    if(!(Read-BridgeField state).Text.Contains([IO.Path]::GetFileName($project))){throw 'Missing shared repository'}
+}
+Test-BridgeLayout connected
+$draft.UnselectAll()
+if((Read-BridgeField createInvitation).IsEnabled -or !(Read-BridgeField sendPing).IsEnabled -or !(Read-BridgeField copyTest).IsEnabled){
+    throw 'Invitation draft and selected pairing became coupled'
+}
+$draft.SelectAll()
+$tabs.SelectedItem=Read-BridgeField diagnosticsTab
+Test-BridgeLayout traffic
+if($diagnostics.FindName('TraceStatus').Text -ne 'Waiting for read' -or
+    $diagnostics.FindName('TraceStages').Children.Count -ne 4 -or
+    $diagnostics.FindName('Traffic').SelectedItem.Exchange.Question -or
+    (Read-BridgeField messages).Text.Contains('private message')){throw 'Live trace or metadata regression'}
+Set-BridgeSnapshot closed
+Test-BridgeLayout closed
+if($diagnostics.FindName('TraceStatus').Text -notlike '*Closed*' -or
+    (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField sendPing).IsEnabled -or
+    (Read-BridgeField claudeStatus).Text -like '*Listening*'){throw 'Ended pairing still appears active'}
+Set-BridgeSnapshot starting
+if((Read-BridgeField endPair).IsEnabled -or $list.SelectedItem.Label -notlike '*Starting*'){throw 'Pending launch actions'}
+Set-BridgeSnapshot expired
+if(!(Read-BridgeField endPair).IsEnabled -or (Read-BridgeField sendPing).IsEnabled -or
+    $list.SelectedItem.Label -notlike '*expired*'){throw 'Expired pairing cannot be ended'}
+Set-BridgeSnapshot blocked
+if(!(Read-BridgeField endPair).IsEnabled -or (Read-BridgeField createInvitation).IsEnabled -or
+    $new.FindName('Create').IsEnabled -or $list.SelectedItem.Label -notlike '*blocked*'){throw 'Permission and pairing state mismatch'}
+$access[$projects[2]]=$false
+Set-BridgeSnapshot empty
+if($new.FindName('Create').IsEnabled -or (Read-BridgeField createInvitation).IsEnabled){throw 'Disabled repository allowed'}
+$access[$projects[2]]=$true
+Set-BridgeSnapshot listening
+$windowType.GetMethod('ShowNewChats',$flags).Invoke($window,@())
+Test-BridgeLayout short 630 485
+if(!$new.FindName('Create').IsEnabled -or $new.FindName('Reopen').Visibility -ne 'Visible'){throw 'New or existing chats unreachable'}
+$codexList=$new.FindName('Codex')
+$chosen=$codexList.ItemContainerGenerator.ContainerFromIndex(2)
+$top=$chosen.TranslatePoint([Windows.Point]::new(0,0),$codexList).Y
+if($top -lt 0 -or $top+$chosen.ActualHeight -gt $codexList.ActualHeight+1){throw 'Selected checkout clipped in a compact window'}
+if($window.IsVisible -or $owner.IsVisible -or (Test-Path -LiteralPath $absent)){throw 'Unexpected desktop or runtime activity'}
+'PASS Bridge access, selection, listening, checkout identity, scope, expiry, close, diagnostics and small-window layout'
+
+# Control continuation order on the STA. A failed read, a superseded poll and a
+# completed read during shutdown must never grant access or change the selection.
+function Complete-BridgeRead([Threading.Tasks.Task]$Task) {
+    $dispatcher=[Windows.Threading.Dispatcher]::CurrentDispatcher
+    $until=[DateTimeOffset]::UtcNow.AddSeconds(10)
+    while (!$Task.IsCompleted) {
+        if ([DateTimeOffset]::UtcNow -gt $until) {throw 'Bridge read did not yield to the dispatcher'}
+        $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Background)
+        Start-Sleep -Milliseconds 5
+    }
+}
+$sync=[Threading.SynchronizationContext]::Current
+[Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+try {
+    $read=$windowType.GetMethod('ReadStatusAsync',$flags)
+    $invalid=Join-Path $absent 'mcp/bridge.sqlite'
+    [void][IO.Directory]::CreateDirectory($invalid)
+    try {
+        $failedRead=$read.Invoke($window,@($true))
+        Complete-BridgeRead $failedRead
+        if(!$failedRead.IsFaulted -or !$failedRead.Exception.GetBaseException().Message.Contains('regular file') -or
+            (Read-BridgeField sendPing).IsEnabled -or (Read-BridgeField createInvitation).IsEnabled -or
+            (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField messages).Text){
+            throw 'A failed status read retained an actionable pairing'
+        }
+        $new.FindName('ChatName').Text='Draft'
+        if($new.FindName('Create').IsEnabled){throw 'Editing a draft bypassed unavailable access'}
+    } finally {
+        [IO.Directory]::Delete($invalid)
+        [IO.Directory]::Delete((Join-Path $absent 'mcp'))
+        [IO.Directory]::Delete($absent)
+    }
+    $normal=$read.Invoke($window,@($true))
+    Complete-BridgeRead $normal
+    if(!$normal.IsCompletedSuccessfully -or !(Read-BridgeField enabled).IsEnabled -or $list.Items.Count){
+        throw 'A later successful read did not recover from a stale result'
+    }
+    Set-BridgeSnapshot listening
+    $superseded=$read.Invoke($window,@($true))
+    $work=[Func[Threading.Tasks.Task]]{[Threading.Tasks.Task]::CompletedTask}
+    $action=$windowType.GetMethod('RunAsync',$flags).Invoke($window,@($work))
+    Complete-BridgeRead $action
+    Complete-BridgeRead $superseded
+    if(!$action.IsCompletedSuccessfully -or !$superseded.IsCompletedSuccessfully -or $list.SelectedItem.Pair.Id -ne $pairId){
+        throw 'A superseded poll overwrote newer state'
+    }
+    $clock=Read-BridgeField clock
+    $clock.Start()
+    $last=$read.Invoke($window,@($true))
+    $window.Close()
+    Complete-BridgeRead $last
+    if(!$last.IsCompletedSuccessfully -or $clock.IsEnabled -or $list.SelectedItem.Pair.Id -ne $pairId){
+        throw 'A late result updated the closed window or left its timer running'
+    }
+} finally { [Threading.SynchronizationContext]::SetSynchronizationContext($sync) }
+'PASS Read failure, recovery, superseded refresh and shutdown'
+$app.Shutdown()

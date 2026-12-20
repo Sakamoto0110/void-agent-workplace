@@ -28,12 +28,14 @@ internal sealed class McpControlPanel : ScrollViewer
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Content = controls;
         var server = Section("Local MCP server");
+        server.Children.Add(Note($"Bridge {BridgeRelease.Version}  ·  Verify the installed server independently of open chats."));
         server.Children.Add(health);
         var probe = new Button { Content = "Verify MCP tools", HorizontalAlignment = HorizontalAlignment.Left };
         probe.Click += async (_, _) => await ProbeAsync();
         server.Children.Add(probe);
 
         var config = Section("User registrations");
+        config.Children.Add(Note("Registration makes the tools available. Each client controls approval prompts and each chat must start listening."));
         config.Children.Add(clientsObserved);
         clients = [new("Codex", "codex", executable, runtime), new("Claude Code", "claude", executable, runtime)];
         foreach (var row in clients)
@@ -54,7 +56,7 @@ internal sealed class McpControlPanel : ScrollViewer
         config.Children.Add(reload);
 
         var desktop = Section("Claude Desktop");
-        desktop.Children.Add(Note("Manage the installed extension in Claude Desktop."));
+        desktop.Children.Add(Note("Export a local bundle for this VAW installation. Install or update the .mcpb file in Claude Desktop separately."));
         var save = new Button { Content = "Save Claude Desktop extension…", HorizontalAlignment = HorizontalAlignment.Left };
         save.Click += async (_, _) => await RunAsync(async () =>
         {
@@ -92,8 +94,12 @@ internal sealed class McpControlPanel : ScrollViewer
         int read = history.Count(row => row.Read is not null && row.Replied is null);
         int replied = history.Count(row => row.Replied is not null && row.Collected is null);
         int complete = history.Count(row => row.Collected is not null);
-        activity.Text = $"{(pair.Enabled ? "Pairing available" : "Pairing inactive")}\n" +
-            $"Codex last contact · {Timestamp(pair.CodexSeen)}\nClaude last contact · {Timestamp(pair.ClaudeSeen)}\n" +
+        string state = pair.Closed ? "Pairing closed" : pair.Expired ? "Invitation expired" :
+            pair.Starting ? "Starting chats" : !pair.Enabled ? "Access blocked" :
+            pair.Codex is null || pair.Claude is null ? "Awaiting a participant" : "Both chats joined";
+        activity.Text = $"{state}\n" +
+            $"Codex · {(pair.CodexListening ? "Listening" : Timestamp(pair.CodexSeen))}\n" +
+            $"Claude · {(pair.ClaudeListening ? "Listening" : Timestamp(pair.ClaudeSeen))}\n" +
             $"{queued} queued  ·  {read} awaiting reply  ·  {replied} replies waiting for read  ·  {complete} complete  ·  {failures} recent errors";
     }
 
@@ -119,8 +125,11 @@ internal sealed class McpControlPanel : ScrollViewer
             var result = await McpStdio.QueryAsync(executable, [role, runtime],
                 new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "VAW Setup", version = "1.0.0" } },
                 "notifications/initialized", "tools/list", new { });
-            var names = result.Items("tools").Select(tool => tool.Str("name")).ToHashSet(StringComparer.Ordinal);
-            return BridgeTools.All(names.Contains) ? $"{label} · local handshake and tools verified" : $"{label} · bridge tools incomplete";
+            var tools = result.Items("tools").ToArray();
+            var names = tools.Select(tool => tool.Str("name")).ToHashSet(StringComparer.Ordinal);
+            bool verified = tools.Length == BridgeTools.Length && names.SetEquals(BridgeTools) &&
+                tools.All(tool => tool["inputSchema"]?.Str("type") == "object" && tool["inputSchema"]?["properties"]?["chat"] != null);
+            return verified ? $"{label} · handshake and five tools verified" : $"{label} · unexpected Bridge tool definitions";
         }
         catch (TimeoutException) { return $"{label} · local handshake timed out"; }
         catch (Exception error) when (error is IOException or InvalidOperationException or System.Text.Json.JsonException
@@ -166,7 +175,10 @@ internal sealed class McpControlPanel : ScrollViewer
                 McpClientStatus.Unavailable => "Client CLI unavailable",
                 McpClientStatus.Unknown => "Registration could not be verified",
                 McpClientStatus.Missing => "No user registration",
-                McpClientStatus.Registered => "Registered for this runtime · " + row.Control.RegisteredLauncher,
+                McpClientStatus.Registered when !row.Control.CurrentLauncher =>
+                    "Registered with an older or missing launcher. Review before replacing it.\n" + row.Control.RegisteredLauncher,
+                McpClientStatus.Registered => "Registered for this runtime · " + row.Control.RegisteredLauncher +
+                    (row.Control.ToolPreferences == null ? "" : "\nClient-specific tool approval preferences are saved."),
                 McpClientStatus.Disabled => "Disabled in the client · " + row.Control.RegisteredLauncher,
                 _ => "Registration is managed elsewhere or uses a different launcher"
             };
