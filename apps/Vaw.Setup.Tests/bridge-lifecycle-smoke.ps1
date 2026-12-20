@@ -256,6 +256,73 @@ Set-BridgeSnapshot listening
 if($window.IsVisible -or $owner.IsVisible -or (Test-Path -LiteralPath $absent)){throw 'Unexpected desktop or runtime activity'}
 'PASS Bridge access, selection, listening, checkout identity, scope, expiry, close, diagnostics and small-window layout'
 
+# Keep the same IDs across refreshes. The selected pairings move, close and
+# disappear while the user keeps a sort order and an unrelated row arrives.
+function Set-GridSnapshot([int[]]$Numbers,[bool]$Ended=$false) {
+    $rows=[Array]::CreateInstance($asm.GetType('Vaw.Setup.BridgeWindow+PairRow'),$Numbers.Length)
+    foreach($i in 0..($Numbers.Length-1)) {
+        $number=$Numbers[$i]
+        $expired=$number -eq 2
+        $active=$number -in 1,3 -and !$Ended
+        $chat=$expired ? $null : $claude.ToString()
+        $id=$number.ToString('x8').PadRight(32,'0')
+        $pair=[Activator]::CreateInstance($asm.GetType('Vaw.Bridge.Pairing'),@(
+            $id,'demo-workspace','C:\Demo','group',$codex.ToString(),$chat,
+            $now.ToString('O'),$now.ToString('O'),$now.AddMinutes(10).ToString('O'),$active,$false,30))
+        $pair.Projects=$projects
+        $pair.Closed=!$active -and !$expired
+        $pair.Expired=$expired
+        $pair.SavedTitle=@('','Workspace review','Build checks','Release notes','Integration','Studio','Documentation')[$number]
+        $rows[$i]=[Activator]::CreateInstance($rows.GetType().GetElementType(),@($pair,$null))
+    }
+    $snapshot=[Activator]::CreateInstance($asm.GetType('Vaw.Setup.BridgeWindow+StatusSnapshot'),@(
+        $true,$access,$rows,$null,$history,$failures))
+    $windowType.GetMethod('ApplyStatus',$flags).Invoke($window,[object[]]@(,$snapshot))
+}
+$tabs.SelectedIndex=0
+$table=Read-BridgeField pairingTable
+$list.UnselectAll()
+Set-GridSnapshot @(4,1,5,2,3)
+if($list.SelectionMode -ne 'Extended'){throw 'Single selection only'}
+$first=$list.Items[1]
+$second=$list.Items[4]
+[void]$list.SelectedItems.Add($first)
+[void]$list.SelectedItems.Add($second)
+if((Read-BridgeField endPair).Content -ne 'End (2)' -or !(Read-BridgeField endPair).IsEnabled -or
+    (Read-BridgeField sendPing).Visibility -ne 'Visible' -or (Read-BridgeField removePair).Visibility -ne 'Collapsed'){
+    throw 'Matching active selection actions'
+}
+foreach ($column in 'Projects','ID','Status') {
+    $header=$table.FindName($column)
+    $field=@{Projects='Title';ID='ShortCode';Status='Status'}[$column]
+    foreach($reverse in $false,$true) {
+        $header.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        $values=@($list.Items | ForEach-Object { $_.$field })
+        if(($values -join ',') -ne (($values | Sort-Object -Descending:$reverse) -join ',') -or
+            $list.SelectedItems.Count -ne 2 -or !$list.SelectedItems.Contains($first) -or !$list.SelectedItems.Contains($second)){
+            throw "Sort failed or changed the selection for $column"
+        }
+    }
+}
+Set-GridSnapshot @(6,4,1,5,2,3) $true
+if((Read-BridgeField removePair).Content -ne 'Remove (2)' -or !(Read-BridgeField removePair).IsEnabled -or
+    (Read-BridgeField endPair).Visibility -ne 'Collapsed' -or !$list.SelectedItems.Contains($first) -or
+    !$list.SelectedItems.Contains($second)){throw 'Close lost the selection'}
+Test-BridgeLayout pairing-grid
+$list.SelectAll()
+foreach($name in 'sendPing','endPair','removePair'){
+    if((Read-BridgeField $name).Visibility -ne 'Collapsed'){throw "Mixed selection exposed $name"}
+}
+if(!(Read-BridgeField reload).IsEnabled -or $list.SelectedItems.Count -ne 6){throw 'Mixed selection lost refresh'}
+Test-BridgeLayout mixed-grid 630 485
+$list.UnselectAll()
+[void]$list.SelectedItems.Add($first)
+[void]$list.SelectedItems.Add($second)
+Set-GridSnapshot @(6,4,5,2) $true
+if($list.SelectedItems.Count){throw 'Removal silently selected another target'}
+Set-BridgeSnapshot listening
+'PASS Sort, multi-selection, mixed status, selection after close, removal and compact layout'
+
 # Control continuation order on the STA. A failed read, a superseded poll and a
 # completed read during shutdown must never grant access or change the selection.
 function Complete-BridgeRead([Threading.Tasks.Task]$Task) {

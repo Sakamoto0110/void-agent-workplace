@@ -15,7 +15,9 @@ internal sealed partial class BridgeWindow : Window
     private readonly Installation target;
     private readonly BridgeStore store;
     private readonly ListBox projects = new() { Height = 85 };
-    private readonly ListBox pairs = new() { DisplayMemberPath = nameof(PairRow.Label), Visibility = Visibility.Collapsed };
+    private readonly PairingTable pairingTable = new();
+    private readonly ListBox pairs;
+    private readonly PairingMarquee marquee;
     private readonly ListHeightGrip pairGrip = new();
     private readonly ListBox claudeChats = new()
         { Height = 72, DisplayMemberPath = nameof(ClaudeChat.Label), IsSynchronizedWithCurrentItem = false };
@@ -65,6 +67,8 @@ internal sealed partial class BridgeWindow : Window
 
     public BridgeWindow(Window owner, VawClient client, Installation target)
     {
+        pairs = pairingTable.Rows;
+        marquee = new(pairs);
         this.client = client;
         this.target = target;
         store = new BridgeStore(client.Runtime);
@@ -79,11 +83,12 @@ internal sealed partial class BridgeWindow : Window
         MinWidth = 650;
         FontSize = 14;
         Style = (Style)owner.FindResource(typeof(Window));
-        sendPing = Button("Send ping", () => RunAsync(SendDesktopPingAsync));
+        sendPing = Button("Send ping", () => RunAsync(() => pairs.SelectedItems.Count > 1
+            ? RunPairBatchAsync(PairAction.Ping) : SendDesktopPingAsync()));
         sendPing.ToolTip = "Test the selected pairing. An open linked chat may also pick up older requests.";
-        endPair = Button("End pairing", () => RunAsync(EndPairAsync));
+        endPair = Button("End pairing", () => RunAsync(() => RunPairBatchAsync(PairAction.End)));
         endPair.ToolTip = "Permanently close the selected pairing for both chats.";
-        removePair = Button("Remove pairing", () => RunAsync(RemovePairAsync));
+        removePair = Button("Remove pairing", () => RunAsync(() => RunPairBatchAsync(PairAction.Remove)));
         removePair.ToolTip = "Remove this link from the Bridge. The original chats are untouched.";
         reload = Button("Refresh", () => RunAsync(LoadAsync));
         createInvitation = Button("Create invitation", () => RunAsync(CreatePairAsync));
@@ -114,16 +119,10 @@ internal sealed partial class BridgeWindow : Window
         }
         toolbar.Children.Add(pairCount);
         header.Children.Add(toolbar);
-        AutomationProperties.SetName(pairs, "Linked conversations");
-        var row = new Style(typeof(ListBoxItem), (Style)FindResource(typeof(ListBoxItem)));
-        row.Setters.Add(new Setter(PaddingProperty, new Thickness(7, 4, 7, 4)));
-        row.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(PairRow.Details))));
-        row.Setters.Add(new Setter(AutomationProperties.NameProperty, new Binding(nameof(PairRow.Label))));
-        pairs.ItemContainerStyle = row;
-        ScrollViewer.SetHorizontalScrollBarVisibility(pairs, ScrollBarVisibility.Disabled);
-        header.Children.Add(pairs);
+        ConfigurePairList();
+        header.Children.Add(pairingTable);
         var statusRow = new DockPanel();
-        pairGrip.Attach(44, 74, pairs);
+        pairGrip.Attach(30, 150, pairs);
         AutomationProperties.SetName(pairGrip, "Resize linked conversations");
         pairGrip.SetBinding(VisibilityProperty, new Binding(nameof(Visibility)) { Source = pairs });
         DockPanel.SetDock(pairGrip, Dock.Right);
@@ -152,8 +151,8 @@ internal sealed partial class BridgeWindow : Window
         layout.Children.Add(feedback);
         void LimitConversations(object sender, SizeChangedEventArgs args)
         {
-            double chrome = header.Children.OfType<FrameworkElement>().Where(child => child != pairs)
-                .Sum(child => child.DesiredSize.Height);
+            double chrome = header.Children.OfType<FrameworkElement>().Sum(child => child.DesiredSize.Height)
+                - pairs.DesiredSize.Height;
             pairGrip.SetLimit(layout.ActualHeight - chrome - feedback.DesiredSize.Height - 210);
         }
         layout.SizeChanged += LimitConversations;
@@ -249,17 +248,6 @@ internal sealed partial class BridgeWindow : Window
         Content = layout;
 
         UpdateProjectSelection();
-        pairs.SelectionChanged += async (_, _) =>
-        {
-            if (refreshing || closed) return;
-            var selected = pairs.SelectedItem as PairRow;
-            preferredPair = selected?.Pair.Id;
-            invitation.Clear();
-            if (selected != null) SelectProjects(selected.Pair.Projects);
-            ShowPair(selected);
-            ClearHistory();
-            await RunAsync(RefreshAsync);
-        };
         Loaded += async (_, _) =>
         {
             await RunAsync(LoadAsync);
@@ -271,11 +259,13 @@ internal sealed partial class BridgeWindow : Window
             revision++;
             reading?.Cancel();
             clock.Stop();
+            selectionDelay.Stop();
+            batchCancellation?.Cancel();
             invitation.Clear();
         };
         clock.Tick += async (_, _) =>
         {
-            if (working || polling || closed || projects.ItemsSource == null) return;
+            if (working || polling || closed || marquee.IsSelecting || projects.ItemsSource == null) return;
             polling = true;
             try { await ReadStatusAsync(automatic: true); }
             catch (Exception e) { if (!closed) ShowError(e); }
@@ -308,7 +298,8 @@ internal sealed partial class BridgeWindow : Window
         working = true;
         feedback.Foreground = (Brush)FindResource("Ink");
         feedback.Text = "";
-        connection.IsEnabled = historyPanel.IsEnabled = pairs.IsEnabled = enabled.IsEnabled = reload.IsEnabled = false;
+        selectionDelay.Stop();
+        connection.IsEnabled = historyPanel.IsEnabled = pairingTable.IsEnabled = enabled.IsEnabled = reload.IsEnabled = false;
         newChats.Form.IsEnabled = false;
         UpdateProjectSelection();
         try { await action(); }
@@ -318,7 +309,7 @@ internal sealed partial class BridgeWindow : Window
             working = false;
             if (!closed)
             {
-                connection.IsEnabled = historyPanel.IsEnabled = pairs.IsEnabled = reload.IsEnabled = true;
+                connection.IsEnabled = historyPanel.IsEnabled = pairingTable.IsEnabled = reload.IsEnabled = true;
                 newChats.Form.IsEnabled = true;
                 UpdateProjectSelection();
                 if (requestedMember != null && projects.ItemsSource != null) SelectMember(requestedMember);
@@ -340,16 +331,12 @@ internal sealed partial class BridgeWindow : Window
         if (newChats.Codex.Items.OfType<Installation>().FirstOrDefault(item => Paths.Equals(item.Root, root)) is { } member)
             newChats.Codex.SelectedItem = member;
         var linked = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.LinkedTo(root));
-        if (linked == null)
-        {
-            preferredPair = null;
-            pairs.SelectedItem = null;
-        }
+        if (linked == null) pairs.UnselectAll();
         if (!SelectProjects(linked?.Pair.Projects ?? [root])) return;
         projects.ScrollIntoView(projects.Items.OfType<string>().First(path => Paths.Equals(path, root)));
         if (linked != null)
         {
-            pairs.SelectedItem = linked;
+            SelectOnly(linked);
             pairs.ScrollIntoView(linked);
         }
     }
@@ -400,7 +387,7 @@ internal sealed partial class BridgeWindow : Window
         newChats.SetProjects(choices, requestedMember);
         if (requestedMember == null && projects.Items.Count == 1) projects.SelectedIndex = 0;
         await RefreshAsync();
-        if (!closed && requestedMember == null && pairs.SelectedItem is PairRow { Pair.Enabled: true } existing)
+        if (!closed && requestedMember == null && SinglePair is { Pair.Enabled: true } existing)
             SelectProjects(existing.Pair.Projects);
     }
 
@@ -521,7 +508,7 @@ internal sealed partial class BridgeWindow : Window
 
     private async Task SendDesktopPingAsync()
     {
-        if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Claude: not null } pair })
+        if (SinglePair is not { Pair: { Enabled: true, Claude: not null } pair })
             throw new InvalidOperationException("Select an active pairing with a linked Claude chat.");
         if (closed) return;
         Guid request = await Task.Run(() =>
@@ -587,7 +574,7 @@ internal sealed partial class BridgeWindow : Window
     {
         var roots = SelectedProjects();
         if (string.IsNullOrWhiteSpace(invitation.Text) ||
-            pairs.SelectedItem is not PairRow { Pair: { Enabled: true } pair } ||
+            SinglePair is not { Pair: { Enabled: true } pair } ||
             pair.Id != preferredPair || !CanCopy(pair) || !SameProjects(pair.Projects, roots))
             throw new InvalidOperationException("Create an invitation for the selected repositories first.");
         Clipboard.SetText(ChatInvitation(invitation.Text, roots));
@@ -597,7 +584,7 @@ internal sealed partial class BridgeWindow : Window
 
     private Task CopyTestAsync()
     {
-        if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Codex: not null, Claude: not null } pair })
+        if (SinglePair is not { Pair: { Enabled: true, Codex: not null, Claude: not null } pair })
             throw new InvalidOperationException("Select a pairing with two linked chats.");
         testId = Guid.NewGuid().ToString();
         testPair = pair.Id;
@@ -606,34 +593,6 @@ internal sealed partial class BridgeWindow : Window
             "The Claude chat can use bridge_wait and bridge_reply to answer.");
         feedback.Text = "Paste the test request in the linked Codex chat. Ask the selected Claude chat to listen.";
         return Task.CompletedTask;
-    }
-
-    private async Task EndPairAsync()
-    {
-        if (pairs.SelectedItem is not PairRow { Pair: { Closed: false, Starting: false } pair }) return;
-        if (MessageBox.Show(this, $"End pairing {ShortId(pair.Id)} for both chats?\n\n" +
-            $"Shared repositories\n{string.Join("\n", pair.Projects)}\n\nA new invitation will be required to reconnect.",
-            "End pairing", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel)
-            != MessageBoxResult.OK) return;
-        await Task.Run(() => store.Revoke(target.Id, pair.Id));
-        invitation.Clear();
-        feedback.Text = "Pairing ended.";
-        await RefreshAsync();
-    }
-
-    private async Task RemovePairAsync()
-    {
-        if (pairs.SelectedItem is not PairRow { Pair: var pair } || (!pair.Unavailable && !pair.Closed)) return;
-        if (MessageBox.Show(this, $"Remove pairing {ShortId(pair.Id)} from {target.Id}?\n\n" +
-            "This ends the link for both sides. It does not delete either chat. " +
-            "VAW records the removal in History. Existing message retention still applies.",
-            "Remove pairing", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel)
-            != MessageBoxResult.OK) return;
-        await Task.Run(() => store.RemovePairing(target.Id, target.Root, pair));
-        preferredPair = null;
-        invitation.Clear();
-        feedback.Text = "Pairing removed. See History for the removal record.";
-        await RefreshAsync();
     }
 
     private async Task SnapshotAsync()

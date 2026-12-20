@@ -35,8 +35,23 @@ internal sealed partial class BridgeWindow
         public bool LinkedTo(string? project) => Pair.Enabled && (Pair.Codex != null || Pair.Claude != null) &&
             project != null && Pair.Projects.Contains(project, Paths);
 
-        private string Title => Launch?.Title ?? Pair.SavedTitle ?? (Pair.Projects.Count > 1
-            ? $"{Path.GetFileName(Pair.Projects[0])} + {Pair.Projects.Count - 1} more" : RepositoryNames(Pair));
+        private string ProjectLabel => Pair.Projects.Count > 1
+            ? $"{Path.GetFileName(Pair.Projects[0])} + {Pair.Projects.Count - 1} more" : RepositoryNames(Pair);
+        public string Title => Launch?.Title ?? Pair.SavedTitle ?? ProjectLabel;
+        public string ShortCode => ShortId(Pair.Id);
+        public string ProjectHint => Title == ProjectLabel ? "" : ProjectLabel;
+        public string Status => BridgePresence.Inactive(Pair) ?? (Pair switch
+        {
+            { Codex: null, Claude: null } => "Invitation pending",
+            { Codex: null } => Pair.ClaudeListening ? "Claude listening only" : "Claude paired only",
+            { Claude: null } => Pair.CodexListening ? "Codex listening only" : "Codex paired only",
+            { CodexListening: true, ClaudeListening: true } => "Both listening",
+            { CodexListening: true } => "Codex listening",
+            { ClaudeListening: true } => "Claude listening",
+            _ => "Both paired"
+        });
+        public string Tone => Pair.Closed ? "quiet" : Pair.Unavailable || Pair.Expired || (!Pair.Enabled && !Pair.Starting)
+            ? "warning" : Pair.CodexListening || Pair.ClaudeListening ? "live" : "paired";
         public string Label => $"{ActiveLabel(Pair)}  ·  {Title}  ·  {ShortId(Pair.Id)}";
         public string Details => $"{ActiveLabel(Pair)}\nPairing {Pair.Id}\nCodex  {Pair.Codex ?? "—"}\nClaude  {Pair.Claude ?? "—"}\n" +
             $"Repositories\n{string.Join("\n", Pair.Projects)}\nHistory  ·  {(Pair.KeepText ? "Includes text" : "Metadata only")}  ·  {Pair.Days} days";
@@ -48,15 +63,14 @@ internal sealed partial class BridgeWindow
             string previousDetails = Details;
             Pair = current.Pair;
             Launch = current.Launch;
-            if (previousLabel != Label) PropertyChanged?.Invoke(this, new(nameof(Label)));
-            if (previousDetails != Details) PropertyChanged?.Invoke(this, new(nameof(Details)));
+            if (previousLabel != Label || previousDetails != Details)
+                PropertyChanged?.Invoke(this, new(string.Empty));
         }
     }
 
     private static string ShortId(string id) => id[..Math.Min(id.Length, 8)];
     private static string RepositoryNames(Pairing pair) => string.Join("  ·  ", pair.Projects.Select(path => Path.GetFileName(path)));
-    private static string ActiveLabel(Pairing row) => BridgePresence.Inactive(row) ??
-        BridgePresence.Summary(row.Codex != null, row.CodexListening, row.Claude != null, row.ClaudeListening);
+    private static string ActiveLabel(Pairing row) => BridgeStore.BatchStatus(row);
 
     private static string LastSeen(string? value) => DateTimeOffset.TryParse(value, out var time)
         ? time.ToLocalTime().ToString("g") : "No contact yet";
@@ -109,13 +123,14 @@ internal sealed partial class BridgeWindow
         reading?.Cancel();
         using var cancel = new CancellationTokenSource();
         reading = cancel;
-        var selected = preferredPair ?? (pairs.SelectedItem as PairRow)?.Pair.Id;
+        var selected = preferredPair ?? SinglePair?.Pair.Id;
+        if (selected == null && (selectionCleared || pairs.SelectedItems.Count > 1)) selected = "";
         var member = focusedMember;
         string[] roots = projects.Items.Cast<string>().ToArray();
         try
         {
             var snapshot = await Task.Run(() => ReadStatus(selected, member, roots, automatic, cancel.Token), cancel.Token);
-            if (closed || token != revision) return;
+            if (closed || token != revision || marquee.IsSelecting) return;
             if (stale && automatic)
             {
                 feedback.Text = "";
@@ -158,15 +173,8 @@ internal sealed partial class BridgeWindow
             enabled.IsChecked = snapshot.Allowed;
             memberAccess = snapshot.Permissions;
             UpdateMember();
-            var existing = pairs.Items.OfType<PairRow>().ToArray();
-            // Preserve selection, scroll position and keyboard focus on timer ticks.
-            if (existing.Select(row => row.Pair.Id).SequenceEqual(snapshot.Rows.Select(row => row.Pair.Id)))
-            {
-                for (int index = 0; index < existing.Length; index++) existing[index].Update(snapshot.Rows[index]);
-            }
-            else pairs.ItemsSource = snapshot.Rows;
-            pairCount.Text = snapshot.Rows.Length == 0 ? "No pairings yet"
-                : $"Pairings  ·  {snapshot.Rows.Length}    ·    Observed {snapshot.PresenceObserved:HH:mm:ss}";
+            SyncPairList(snapshot.Rows, snapshot.Selection);
+            lastObserved = snapshot.PresenceObserved;
             pairs.Visibility = snapshot.Rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             removedPanel.Visibility = snapshot.Removed.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             removedPanel.Header = $"Removed pairings ({snapshot.Removed.Count})";
@@ -175,15 +183,12 @@ internal sealed partial class BridgeWindow
                 (item.Reason == "claude-deleted" ? $"Claude deleted the chat at {LastSeen(item.DeletedAt)}. VAW removed the pairing."
                     : "Pairing removed manually in VAW.")));
             if (log != removedHistory.Text) removedHistory.Text = log;
-            var current = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.Pair.Id == snapshot.Selection);
-            bool changed = pairs.SelectedItem != current;
-            pairs.SelectedItem = current;
-            if (changed && current != null) pairs.ScrollIntoView(current);
+            var current = SinglePair;
             if (current is null || !CanCopy(current.Pair) || current.Pair.Id != preferredPair) invitation.Clear();
             newChats.SetAccess(snapshot.Allowed, memberAccess);
-            ShowPair(current);
+            ShowPairSelection();
             UpdateProjectSelection();
-            if (current == null) ClearHistory();
+            if (current == null || current.Pair.Id != snapshot.Selection) ClearHistory();
             else ShowHistory(current.Pair, snapshot);
         }
         finally { refreshing = false; }

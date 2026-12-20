@@ -9,7 +9,11 @@ internal sealed partial class BridgeStore
 {
     // The existing two-role wire format already routes a Codex-side request only to Claude.
     // The separate receipt identifies Setup as the author and lets Setup collect its own ACK.
-    public Guid QueueDesktopProbe(string scope, string root, string pair, DesktopLink? newLink = null)
+    public Guid QueueDesktopProbe(string scope, string root, string pair, DesktopLink? newLink = null) =>
+        QueueDesktopProbeCore(scope, root, pair, newLink, null, CancellationToken.None);
+
+    private Guid QueueDesktopProbeCore(string scope, string root, string pair, DesktopLink? newLink,
+        Action<SqliteConnection, SqliteTransaction>? revalidate, CancellationToken token)
     {
         using var db = Open();
         string? claude = null;
@@ -32,8 +36,10 @@ internal sealed partial class BridgeStore
                 return new(pair, scope, root, project, record.GetString(3));
             }
         }
-        using var tx = BeginAuthorized(db, ProbeTarget, out _);
+        using var tx = BeginAuthorized(db, ProbeTarget, out _, token);
         CheckLifecycle(db, tx, pair);
+        revalidate?.Invoke(db, tx);
+        token.ThrowIfCancellationRequested();
 
         using (var schema = Sql(db, tx, """
             CREATE TABLE IF NOT EXISTS desktop_link(pair TEXT PRIMARY KEY, conversation TEXT NOT NULL, chat TEXT NOT NULL);
@@ -73,6 +79,7 @@ internal sealed partial class BridgeStore
             INSERT INTO desktop_probe(request,pair) VALUES($request,$pair);
             """, ("$request",request.ToString()), ("$pair",pair), ("$now",Now()), ("$body",text), ("$digest",Hash(text)));
         add.ExecuteNonQuery();
+        token.ThrowIfCancellationRequested();
         tx.Commit();
         return request;
     }

@@ -85,7 +85,7 @@ internal sealed partial class BridgeWindow
 
     private async Task CheckFoldersAsync()
     {
-        if (pairs.SelectedItem is not PairRow { Pair.Enabled: true, Launch: { } saved } row) return;
+        if (SinglePair is not { Pair.Enabled: true, Launch: { } saved } row) return;
         using var cancel = new CancellationTokenSource();
         launching = cancel;
         newChats.Stop.Visibility = Visibility.Visible;
@@ -223,7 +223,7 @@ internal sealed partial class BridgeWindow
 
     private async Task ReopenChatsAsync()
     {
-        if (pairs.SelectedItem is not PairRow { Pair.Enabled: true, Launch: { } saved } row) return;
+        if (SinglePair is not { Pair.Enabled: true, Launch: { } saved } row) return;
         using var cancel = new CancellationTokenSource();
         launching = cancel;
         newChats.Stop.Visibility = Visibility.Visible;

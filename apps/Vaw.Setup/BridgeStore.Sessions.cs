@@ -144,7 +144,11 @@ internal sealed partial class BridgeStore
     }
 
     // Manual removal always rechecks the selected row and the live evidence.
-    internal void RemovePairing(string scope, string root, Pairing expected)
+    internal void RemovePairing(string scope, string root, Pairing expected) =>
+        RemovePairingCore(scope, root, expected, null, CancellationToken.None);
+
+    private void RemovePairingCore(string scope, string root, Pairing expected,
+        Action<SqliteConnection, SqliteTransaction>? revalidate, CancellationToken token)
     {
         static InvalidOperationException Changed() => new("The pairing changed. Refresh and review it again.");
         if ((!expected.Unavailable && !expected.Closed) || expected.Starting || expected.Scope != scope ||
@@ -156,10 +160,11 @@ internal sealed partial class BridgeStore
         var missing = InspectSessions(target, true);
         if (!target.Closed && (missing.Codex != expected.CodexUnavailable || missing.Claude != expected.ClaudeUnavailable))
             throw Changed();
-        if (!RemoveSession(target, null, CancellationToken.None)) throw Changed();
+        if (!RemoveSession(target, null, token, revalidate)) throw Changed();
     }
 
-    private bool RemoveSession(SessionTarget target, DateTimeOffset? deletion, CancellationToken token)
+    private bool RemoveSession(SessionTarget target, DateTimeOffset? deletion, CancellationToken token,
+        Action<SqliteConnection, SqliteTransaction>? revalidate = null)
     {
         token.ThrowIfCancellationRequested();
         string pair = target.Pair;
@@ -167,6 +172,7 @@ internal sealed partial class BridgeStore
         using var tx = db.BeginTransaction();
         if (SessionTargets(db, tx, pair).GetValueOrDefault(pair) != target || Starting(db, tx, pair) ||
             Listening(db, tx, pair, "codex") || Listening(db, tx, pair, "claude")) return false;
+        revalidate?.Invoke(db, tx);
 
         // The disabled parent preserves retention for existing history. Drop all
         // routable identities and launch receipts in the same transaction.

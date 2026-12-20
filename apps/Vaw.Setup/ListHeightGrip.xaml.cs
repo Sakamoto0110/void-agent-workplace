@@ -32,7 +32,7 @@ public partial class ListHeightGrip : Thumb
             list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(Reveal));
             list.SelectionChanged += (_, _) =>
             {
-                if (list.SelectedItem is { } selected) list.ScrollIntoView(selected);
+                if (list.SelectionMode == SelectionMode.Single && list.SelectedItem is { } selected) list.ScrollIntoView(selected);
             };
         }
         SetLimit(initialLimit);

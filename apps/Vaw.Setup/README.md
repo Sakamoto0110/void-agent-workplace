@@ -260,6 +260,19 @@ and the two participant states. A title identifies a VAW-created pair. Two
 pairs can have the same title, so compare the short ID as well. Client sidebar
 groups and Claude environments remain independent of the authorized Git roots.
 
+Click **Status**, **Projects** or **ID** to sort. Click the same header again
+to reverse the order. Use Ctrl+click to toggle rows, Shift+click for a range
+or Ctrl+A to select all. Drag across rows to draw a selection rectangle.
+Hold Ctrl to toggle the rows inside it. Escape cancels a drag.
+
+The pairing toolbar shows only **Refresh** for mixed statuses. With matching
+statuses, confirm the action once for the selection. Setup processes one pairing
+at a time in display order, checks each identity and status again, and reports
+skipped or failed IDs. The list keeps closed pairings selected so you can
+review and remove them together. Removal keeps the original chats and records
+the action in **History**. Batch pings queue one request per pairing for Claude
+without sending desktop prompts.
+
 | State | Next step |
 | --- | --- |
 | Starting chats | Wait for both initial joins and the launch confirmation. Messages are blocked until then. |
