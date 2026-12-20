@@ -238,10 +238,11 @@ reasoning are outside this log.
 
 ## Monitor MCP
 
-> [!WARNING]
-> The MCP Bridge is experimental. Stability is not guaranteed. A successful
-> tool check confirms discovery. Use **Diagnostics** to confirm that each
-> chat received and answered a message.
+The MCP Bridge is stable for the RC1 workflows. A successful tool check
+confirms discovery. Use **Diagnostics** to confirm that each chat received
+and answered a message. Activity is stored in the VAW runtime.
+[Collection in each workspace or standalone project](../../docs/ROADMAP.md#bridge-storage)
+is planned.
 
 **MCP** shows installation access switches, an independent server check
 and local client registration controls. Access can be turned off without

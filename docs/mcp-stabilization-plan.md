@@ -1,5 +1,10 @@
 # VAW Bridge MCP stabilization
 
+**RC1 decision, 2026-12-20.** The owner accepted Bridge 1.3.0 as stable for
+the Codex and Claude workflows. The remaining [local data collection work](ROADMAP.md#bridge-storage)
+belongs to the product roadmap. The qualification record below describes
+the earlier test run and its limits.
+
 ## Continuity
 
 Owner request, 2026-12-19. Investigate the complete MCP integration, stabilize it, execute and verify the work. This file is the durable checkpoint. Read it after context compression, inspect the current branch, diff and installed binaries, then resume at the first incomplete gate. The final qualification below supersedes the earlier progress notes. Update this file as evidence changes. The baseline is VAW main `c4845fd`, Bridge 1.2.0. Use the existing checkout on `fix/mcp-stabilization`. Keep this work independent of the Catgirls deployment.
@@ -72,4 +77,4 @@ No product was deployed and no remote release was made.
 
 * The local desktop inventory is in `tools/vaw/desktop-files.json`. The previous desktop is in `recovery/tooling-legacy.zip`. Two mapped images from the previous installation remain under `recovery/loaded-images-5a2eb15` until their processes exit. No tool registration points there. The update staging directory is clear. Restore from a fresh copy of verified bytes, never from an image that is still mapped.
 * The previously running Setup and twelve server processes were left alone. Reopen Setup and reload MCP in existing clients to pick up the new implementation. Older processes cannot report listening status. The Bridge polls every four seconds and the main window checks every two seconds. Listener records expire after six seconds without renewal. These are sampled indicators and can miss short waits.
-* No paid prompts, external conversations or authenticated desktop launches were used. The launcher uses CLI doubles for the consent and identity scenarios. A real native client may still request approval. A saved pairing is not continuous background listening. The existing MCP stability notice remains.
+* No paid prompts, external conversations or authenticated desktop launches were used. The launcher uses CLI doubles for the consent and identity scenarios. A real native client may still request approval. A saved pairing is not continuous background listening. The MCP stability notice was still in place at the time of this test.
