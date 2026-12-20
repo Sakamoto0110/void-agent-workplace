@@ -465,6 +465,27 @@ test** creates a distinct test message for the selected Codex chat. The panel
 tracks when Claude reads the message and when it replies. A standard idle
 conversation must call the bridge to receive a queued request.
 
+### When a paired chat disappears
+
+While Setup is open, it checks saved chat identities during refresh. Closing
+a window, ending a turn or archiving a chat does not remove the pairing.
+Setup ignores arbitrary chat IDs supplied through manual MCP invitations.
+
+- When Claude Desktop records a confirmed deletion of the exact linked session,
+  Setup removes the pairing for both sides after checking for conflicting
+  records and active listeners. A native session can have a different ID
+  from the one it uses to connect to the Bridge.
+- If a known Codex thread is absent from both available local indexes, the
+  panel shows **Unavailable**. Check the client and refresh, or choose
+  **Remove pairing** and confirm. An unavailable index alone proves nothing.
+  You can also remove a previously closed pairing.
+- **History → Removed pairings** lists manual and automatic removals for this
+  installation, with the pairing ID and timestamps. VAW keeps this record in
+  the Bridge database and applies the original retention rules to messages.
+  Removing a pairing never deletes, recreates or restores a client conversation.
+
+### Diagnostics and retention
+
 **Diagnostics** shows the selected pairing's recent traffic. The four stages
 show when the bridge queued a request, when the receiving chat fetched it,
 when the reply was queued, and when the sender fetched the reply. Direction

@@ -27,6 +27,10 @@ internal sealed record Pairing(string Id, string Scope, string Project, string R
     public bool CodexListening { get; init; }
     public bool ClaudeListening { get; init; }
     public string? SavedTitle { get; init; }
+    // Desktop display hints only. Never use them to change Bridge authority.
+    internal bool CodexUnavailable { get; init; }
+    internal bool ClaudeUnavailable { get; init; }
+    internal bool Unavailable => CodexUnavailable || ClaudeUnavailable;
 }
 internal sealed record Exchange(string Id, string Pair, string Sender, string Queued, string? Read, string? Replied,
     string? Collected, string? Question, string? Answer, bool SetupProbe = false, string? ProbeResult = null);
@@ -35,7 +39,10 @@ internal sealed record Invitation(string Id, string Code);
 internal sealed record BridgeRepository(string Name, string Root);
 internal sealed record BridgeScope(string Kind, string Id, string Root, BridgeRepository[] Repositories);
 internal sealed record BridgeLink(string Scope, string Root, string[] Projects,
-    bool CodexJoined, bool ClaudeJoined, bool CodexListening, bool ClaudeListening);
+    bool CodexJoined, bool ClaudeJoined, bool CodexListening, bool ClaudeListening)
+{
+    internal string PairId { get; init; } = "";
+}
 internal sealed record BridgeResponse(string State, string? RequestId = null, string? Message = null, string? Project = null)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -264,6 +271,12 @@ internal sealed partial class BridgeStore(string vawRoot)
     {
         using var db = Open();
         using var tx = db.BeginTransaction();
+        ClosePair(db, tx, scope, id);
+        tx.Commit();
+    }
+
+    private static void ClosePair(SqliteConnection db, SqliteTransaction tx, string scope, string id)
+    {
         using var command = Sql(db, tx, """
             UPDATE pairing SET enabled=0,invite_hash=NULL WHERE scope=$scope AND id=$id;
             UPDATE message SET
@@ -273,7 +286,6 @@ internal sealed partial class BridgeStore(string vawRoot)
             """, ("$scope",scope), ("$id",id));
         command.ExecuteNonQuery();
         ClearActivity(db, tx, id, scope);
-        tx.Commit();
     }
 
     public void Leave(string pair, string role, Guid chat, CancellationToken cancellationToken = default)
@@ -323,7 +335,8 @@ internal sealed partial class BridgeStore(string vawRoot)
             catch (InvalidOperationException) { continue; }
             if (!routes.All(route => BridgeEnabled(db, tx, pair.Scope, pair.Root, route.Project))) continue;
             links.Add(new(pair.Scope, pair.Root, routes.Select(route => route.Project).ToArray(), codex, claude,
-                codex && Listening(db, tx, pair.Pair, "codex"), claude && Listening(db, tx, pair.Pair, "claude")));
+                codex && Listening(db, tx, pair.Pair, "codex"), claude && Listening(db, tx, pair.Pair, "claude"))
+                { PairId = pair.Pair });
         }
         tx.Commit();
         return links.ToArray();
@@ -351,13 +364,16 @@ internal sealed partial class BridgeStore(string vawRoot)
         using var db = Open();
         if (!periodic) Prune(db);
         bool titles = HasTable(db, null, "paired_launch");
+        bool removals = HasTable(db, null, "pairing_removal");
         using var command = Sql(db, null, $"""
             SELECT p.id,p.scope,p.project,p.repository,c.chat,a.chat,c.seen,a.seen,p.invite_until,p.enabled,p.keep_text,p.days,p.scope_root,
                 c.checkout,a.checkout,{(titles ? "l.title" : "NULL")}
             FROM pairing p LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
             LEFT JOIN member a ON a.pair=p.id AND a.role='claude'
             {(titles ? "LEFT JOIN paired_launch l ON l.pair=p.id AND l.codex=c.chat AND l.claude=a.chat" : "")}
-            WHERE p.scope=$scope ORDER BY p.rowid DESC
+            WHERE p.scope=$scope
+                {(removals ? "AND NOT EXISTS(SELECT 1 FROM pairing_removal r WHERE r.pair=p.id)" : "")}
+            ORDER BY p.rowid DESC
             """, ("$scope",scope));
         var pairs = new List<Pairing>();
         using (var records = command.ExecuteReader())
@@ -502,6 +518,7 @@ internal sealed partial class BridgeStore(string vawRoot)
                 bool desktop = HasDesktopTables(db);
                 using var groups = Sql(db, null, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pairing_project'");
                 bool hasGroups = groups.ExecuteScalar() != null;
+                bool removals = HasTable(db, null, "pairing_removal");
                 using var attach = Sql(db, null, "ATTACH DATABASE $file AS snapshot", ("$file",temporary));
                 attach.ExecuteNonQuery();
                 using var snapshot = Sql(db, null, $"""
@@ -511,6 +528,7 @@ internal sealed partial class BridgeStore(string vawRoot)
                         LEFT JOIN member c ON c.pair=p.id AND c.role='codex'
                         LEFT JOIN member a ON a.pair=p.id AND a.role='claude';
                     {(hasGroups ? "CREATE TABLE snapshot.pairing_project AS SELECT pair,project FROM pairing_project;" : "")}
+                    {(removals ? "CREATE TABLE snapshot.pairing_removal AS SELECT pair,reason,removed_at,deleted_at FROM pairing_removal;" : "")}
                     CREATE TABLE snapshot.message AS SELECT m.id,m.pair,
                         {(desktop ? "CASE WHEN d.request IS NOT NULL THEN 'setup' ELSE sender END" : "sender")} AS sender,
                         queued,read_at,replied,collected,{(desktop ? "d.result" : "NULL")} AS probe_result,

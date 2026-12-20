@@ -33,12 +33,15 @@ internal sealed partial class BridgeWindow : Window
     private readonly CheckBox enabled = new() { Content = "Allow bridge", VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(6, 0, 0, 0), ToolTip = "Allow this installation to use the Bridge. Disabling access preserves saved pairings." };
     private readonly TextBox messages = Dialogs.Readout("");
+    private readonly Expander removedPanel = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBox removedHistory = Dialogs.Readout("");
     private readonly BridgeDiagnostics diagnostics = new();
     private readonly McpControlPanel mcpControl;
     private readonly TabControl tabs = new();
     private readonly TabItem diagnosticsTab = new() { Header = "Diagnostics" };
     private readonly Button sendPing;
     private readonly Button endPair;
+    private readonly Button removePair;
     private readonly Button reload;
     private readonly Button createInvitation;
     private readonly Button copyInvitation;
@@ -80,6 +83,8 @@ internal sealed partial class BridgeWindow : Window
         sendPing.ToolTip = "Test the selected pairing. An open linked chat may also pick up older requests.";
         endPair = Button("End pairing", () => RunAsync(EndPairAsync));
         endPair.ToolTip = "Permanently close the selected pairing for both chats.";
+        removePair = Button("Remove pairing", () => RunAsync(RemovePairAsync));
+        removePair.ToolTip = "Remove this link from the Bridge. The original chats are untouched.";
         reload = Button("Refresh", () => RunAsync(LoadAsync));
         createInvitation = Button("Create invitation", () => RunAsync(CreatePairAsync));
         copyInvitation = Button("Copy chat invitation", () => RunAsync(CopyInvitationAsync));
@@ -99,7 +104,7 @@ internal sealed partial class BridgeWindow : Window
             ToolTip = target.Root, Style = (Style)FindResource("MutedText") });
 
         var toolbar = new DockPanel();
-        foreach (var button in new[] { reload, endPair, sendPing })
+        foreach (var button in new[] { reload, endPair, removePair, sendPing })
         {
             button.Padding = new Thickness(11, 3, 11, 3);
             button.Margin = new Thickness(6, 0, 0, 5);
@@ -213,6 +218,11 @@ internal sealed partial class BridgeWindow : Window
         desktop.Children.Add(desktopActions);
         connection.Children.Add(Section("Claude Desktop conversation",
             "Find unpaired Claude Code chats in the selected folders. Use Pairings above for linked chats.", desktop));
+        removedHistory.MaxHeight = 148;
+        AutomationProperties.SetName(removedHistory, "Removed pairing history");
+        removedPanel.Content = removedHistory;
+        removedPanel.Margin = new Thickness(0, 0, 0, 8);
+        historyPanel.Children.Add(removedPanel);
         historyPanel.Children.Add(historyDetails);
         var actions = new WrapPanel();
         actions.Children.Add(copyTest);
@@ -514,7 +524,11 @@ internal sealed partial class BridgeWindow : Window
         if (pairs.SelectedItem is not PairRow { Pair: { Enabled: true, Claude: not null } pair })
             throw new InvalidOperationException("Select an active pairing with a linked Claude chat.");
         if (closed) return;
-        Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, pair.Id));
+        Guid request = await Task.Run(() =>
+        {
+            store.RequireAvailable(target.Id, target.Root, pair.Id);
+            return store.QueueDesktopProbe(target.Id, target.Root, pair.Id);
+        });
         DesktopLink? link = await Task.Run(() => store.GetDesktopLink(target.Id, pair.Id));
         feedback.Text = pair.ClaudeListening ? "Ping queued. Diagnostics shows when Claude receives it."
             : "Ping queued. No Claude listener was observed. Older requests may arrive first.";
@@ -604,6 +618,21 @@ internal sealed partial class BridgeWindow : Window
         await Task.Run(() => store.Revoke(target.Id, pair.Id));
         invitation.Clear();
         feedback.Text = "Pairing ended.";
+        await RefreshAsync();
+    }
+
+    private async Task RemovePairAsync()
+    {
+        if (pairs.SelectedItem is not PairRow { Pair: var pair } || (!pair.Unavailable && !pair.Closed)) return;
+        if (MessageBox.Show(this, $"Remove pairing {ShortId(pair.Id)} from {target.Id}?\n\n" +
+            "This ends the link for both sides. It does not delete either chat. " +
+            "VAW records the removal in History. Existing message retention still applies.",
+            "Remove pairing", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel)
+            != MessageBoxResult.OK) return;
+        await Task.Run(() => store.RemovePairing(target.Id, target.Root, pair));
+        preferredPair = null;
+        invitation.Clear();
+        feedback.Text = "Pairing removed. See History for the removal record.";
         await RefreshAsync();
     }
 

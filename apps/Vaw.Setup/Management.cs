@@ -13,6 +13,7 @@ public partial class MainWindow
     private bool readingActivity;
     private bool readingScopes;
     private bool readingLinks;
+    private BridgeStore? monitoredBridge;
     private Installation[] linkedProjects = [];
     private IReadOnlyList<BridgeLink>? bridgeLinks;
     private readonly Dictionary<string, (Installation Owner, TextBlock Status)> bridgeStatus = [];
@@ -83,7 +84,10 @@ public partial class MainWindow
         var source = client;
         try
         {
-            var links = await Task.Run(() => new BridgeStore(source.Runtime).LinkedPairings());
+            if (monitoredBridge == null || !string.Equals(monitoredBridge.Runtime, source.Runtime, StringComparison.OrdinalIgnoreCase))
+                monitoredBridge = new BridgeStore(source.Runtime);
+            var store = monitoredBridge;
+            var links = await Task.Run(() => store.VisibleLinks(entries));
             if (source != client || entries != Installations.ItemsSource || !fresh || inspectionOnly) return;
             var projects = entries.Where(project => project.Type == "project" && !project.Paused && project.SkillsEnabled &&
                 ToolOwner(project) is { Paused: false, SkillsEnabled: true } owner &&

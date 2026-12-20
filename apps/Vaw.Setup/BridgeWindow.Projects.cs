@@ -123,9 +123,12 @@ internal sealed partial class BridgeWindow
         link.IsEnabled = canInvite && claudeChats.SelectedItem is ClaudeChat;
         copyInvitation.IsEnabled = canInvite && pair != null && pair.Id == preferredPair && CanCopy(pair) &&
             !string.IsNullOrEmpty(invitation.Text) && SameProjects(pair.Projects, selected);
-        endPair.Visibility = stale || pair == null ? Visibility.Collapsed : Visibility.Visible;
+        bool removable = !stale && pair is { Unavailable: true } or { Closed: true };
+        removePair.Visibility = removable ? Visibility.Visible : Visibility.Collapsed;
+        removePair.IsEnabled = ready && removable && pair is { CodexListening: false, ClaudeListening: false };
+        endPair.Visibility = stale || pair == null || removable ? Visibility.Collapsed : Visibility.Visible;
         sendPing.Visibility = stale || pair == null || newChatsTab.IsSelected ? Visibility.Collapsed : Visibility.Visible;
-        endPair.IsEnabled = ready && pair is { Closed: false, Starting: false };
+        endPair.IsEnabled = ready && !removable && pair is { Closed: false, Starting: false };
         copyTest.IsEnabled = ready && pair is { Enabled: true, Codex: not null, Claude: not null };
         sendPing.IsEnabled = ready && pair is { Enabled: true, Claude: not null };
         bool saved = !stale && row?.Launch != null && pair is { Enabled: true };

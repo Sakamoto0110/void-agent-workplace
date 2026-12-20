@@ -70,6 +70,10 @@ function Set-BridgeSnapshot([string]$State) {
         $pair.Starting=$State -eq 'starting'
         $pair.Expired=$State -eq 'expired'
         $pair.Closed=$State -eq 'closed'
+        if ($State -eq 'unavailable') {
+            $pair.GetType().GetProperty('CodexUnavailable',$flags).SetValue($pair,$true)
+            $pair.SavedTitle='Model review'
+        }
         if ($pair.Closed) { $pair.SavedTitle='Model review' }
         $launch=$null
         if ($enabled -and $id) {
@@ -195,6 +199,15 @@ if($list.SelectedItem.Label -notlike '*Closed*Model review*' -or $new.FindName('
 if($diagnostics.FindName('TraceStatus').Text -notlike '*Closed*' -or
     (Read-BridgeField endPair).IsEnabled -or (Read-BridgeField sendPing).IsEnabled -or
     (Read-BridgeField claudeStatus).Text -notlike '*Closed*'){throw 'Ended pairing still appears active'}
+Set-BridgeSnapshot unavailable
+Test-BridgeLayout unavailable
+if($list.SelectedItem.Label -notlike 'Unavailable*Model review*' -or
+    (Read-BridgeField codexStatus).Text -notlike '*Unavailable*' -or
+    (Read-BridgeField claudeStatus).Text -like '*Unavailable*' -or
+    !(Read-BridgeField removePair).IsEnabled -or (Read-BridgeField removePair).Visibility -ne 'Visible' -or
+    (Read-BridgeField sendPing).IsEnabled -or (Read-BridgeField copyTest).IsEnabled -or
+    $new.FindName('Reopen').Visibility -ne 'Collapsed'){throw 'Unavailable conversations must allow manual removal only'}
+'PASS Unavailable chat identifies the missing side and permits removal without ping or reopen'
 Set-BridgeSnapshot starting
 if((Read-BridgeField endPair).IsEnabled -or $list.SelectedItem.Label -notlike '*Starting*'){throw 'Pending launch actions'}
 Set-BridgeSnapshot expired

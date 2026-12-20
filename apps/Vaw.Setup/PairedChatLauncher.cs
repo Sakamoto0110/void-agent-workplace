@@ -190,6 +190,7 @@ internal static class PairedChatLauncher
     {
         token.ThrowIfCancellationRequested();
         var store = new BridgeStore(runtime);
+        store.RequireAvailable(scope, scopeRoot, launch.PairId);
         var roots = store.CheckReopen(scope, scopeRoot, launch, token);
         void CheckAccess()
         {

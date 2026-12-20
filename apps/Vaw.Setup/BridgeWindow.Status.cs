@@ -12,6 +12,7 @@ namespace Vaw.Setup;
 internal static class BridgePresence
 {
     internal static string? Inactive(Pairing pair) => pair.Closed ? "Closed" :
+        pair.Unavailable ? "Unavailable" :
         pair.Starting ? "Starting chats" :
         pair.Expired ? "Invitation expired" :
         !pair.Enabled ? "Access blocked" : null;
@@ -67,6 +68,7 @@ internal sealed partial class BridgeWindow
         IReadOnlyList<Exchange> History, IReadOnlyList<BridgeFailure> Errors)
     {
         public DateTimeOffset PresenceObserved { get; init; } = DateTimeOffset.Now;
+        public IReadOnlyList<RemovedPairing> Removed { get; init; } = [];
 
         // Format retained message bodies off the dispatcher with the rest of the read.
         public string HistoryText { get; } = Rows.FirstOrDefault(r => r.Pair.Id == Selection)?.Pair is { } pair
@@ -75,7 +77,10 @@ internal sealed partial class BridgeWindow
 
     private StatusSnapshot ReadStatus(string? selected, string? member, string[] roots, bool automatic, CancellationToken token)
     {
-        var list = automatic ? store.ListForDisplay(target.Id, target.Root, token) : store.RefreshList(target.Id, target.Root, token);
+        store.ReconcileDeleted(target.Id, target.Root, token);
+        var list = store.DisplaySessions(automatic ? store.ListForDisplay(target.Id, target.Root, token)
+            : store.RefreshList(target.Id, target.Root, token), !automatic);
+        var removed = store.RemovalHistory(target.Id, target.Root);
         var observed = DateTimeOffset.Now;
         token.ThrowIfCancellationRequested();
         var launches = store.LaunchedChats(list);
@@ -87,12 +92,12 @@ internal sealed partial class BridgeWindow
         bool allow = store.IsEnabled(target.Id, target.Root);
         var permissions = roots.ToDictionary(root => root,
             root => allow && (target.Type != "workspace" || store.IsEnabled(target.Id, target.Root, root)), Paths);
-        if (current is null) return new(allow, permissions, rows, null, [], []) { PresenceObserved = observed };
+        if (current is null) return new(allow, permissions, rows, null, [], []) { PresenceObserved = observed, Removed = removed };
         var pair = current.Pair;
         token.ThrowIfCancellationRequested();
         if (pair.Enabled) store.CollectDesktopReplies(target.Id, pair.Id, token);
         return new(allow, permissions, rows, pair.Id, store.History(target.Id, pair.Id), store.Failures(target.Id, pair.Id))
-            { PresenceObserved = observed };
+            { PresenceObserved = observed, Removed = removed };
     }
 
     private Task RefreshAsync() => ReadStatusAsync(automatic: false);
@@ -133,6 +138,7 @@ internal sealed partial class BridgeWindow
         newChats.SetAccess(false, memberAccess);
         pairCount.Text = "Status unavailable";
         pairs.Visibility = Visibility.Collapsed;
+        removedPanel.Visibility = Visibility.Collapsed;
         state.Text = "Refresh to check permissions and saved pairings.";
         state.ToolTip = null;
         AutomationProperties.SetHelpText(state, "");
@@ -162,6 +168,13 @@ internal sealed partial class BridgeWindow
             pairCount.Text = snapshot.Rows.Length == 0 ? "No pairings yet"
                 : $"Pairings  ·  {snapshot.Rows.Length}    ·    Observed {snapshot.PresenceObserved:HH:mm:ss}";
             pairs.Visibility = snapshot.Rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            removedPanel.Visibility = snapshot.Removed.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            removedPanel.Header = $"Removed pairings ({snapshot.Removed.Count})";
+            string log = string.Join("\n\n", snapshot.Removed.Select(item =>
+                $"{LastSeen(item.RemovedAt)}  ·  {item.Title ?? target.Id}  ·  {ShortId(item.PairId)}\n" +
+                (item.Reason == "claude-deleted" ? $"Claude deleted the chat at {LastSeen(item.DeletedAt)}. VAW removed the pairing."
+                    : "Pairing removed manually in VAW.")));
+            if (log != removedHistory.Text) removedHistory.Text = log;
             var current = pairs.Items.OfType<PairRow>().FirstOrDefault(row => row.Pair.Id == snapshot.Selection);
             bool changed = pairs.SelectedItem != current;
             pairs.SelectedItem = current;
@@ -204,8 +217,10 @@ internal sealed partial class BridgeWindow
         string? inactive = BridgePresence.Inactive(p);
         void Role(TextBlock label, string name, string? chat, string? checkout, bool listening, string? seen)
         {
-            string status = inactive ?? BridgePresence.Role(chat != null, listening);
-            bool joined = inactive is null && chat != null;
+            bool missing = name == "Codex" ? p.CodexUnavailable : p.ClaudeUnavailable;
+            string status = missing ? "Unavailable" : p.Unavailable ? BridgePresence.Role(chat != null, listening) :
+                inactive ?? BridgePresence.Role(chat != null, listening);
+            bool joined = (inactive is null || p.Unavailable) && !missing && chat != null;
             string mark = !joined ? "" : listening ? "●  " : "○  ";
             var directory = current.Launch?.WorkspaceRoot ?? checkout;
             string path = directory is null ? "" : $"  ·  {Path.GetFileName(directory)}";
@@ -224,6 +239,7 @@ internal sealed partial class BridgeWindow
         Role(claudeStatus, "Claude", p.Claude, p.ClaudeCheckout, p.ClaudeListening, p.ClaudeSeen);
         string heading = p.Enabled ? "Shared" : "Pairing scope";
         state.Text = $"{heading}  ·  {p.Projects.Count} {(p.Projects.Count == 1 ? "repository" : "repositories")}  ·  {RepositoryNames(p)}";
+        if (p.Unavailable) state.Text = "Chat unavailable. Refresh to check again or remove this pairing from VAW.";
         historyDetails.Text = $"Pairing {ShortId(p.Id)}  ·  {(p.KeepText ? "Includes text" : "Metadata only")}  ·  {p.Days} days";
         state.ToolTip = current.Details;
         AutomationProperties.SetHelpText(state, current.Details);
