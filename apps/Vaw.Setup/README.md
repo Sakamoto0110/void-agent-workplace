@@ -293,11 +293,11 @@ With the grip focused, use the arrow keys to resize it or Enter to fit.
 
 1. In **MCP**, enable Bridge for the installation and choose **New paired
    chats**. A linked installation also offers **Bridge → New chats**.
-2. Choose the registered project by its displayed ID. Both chats start in
-   that checkout by default. In a workspace, **Different project for Claude**
-   lets each chat start in its own repository. **Share additional repositories**
-   extends this pairing within the same workspace. Check **Shared access**
-   before proceeding. These choices are independent of the manual invitation.
+2. Choose a **Starting folder** by project ID. **Start Claude elsewhere**
+   lets the two chats use different working directories. Choose **Include
+   more folders in both chats** for additional workspace members. Check
+   **Folders for both chats** before proceeding. Both starting folders are
+   required. These choices are independent of the manual invitation.
 3. Optionally enter a shared **Chat name**. The default uses the selected
    project IDs. Choose **Create and open both chats** once. This starts one
    model turn per client and uses the current history settings in Connection.
@@ -319,11 +319,35 @@ Setup verifies the session UUIDs, actual Bridge joins and checkout paths
 before retiring the invitation. It saves the title and launch locations
 with the pair in the local Bridge database.
 
+The pairing scope, the two working directories and each app's sidebar are
+separate. Setup supplies the selected folders as Codex runtime workspace
+roots. It checks both the creation response and the saved thread. It assigns
+an existing app-server project only for a unique match by path. An exact set
+of folders takes priority. A project containing just the parent folder is
+eligible only for a complete workspace. The desktop sidebar can have a
+different project catalog, so an ungrouped chat may still have all folders.
+Setup never changes a shared project or environment to force a match.
+
+Claude Code receives the additional folders through `--add-dir`. The
+[Desktop handoff](https://code.claude.com/docs/en/cli-reference#cli-flags)
+resumes by session ID. Leave that session visible and the composer empty.
+Setup checks the matching local session record in read-only mode and uses
+Claude's [Add folder](https://code.claude.com/docs/en/desktop#add-folders-to-a-session)
+picker for any missing folders. The picker integration recognizes English
+and Brazilian Portuguese on Windows. It targets the exact conversation
+and owned dialog, leaves trust prompts to the user and checks the saved
+session folders again. A client UI or metadata change may require manual
+folder selection. Setup reports an unconfirmed handoff in that case.
+
 Setup then requests the [Codex thread](https://developers.openai.com/codex/app/commands)
 and [Claude Desktop session](https://code.claude.com/docs/en/desktop#coming-from-the-cli)
 by UUID. **Reopen chats** retries that handoff for a selected launch without
-creating another pair or sending another prompt. Each client controls how it
-displays the title. To use Bridge after a client restart, the chat reconnects
+creating another pair or sending another prompt. For a multi-folder pair
+the button also restores missing Claude folders from the saved pairing,
+including folders removed manually. It leaves unexpected folders untouched
+and reports a mismatch. Reopening does not rewrite an older Codex thread's
+roots. Each client controls how it displays the title and groups chats.
+To use Bridge after a client restart, the chat reconnects
 with its original UUID and checkout and an empty code. An idle chat still
 needs a turn to listen for incoming requests.
 

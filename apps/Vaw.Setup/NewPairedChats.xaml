@@ -23,13 +23,13 @@
       <Button x:Name="Create" Content="Create and open both chats" Style="{StaticResource Primary}" IsEnabled="False"/>
       <Button x:Name="Stop" Content="Cancel" Visibility="Collapsed"/>
       <Button x:Name="Reopen" Content="Reopen chats" Visibility="Collapsed"
-              ToolTip="Open the saved Codex and Claude conversations created by VAW. Listening requires a separate request in the chat."/>
+              ToolTip="Reopen the selected pair. Restore any missing Claude session folders from the saved pairing, including folders removed manually. Listening requires a separate request in the chat."/>
     </WrapPanel>
     <ScrollViewer x:Name="ProjectViewport" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="Form" Margin="0,0,8,0">
         <DockPanel Margin="0,2,0,0">
-          <CheckBox x:Name="Separate" DockPanel.Dock="Right" Margin="8,2,0,0" Content="Different project for Claude"/>
-          <TextBlock x:Name="ProjectLabel" FontSize="16" FontWeight="SemiBold" Text="Project for both chats"/>
+          <CheckBox x:Name="Separate" DockPanel.Dock="Right" Margin="8,2,0,0" Content="Start Claude elsewhere"/>
+          <TextBlock x:Name="ProjectLabel" FontSize="16" FontWeight="SemiBold" Text="Starting folder for both chats"/>
         </DockPanel>
         <Grid>
           <Grid.ColumnDefinitions>
@@ -53,7 +53,7 @@
                                 AutomationProperties.Name="Resize starting project lists"/>
           <TextBlock x:Name="Locations" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,8,0"/>
         </DockPanel>
-        <Expander x:Name="Share" Header="Share additional repositories" Margin="0,6,0,0">
+        <Expander x:Name="Share" Header="Include more folders in both chats" Margin="0,6,0,0">
           <WrapPanel x:Name="Extra" Margin="5,6,0,0"/>
         </Expander>
         <TextBlock Text="Chat name" FontWeight="SemiBold" Margin="0,10,0,5"/>
@@ -64,7 +64,7 @@
         </Grid>
         <TextBlock x:Name="Summary" Foreground="{StaticResource Accent}" Margin="0,9,0,5" FontWeight="SemiBold"/>
         <TextBlock Style="{StaticResource MutedText}" FontSize="13"
-                   Text="Each app uses one initial turn to join the Bridge. The invitation stays in both chat histories and expires after pairing. Only start chats in projects you trust."/>
+                   Text="Keep Claude Desktop open while Setup adds folders to this session. Sidebar grouping depends on each app. Each chat uses one turn and retains the expired invitation. Choose only trusted folders."/>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

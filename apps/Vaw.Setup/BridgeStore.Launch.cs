@@ -94,13 +94,14 @@ internal sealed partial class BridgeStore
         tx.Commit();
     }
 
-    internal void CheckReopen(string scope, string root, PairedChatResult launch, CancellationToken token)
+    internal string[] CheckReopen(string scope, string root, PairedChatResult launch, CancellationToken token)
     {
         using var db = Open();
         using var tx = BeginAuthorized(db, t => LaunchTarget(db, t, scope, root, launch, starting: false), out var target, token);
         var allowed = Routes(db, tx, target).Select(route => route.Project).ToHashSet(PathComparer);
         if (!allowed.Contains(launch.CodexRoot) || !allowed.Contains(launch.ClaudeRoot))
             throw new InvalidOperationException("The saved repositories no longer belong to this pairing.");
+        return allowed.ToArray();
     }
 
     internal Dictionary<string, PairedChatResult> LaunchedChats(IReadOnlyList<Pairing> pairs)

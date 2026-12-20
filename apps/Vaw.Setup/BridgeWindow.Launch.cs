@@ -60,6 +60,12 @@ internal sealed partial class BridgeWindow
             bool Present(Installation row) => current.Contains(row with { Expanded = false });
             if (!Present(target) || !chosen.All(Present))
                 throw new InvalidOperationException("The installation changed. Refresh installations and reopen Bridge.");
+            // A parent folder is an optional project identity, never a substitute
+            // for the exact folders granted to either client.
+            var members = current.Where(row => row.OwnerId == target.Id).ToArray();
+            bool fullWorkspace = target.Type == "workspace" && members.Length == roots.Length &&
+                members.All(row => row.State == "resolved" && roots.Contains(row.Root, Paths)) &&
+                (target.ChildCount == 0 || target.ChildCount == members.Length);
             var clients = await PairedChatLauncher.CheckClientsAsync(PackagedExecutable, client.Runtime, codex.Root, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             feedback.Text = "Checking Codex and Claude Code sign-in…";
@@ -67,13 +73,13 @@ internal sealed partial class BridgeWindow
             cancel.Token.ThrowIfCancellationRequested();
             feedback.Text = $"Creating “{title}” and verifying both Bridge connections…";
             var launch = await Task.Run(() => PairedChatLauncher.LaunchAsync(client.Runtime, target.Id, target.Root, roots,
-                codex.Root, claude.Root, title, keep, days, clients.Codex, clients.Claude, PackagedExecutable, cancel.Token));
+                codex.Root, claude.Root, title, keep, days, clients.Codex, clients.Claude, PackagedExecutable, cancel.Token, fullWorkspace));
             confirmed = true;
             preferredPair = launch.PairId;
             invitation.Clear();
             SelectProjects(roots);
             newChats.ChatName.Clear();
-            feedback.Text = "Pair confirmed. Opening both chats…";
+            feedback.Text = "Pair confirmed. Opening both chats and checking session folders…";
             if (!cancel.IsCancellationRequested)
                 feedback.Text = await Task.Run(() => PairedChatLauncher.OpenAsync(client.Runtime, target.Id, target.Root, launch, clients.Claude, cancel.Token));
             else feedback.Text = "Paired. Use Reopen chats to open the saved sessions.";

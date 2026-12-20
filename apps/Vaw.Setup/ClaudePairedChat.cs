@@ -6,7 +6,7 @@ namespace Vaw.Setup;
 
 internal static class ClaudePairedChat
 {
-    internal static async Task CreateAsync(string executable, string root, string title, Guid sessionId,
+    internal static async Task CreateAsync(string executable, string root, string[] roots, string title, Guid sessionId,
         string prompt, string bridge, string runtime, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -16,10 +16,13 @@ internal static class ClaudePairedChat
         {
             mcpServers = new { vaw_bridge = new { type = "stdio", command = bridge, args = new[] { "claude", runtime } } }
         });
+        var additional = roots.Where(path => !string.Equals(path, root, StringComparison.OrdinalIgnoreCase)).ToArray();
+        string[] directories = additional.Length == 0 ? [] : ["--add-dir", .. additional];
         // --tools controls built-ins. Limit the MCP server separately to the initial handshake.
         await using var session = new ChatProcess(executable, root,
         [
             "-p", "--session-id", sessionId.ToString("D"), "--name", title, "--output-format", "json",
+            .. directories,
             "--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", config,
             "--allowedTools", "mcp__vaw_bridge__bridge_connect",
             "--disallowedTools", "mcp__vaw_bridge__bridge_ask", "mcp__vaw_bridge__bridge_wait",

@@ -8,7 +8,7 @@ internal sealed record ClaudeChat(int ProcessId, nint WindowHandle, string Conve
     public string Label => $"{Title}  ·  {Conversation[(Conversation.LastIndexOf('/') + 1)..]}";
 }
 
-internal static class ClaudeDesktop
+internal static partial class ClaudeDesktop
 {
     private static readonly Condition Documents = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document);
     private static readonly Condition Editors = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit);

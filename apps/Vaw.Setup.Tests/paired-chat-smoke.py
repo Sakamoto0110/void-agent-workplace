@@ -56,16 +56,24 @@ $runtime=[IO.Path]::Combine($PSScriptRoot,'runtime')
 $owner=[IO.Path]::Combine($PSScriptRoot,'Test Workspace')
 $engine=[IO.Path]::Combine($owner,'Engine')
 $editor=[IO.Path]::Combine($owner,'Editor')
+$tools=[IO.Path]::Combine($owner,'Tools')
+$cli=[IO.Path]::Combine($owner,'CLI')
 $store=[Activator]::CreateInstance($assemblyFile.GetType('Vaw.Bridge.BridgeStore',$true),[object[]]@($runtime))
 $store.SetEnabled('test',$owner,$true)
 $launcher=$assemblyFile.GetType('Vaw.Setup.PairedChatLauncher',$true)
 $launch=$launcher.GetMethod('LaunchAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
 $stop=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(75))
 $values=[object[]]@($runtime,'test',$owner,[string[]]@($engine,$editor),$engine,$editor,$Title,$false,30,
-    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token)
+    "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true)
 if (Test-Path -LiteralPath "$PSScriptRoot\shared-root") {
     $values[3]=[string[]]@($engine)
     $values[5]=$engine
+    $values[13]=$false
+} elseif (Test-Path -LiteralPath "$PSScriptRoot\subset") {
+    $values[3]=[string[]]@($engine,$editor,$cli)
+    $values[13]=$false
+} elseif (Test-Path -LiteralPath "$PSScriptRoot\four-roots") {
+    $values[3]=[string[]]@($engine,$editor,$tools,$cli)
 }
 try {
     $read=$store.GetType().GetMethod('LaunchedChats',[Reflection.BindingFlags]'NonPublic,Instance')
@@ -99,7 +107,11 @@ try {
     $pair=$work.GetAwaiter().GetResult()
     $saved=$read.Invoke($store,[object[]]@(,$store.List('test',$owner)))
     if (!$pair.Equals($saved[$pair.PairId])) {throw 'Missing or inconsistent launch metadata'}
-    $null=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
+    $allowed=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
+    if ($allowed -isnot [string[]] -or $allowed.Length -ne $values[3].Length -or
+        (Compare-Object -ReferenceObject $values[3] -DifferenceObject $allowed)) {
+        throw 'Reopen lost or widened the authorized roots'
+    }
     $store.SetEnabled('test',$owner,$false,$engine)
     try {
         $null=$reopen.Invoke($store,[object[]]@('test',$owner,$pair,$stop.Token))
@@ -131,6 +143,15 @@ def stub(role, folder, args):
     bridge = (folder / "bridge.txt").read_text(encoding="utf-8")
     runtime = folder / "runtime"
     cwd = Path.cwd()
+    workspace = folder / "Test Workspace"
+    shared = (folder / "shared-root").exists()
+    subset = (folder / "subset").exists()
+    names = ["Engine"] if shared else ["Engine", "Editor"]
+    if subset:
+        names.append("CLI")
+    elif (folder / "four-roots").exists():
+        names.extend(["Tools", "CLI"])
+    roots = [str(workspace / name) for name in names]
 
     def join(text, chat):
         payload, = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
@@ -169,7 +190,7 @@ def stub(role, folder, args):
         if not (folder / f"skip-{role}").exists():
             with contextlib.closing(Peer(bridge, role, runtime)) as peer:
                 response = LAB["connect"](peer, chat, cwd, payload["code"])
-                projects = {cwd} if (folder / "shared-root").exists() else {cwd.parent / n for n in ("Engine", "Editor")}
+                projects = set(map(Path, roots))
                 LAB["check_scope"](response, ("test", cwd.parent), cwd, cwd, projects)
                 if role == "codex" and (folder / "withdraw-editor").exists():
                     (cwd.parent / "Editor" / "deny-bridge").touch()
@@ -179,10 +200,16 @@ def stub(role, folder, args):
                     time.sleep(90)
 
     if role == "claude":
-        project = "Engine" if (folder / "shared-root").exists() else "Editor"
+        project = "Engine" if shared else "Editor"
         assert cwd == folder / "Test Workspace" / project and "-p" in args
         assert args[args.index("--name") + 1] == TITLE
         assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args
+        extra = [path for path in roots if Path(path) != cwd]
+        if extra:
+            assert args.count("--add-dir") == 1
+            assert args[args.index("--add-dir") + 1:args.index("--tools")] == extra
+        else:
+            assert "--add-dir" not in args
         assert args[args.index("--allowedTools") + 1:args.index("--disallowedTools")] == ["mcp__vaw_bridge__bridge_connect"]
         server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["vaw_bridge"]
         assert Path(server["command"]) == Path(bridge) and server["args"] == ["claude", str(runtime)]
@@ -194,16 +221,56 @@ def stub(role, folder, args):
         assert 'mcp_servers.vaw_bridge.enabled_tools=["bridge_connect"]' in args
         assert 'sandbox_mode="read-only"' in args
         assert cwd == folder / "Test Workspace" / "Engine"
-        thread = dict(id=str(uuid.uuid4()), cwd=str(cwd), ephemeral=False)
+        def project(name, paths):
+            return dict(id=str(uuid.uuid4()), name=name, roots=[dict(path=path) for path in paths])
+
+        # The familiar name points to a larger scope. Find the exact match by
+        # roots on a later page even when the paths are in another order.
+        collision = project(workspace.name, roots + [str(workspace / "Unselected")])
+        parent = project(workspace.name, [str(workspace)])
+        exact = project("Different display name", list(reversed(roots)))
+        fallback = (folder / "parent-only").exists()
+        duplicate = (folder / "duplicate-exact").exists()
+        unavailable = (folder / "project-error").exists()
+        second_page = [] if shared or subset or fallback else [exact]
+        if duplicate:
+            second_page.append(project("Duplicate", roots))
+        expected = None
+        if not (shared or subset or unavailable or duplicate):
+            expected = parent["id"] if fallback else exact["id"]
+        environments = [dict(environmentId="local", cwd=str(cwd), runtimeWorkspaceRoots=list(reversed(roots)))]
+        thread = dict(id=str(uuid.uuid4()), cwd=str(cwd), ephemeral=False, projectId=expected, environments=environments)
         turn = dict(id=str(uuid.uuid4()), status="inProgress")
-        for name in ("initialize", "initialized", "thread/start", "turn/start", "thread/name/set", "thread/read"):
+        sequence = [(1, "initialize"), (None, "initialized"), (10, "project/list")]
+        if not unavailable:
+            sequence.append((11, "project/list"))
+        sequence.extend([(2, "thread/start"), (3, "turn/start"), (4, "thread/name/set"), (5, "thread/read")])
+        for rpc_id, name in sequence:
             msg = json.loads(sys.stdin.buffer.readline())
-            assert msg["method"] == name
+            assert msg["method"] == name and msg.get("id") == rpc_id
             if name == "initialized":
                 continue
             result = {}
-            if name == "thread/start":
-                result = dict(thread=thread, cwd=str(cwd), sandbox=dict(type="readOnly", networkAccess=False))
+            if name == "initialize":
+                assert msg["params"]["capabilities"]["experimentalApi"] is True
+            elif name == "project/list":
+                assert msg["params"] == dict(limit=100, cursor=None if rpc_id == 10 else "more")
+                if unavailable:
+                    error = dict(code=-32601, message="Project listing unavailable")
+                    print(json.dumps(dict(id=rpc_id, error=error)), flush=True)
+                    continue
+                result = dict(data=[collision, parent], nextCursor="more") if rpc_id == 10 else dict(
+                    data=second_page, nextCursor=None)
+            elif name == "thread/start":
+                params = dict(cwd=str(cwd), ephemeral=False, runtimeWorkspaceRoots=roots)
+                if expected:
+                    params["projectId"] = expected
+                assert msg["params"] == params
+                result = dict(thread=thread, cwd=str(cwd), runtimeWorkspaceRoots=roots,
+                              sandbox=dict(type="readOnly", networkAccess=False))
+                if (folder / "wrong-start-roots").exists():
+                    result["runtimeWorkspaceRoots"] = roots[:-1]
+                    (folder / "issued-wrong-start-roots").touch()
             elif name == "turn/start":
                 assert msg["params"]["threadId"] == thread["id"]
                 result = dict(turn=turn)
@@ -211,6 +278,12 @@ def stub(role, folder, args):
                 thread["name"] = msg["params"]["name"]
             elif name == "thread/read":
                 assert thread["name"] == TITLE
+                if (folder / "wrong-read-roots").exists():
+                    thread["environments"][0]["runtimeWorkspaceRoots"].append(str(workspace / "Unselected"))
+                    (folder / "issued-wrong-read-roots").touch()
+                if (folder / "wrong-project").exists():
+                    thread["projectId"] = collision["id"]
+                    (folder / "issued-wrong-project").touch()
                 result = dict(thread=thread)
             early = name == "turn/start" and (folder / "early-approval").exists()
             if name == "turn/start" and (folder / "terminal-reply").exists():
@@ -235,8 +308,9 @@ def exercise(folder, assembly, bridge, shell):
     (runtime / "scripts").mkdir(parents=True)
     (runtime / "vaw.ps1").touch()
     (runtime / "scripts" / "bridge-scope.ps1").write_text(LAB["GUARD"], encoding="utf-8")
-    engine, editor = (folder / "Test Workspace" / name for name in ("Engine", "Editor"))
-    for project in engine, editor:
+    engine, editor, tools, cli, excluded = (
+        folder / "Test Workspace" / name for name in ("Engine", "Editor", "Tools", "CLI", "Unselected"))
+    for project in engine, editor, tools, cli, excluded:
         project.mkdir(parents=True)
         run(["git", "init", "--quiet", project], check=True)
     (folder / "bridge.txt").write_text(str(bridge), encoding="utf-8")
@@ -377,6 +451,37 @@ def exercise(folder, assembly, bridge, shell):
     assert final["closed"] == {pair["PairId"]: TITLE}
     assert final["launches"] == [same["PairId"]]
     print("PASS closed chat keeps its title without a reopen target and a second pair stays available")
+
+    (folder / "shared-root").unlink()
+    (folder / "four-roots").touch()
+    confirmed = {same["PairId"]}
+    for mode in ("exact", "parent-only", "subset", "duplicate-exact", "project-error"):
+        marker = folder / mode
+        marker.touch()
+        candidate = launch()
+        marker.unlink()
+        assert "failure" not in candidate and candidate["Title"] == TITLE, (mode, candidate)
+        confirmed.add(candidate["PairId"])
+        expected = {engine, editor, cli} if mode == "subset" else {engine, editor, tools, cli}
+        with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+            rows = db.execute("SELECT project FROM pairing_project WHERE pair=?", (candidate["PairId"],))
+            assert {Path(path) for path, in rows} == expected
+        print(f"PASS {mode}: Codex grouping, Claude bootstrap, MCP and reopen authorized {len(expected)} roots", flush=True)
+
+    for mode in ("wrong-start-roots", "wrong-read-roots", "wrong-project"):
+        (editor / "session.txt").unlink(missing_ok=True)
+        marker = folder / mode
+        marker.touch()
+        rejected = launch()
+        marker.unlink()
+        assert (folder / f"issued-{mode}").exists(), mode
+        assert "failure" in rejected and not rejected["timeout"], (mode, rejected)
+        assert not (editor / "session.txt").exists(), "Claude started after a native Codex mismatch"
+        with contextlib.closing(sqlite3.connect(runtime / "mcp" / "bridge.sqlite")) as db:
+            assert db.execute("SELECT count(*) FROM pending_launch").fetchone() == (0,)
+            assert {row[0] for row in db.execute("SELECT id FROM pairing WHERE enabled=1")} == confirmed
+            assert db.execute("SELECT enabled,invite_hash FROM pairing ORDER BY rowid DESC LIMIT 1").fetchone() == (0, None)
+        print(f"PASS {mode}: rejected native mismatch before Claude and revoked only its invitation", flush=True)
 
 
 if __name__ == "__main__":

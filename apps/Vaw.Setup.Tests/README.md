@@ -80,6 +80,7 @@ $helper = Join-Path $scratch 'bridge-fixture/BridgeFixture.dll'
 python -B apps/Vaw.Setup.Tests/protocol-smoke.py $bridge $helper --scratch $scratch
 python -B apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.py $bridge $helper --previous $prior --scratch $scratch
 python -B apps/Vaw.Setup.Tests/paired-chat-smoke.py $assembly $bridge --scratch $scratch
+& $shell -NoProfile -File apps/Vaw.Setup.Tests/session-folders-smoke.ps1 -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-lifecycle-smoke.ps1 -AssemblyPath $assembly -RenderDirectory "$scratch/bridge-layout"
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/bridge-agent-sync.ps1 -AssemblyPath $assembly -BridgePath $bridge
 & $shell -NoProfile -File apps/Vaw.Setup.Tests/bridge-extension-smoke.ps1 -AssemblyPath $assembly -BridgeExecutable $bridge -Scratch "$scratch/extension"

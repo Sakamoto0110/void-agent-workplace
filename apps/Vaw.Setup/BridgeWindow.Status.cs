@@ -152,6 +152,8 @@ internal sealed partial class BridgeWindow
             if (changed && current != null) pairs.ScrollIntoView(current);
             if (current is null || !CanCopy(current.Pair) || current.Pair.Id != preferredPair) invitation.Clear();
             newChats.Reopen.Visibility = current?.Launch == null ? Visibility.Collapsed : Visibility.Visible;
+            newChats.Reopen.Content = current?.Pair.Projects.Count > 1
+                ? "Reopen chats + restore Claude folders" : "Reopen chats";
             newChats.SetAccess(snapshot.Allowed, memberAccess);
             ShowPair(current);
             UpdateProjectSelection();

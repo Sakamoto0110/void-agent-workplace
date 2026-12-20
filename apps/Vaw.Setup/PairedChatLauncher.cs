@@ -70,9 +70,10 @@ internal static class PairedChatLauncher
 
     internal static async Task<PairedChatResult> LaunchAsync(string runtime, string scope, string scopeRoot, string[] roots,
         string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
-        string bridgeExe, CancellationToken token)
+        string bridgeExe, CancellationToken token, bool fullWorkspace)
     {
         title = ChatTitle(title, scope);
+        roots = roots.ToArray();
         if (!roots.Contains(codexRoot, StringComparer.OrdinalIgnoreCase) || !roots.Contains(claudeRoot, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("Select a repository from this pairing for each chat.");
         token.ThrowIfCancellationRequested();
@@ -84,7 +85,8 @@ internal static class PairedChatLauncher
         try
         {
             timeout.Token.ThrowIfCancellationRequested();
-            Guid thread = await CodexPairedChat.CreateAsync(codexExe, codexRoot, title, invitation.Code, timeout.Token);
+            Guid thread = await CodexPairedChat.CreateAsync(codexExe, codexRoot, roots,
+                fullWorkspace ? scopeRoot : null, title, invitation.Code, timeout.Token);
             if (thread == Guid.Empty) throw new InvalidOperationException();
             stage = "Codex Bridge connection";
             store.CheckFirstJoin(scope, scopeRoot, invitation.Id, thread, codexRoot, timeout.Token);
@@ -92,7 +94,7 @@ internal static class PairedChatLauncher
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Claude Code";
             Guid session = Guid.NewGuid();
-            await ClaudePairedChat.CreateAsync(claudeExe, claudeRoot, title, session,
+            await ClaudePairedChat.CreateAsync(claudeExe, claudeRoot, roots, title, session,
                 Prompt(ConnectionArgs(session.ToString(), claudeRoot, invitation.Code)), bridgeExe, runtime, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             stage = "Bridge verification";
@@ -131,7 +133,13 @@ internal static class PairedChatLauncher
         string claudeExe, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        new BridgeStore(runtime).CheckReopen(scope, scopeRoot, launch, token);
+        var store = new BridgeStore(runtime);
+        var roots = store.CheckReopen(scope, scopeRoot, launch, token);
+        void CheckAccess()
+        {
+            if (!roots.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(store.CheckReopen(scope, scopeRoot, launch, token)))
+                throw new InvalidOperationException("The pairing changed during handoff.");
+        }
         token.ThrowIfCancellationRequested();
         var failures = new List<string>();
         try
@@ -143,11 +151,26 @@ internal static class PairedChatLauncher
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeRoot, launch.ClaudeSession, timeout.Token);
+            if (ClaudeDesktop.FindSession(launch.ClaudeSession) == null)
+                await ClaudePairedChat.OpenAsync(claudeExe, launch.ClaudeRoot, launch.ClaudeSession, timeout.Token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { failures.Add("Claude"); }
-        return failures.Count == 0 ? "Paired. Sent both chats to the desktop apps."
-            : $"Paired. Could not open {string.Join(" and ", failures)}. Use Reopen chats to retry without creating another pair.";
+        if (!failures.Contains("Claude"))
+        {
+            try
+            {
+                await ClaudeDesktop.EnsureFoldersAsync(launch.ClaudeSession, launch.ClaudeRoot, roots, CheckAccess, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                failures.Add("Claude session folders");
+            }
+        }
+        if (failures.Count != 0)
+            return $"Paired. Could not confirm {string.Join(" and ", failures)}. Check the apps and use Reopen chats.";
+        return roots.Length == 1 ? "Paired. Sent both chats to the desktop apps."
+            : $"Paired. Sent the thread to Codex. Claude confirmed {roots.Length} session folders.";
     }
 }

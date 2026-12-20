@@ -31,7 +31,7 @@ public partial class NewPairedChats : UserControl
         bool split = Separate.IsChecked == true;
         SecondColumn.Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Claude.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
-        ProjectLabel.Text = split ? "Starting projects" : "Project for both chats";
+        ProjectLabel.Text = split ? "Starting folders" : "Starting folder for both chats";
         if (split && Claude.SelectedItem == null) Claude.SelectedItem = Codex.SelectedItem;
         UpdateSelection();
     }
@@ -78,7 +78,7 @@ public partial class NewPairedChats : UserControl
         Placeholder.Text = ready ? $"Optional · defaults to {DefaultName}" : "Optional · same name in both apps";
         Placeholder.Visibility = ChatName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Summary.Text = !allowed ? "Allow the Bridge to create chats." :
-            !ready ? "" : (grant ? "Shared repositories  ·  " : "Check repository permissions in Connection  ·  ") +
+            !ready ? "" : (grant ? $"Folders for both chats ({selection.Length})  ·  " : "Check repository permissions in Connection  ·  ") +
             string.Join("  ·  ", selection.Select(row => row.Id));
     }
 }
