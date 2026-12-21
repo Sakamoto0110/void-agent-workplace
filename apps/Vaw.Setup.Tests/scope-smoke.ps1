@@ -34,14 +34,15 @@ if ($list.Items.Count -ne 2 -or $list.Items[1].Id -ne 'beta') { throw 'Search mu
 $type.GetMethod('SelectScope',$flags).Invoke($window,@($items[2]))
 if ($list.SelectedItem.Id -ne 'beta' -or $list.Items.Count -ne 3) { throw "Member selection lost: selected=$($list.SelectedItem.Id); count=$($list.Items.Count); owner=$($items[2].OwnerId); expanded=$($items[0].Expanded); search=$($window.FindName('ScopeSearch').Text)."  }
 'PASS hidden WPF collapse, expand, search and direct project selection'
-$constructor = $assembly.GetType('Vaw.Bridge.BridgeStore').GetConstructors([Reflection.BindingFlags]'Public,NonPublic,Instance')[0]
+$constructor = $assembly.GetType('Vaw.Bridge.BridgeStore').GetConstructor(
+    [Reflection.BindingFlags]'Public,NonPublic,Instance',$null,[Type[]]@([string]),$null)
 $store = $constructor.Invoke(@([string](Join-Path $Fixture 'runtime')))
 $guard=$store.GetType().GetMethod('EnsureAllowed',$flags)
 [string]$workspace=Join-Path $Fixture 'workspace'
-$guard.Invoke($store,@('group',$workspace,[string](Join-Path $workspace 'alpha')))
+$guard.Invoke($store,@('group',$workspace,[string](Join-Path $workspace 'alpha'),[Threading.CancellationToken]::None))
 $denied=0
 foreach ($name in 'beta','.governance') {
-    try { $guard.Invoke($store,@('group',$workspace,[string](Join-Path $workspace $name))) }
+    try { $guard.Invoke($store,@('group',$workspace,[string](Join-Path $workspace $name),[Threading.CancellationToken]::None)) }
     catch { if ($_.Exception.GetBaseException().Message -notlike '*could not confirm*') { throw }; $denied++ }
 }
 if ($denied -ne 2) { throw 'Bridge permitted a restricted member or a non-member.' }

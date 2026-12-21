@@ -1,7 +1,11 @@
 # Offline contract checks. All files belong to this run's disposable fixture.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ScratchDirectory,[switch]$ReadCampaign)
+param([Parameter(Mandatory)][string]$ScratchDirectory, [switch]$ReadCampaign,
+    [ValidatePattern('(?-i)\Alab-admin-[a-z0-9][a-z0-9-]{0,53}\z')][string]$Session)
 $ErrorActionPreference='Stop'
+if ($ReadCampaign.IsPresent -ne [bool]$Session) {
+    throw 'Use -ReadCampaign with the same -Session as the isolated B06 panel test.'
+}
 $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $fixture=[IO.Path]::GetFullPath((Join-Path $ScratchDirectory ('preview-'+[guid]::NewGuid().ToString('N'))))
 $runtime=Join-Path $fixture 'source'
@@ -263,7 +267,7 @@ $event.data.request.sources[0].topic='topic/replaced'
 Assert-PreviewDenied 'replaced candidate' {Get-Preview status @{}} 'stale receipt'
 [IO.File]::WriteAllBytes((Join-Path $run "$history/00000002.json"),$validEvent)
 if ($ReadCampaign) {
-    $case='V:\Recovery\campaigns\lab-admin\B06'
+    $case="V:\Recovery\campaigns\$Session\B06"
     $plan=& "$runtime/vaw.ps1" deployment plan -RepositoryPath $case -PolicyPath policy.json -RequestPath request.json |ConvertFrom-Json -AsHashtable
     $journal=& "$runtime/vaw.ps1" deployment status -RepositoryPath "$case\workspace" -DeploymentId test-1|ConvertFrom-Json -AsHashtable
     Assert-Preview ($plan.policyFileSha256 -ceq $journal.attempts[0].policyHash -and

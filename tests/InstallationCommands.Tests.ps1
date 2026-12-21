@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# update -Check / update / update -Apply / rollback and their interaction with pause, on a synthetic workspace
-# served by a synthetic VAW copy. Nothing outside the temporary fixture is touched.
+# Exercise live read-only checks and verify the CLI stabilization hold before any mutation.
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+. (Join-Path $PSScriptRoot 'fixtures/HeldOperations.ps1')
 $script:count = 0
 function Assert([bool]$Condition, [string]$Message) { $script:count++; if (!$Condition) { throw $Message } }
 function Write-Json($Value, [string]$Path) { [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false)) }
@@ -14,23 +14,30 @@ function Vaw([string[]]$Arguments, [int]$ExpectedExit = 0) {
     Assert ($LASTEXITCODE -eq $ExpectedExit) "Expected exit $ExpectedExit from vaw.ps1 $($Arguments -join ' '), got $LASTEXITCODE`: $($output -join ' ')"
     ($output -join "`n") | ConvertFrom-Json -AsHashtable -Depth 50
 }
+function Assert-Held([string[]]$Arguments, [string]$Action) {
+    $response = Vaw $Arguments 1
+    Assert ($response.status -ceq 'error' -and $response.message.StartsWith("VAW stabilization hold: '$Action' is suspended.")) `
+        "Expected the $Action hold, got: $($response.message)"
+}
 function FixtureGit([string]$Root, [string[]]$Arguments) { & git -C $Root @Arguments 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $Arguments failed in $Root" } }
 function LinkTarget([string]$Path) { [IO.Path]::GetFullPath([string]@((Get-Item -LiteralPath $Path -Force).Target)[0]) }
 
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
 $fixture = Join-Path $temp ('VAW-installation-commands-' + [Guid]::NewGuid().ToString('N'))
 if (-not $fixture.StartsWith($temp + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture.' }
-$saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA; APPDATA = $env:APPDATA }
+$saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA; APPDATA = $env:APPDATA; VAW_SETUP_SETTINGS_DIR = $env:VAW_SETUP_SETTINGS_DIR }
 try {
     $vaw = Join-Path $fixture 'vaw'
     $folder = Join-Path $fixture 'workspace'
     $governance = Join-Path $folder '.governance'
     New-Item -ItemType Directory -Path $vaw, $governance, (Join-Path $fixture 'local'), (Join-Path $fixture 'roaming') | Out-Null
     $env:LOCALAPPDATA = Join-Path $fixture 'local'; $env:APPDATA = Join-Path $fixture 'roaming'
-    foreach ($item in 'src', 'schemas', 'contracts', 'capabilities', 'examples', 'scripts', 'adapters', 'profiles', 'Activate.ps1', 'vaw.ps1', 'version.json') {
+    $env:VAW_SETUP_SETTINGS_DIR = Join-Path $fixture 'settings'
+    foreach ($item in 'src', 'schemas', 'contracts', 'capabilities', 'examples', 'scripts', 'adapters', 'Activate.ps1', 'vaw.ps1', 'version.json') {
         Copy-Item -LiteralPath (Join-Path $source $item) -Destination $vaw -Recurse
     }
-    Set-Content -LiteralPath (Join-Path $vaw '.gitignore') -Value '/.local/'
+    Copy-Item -LiteralPath (Join-Path $source 'profiles/managed-project') -Destination (Join-Path $vaw 'profiles/managed-project') -Recurse
+    Set-Content -LiteralPath (Join-Path $vaw '.gitignore') -Value '/.local/','/installations/','/registry/'
     FixtureGit $vaw @('init', '--quiet', '--initial-branch=main'); FixtureGit $vaw @('-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'add', '-A')
     FixtureGit $vaw @('-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '--quiet', '-m', 'fixture platform')
     $script:command = Join-Path $vaw 'vaw.ps1'
@@ -60,10 +67,10 @@ try {
     }
     Set-Definition '1' $version
 
-    $bindings = Join-Path $vaw '.local/bindings/trio.json'
+    $bindings = Join-Path $vaw 'registry/bindings/trio.json'
     $mirror = Join-Path $fixture 'machine/bindings.json'
     New-Item -ItemType Directory -Path (Split-Path -Parent $bindings), (Split-Path -Parent $mirror) | Out-Null
-    $gen1 = Join-Path $vaw '.local/deployments/gen1'
+    $gen1 = Join-Path $vaw 'installations/deployments/gen1'
     $bind = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $vaw 'scripts/bind-workplace.ps1') -WorkplacePath $folder -WorkplaceId trio `
         -WorkplaceRevision 1 -BindingsPath $bindings -ProfilesPath $profiles -WorkplacesPath $workplaces -Adapter 'codex,claude' `
         -DestinationTemplate "$gen1\packages\{profile}\{agent}") -join "`n" | ConvertFrom-Json -AsHashtable
@@ -75,7 +82,7 @@ try {
     $files = [ordered]@{}
     foreach ($p in $packages) { foreach ($f in Get-ChildItem -LiteralPath $p -Recurse -File | Sort-Object FullName) { $files[$f.FullName] = Hash $f.FullName } }
     Write-Json ([ordered]@{ roots = $packages; files = $files }) $inventoryPath
-    $activationPath = Join-Path $governance '.local/activation.json'
+    $activationPath = Join-Path $governance 'state/activation.json'
     New-Item -ItemType Directory -Path (Split-Path -Parent $activationPath) | Out-Null
     Write-Json ([ordered]@{ infrastructureRoot = $vaw; workplacePath = $folder; bindingsPath = $bindings; registryMirrors = @($bindings, $mirror)
         platformVersion = $version; profileRevision = $revision; workplaceRevision = '1'; packages = $packages
@@ -86,129 +93,81 @@ try {
     $link = Join-Path $folder 'alpha/.agents/skills'
     if ($IsWindows) { New-Item -ItemType Directory -Path (Split-Path -Parent $link) | Out-Null; New-Item -ItemType Junction -Path $link -Target $alphaPackage | Out-Null }
     $originalActivation = Hash $activationPath
-    $originalRegistry = Hash (Join-Path (Split-Path -Parent $bindings) 'workplace-bindings.json')
+    $registryRoot = Join-Path $vaw 'registry'
+    $selectionRoot = Join-Path $vaw 'installations'
+    $generationBefore = Get-HeldFixtureSnapshot $selectionRoot
+    $registryBefore = Get-HeldFixtureSnapshot $registryRoot
+    $mirrorBefore = Get-HeldFixtureSnapshot (Split-Path -Parent $mirror)
 
     # 1. update -Check is read-only and reports the change; the check code is stable.
     Set-Definition '2' $version
-    $before = Hash $activationPath
     $check = Vaw @('update', '-Check', '-Id', 'trio') 10
     Assert ($check.status -ceq 'update_available' -and @($check.changes | Where-Object { $_.item -ceq 'workplaceRevision' -and $_.to -ceq '2' }).Count -eq 1) 'The check did not report the workplace revision change.'
     Assert ($check.checkId -cmatch '^[0-9a-f]{16}$' -and (Vaw @('update', '-Check', '-Id', 'trio') 10).checkId -ceq $check.checkId) 'The check code is not stable.'
-    Assert ((Hash $activationPath) -ceq $before -and !(Test-Path -LiteralPath (Join-Path $vaw '.local/deployments/trio-*'))) 'update -Check wrote something.'
+    Assert ((Hash $activationPath) -ceq $originalActivation -and (Get-HeldFixtureSnapshot $selectionRoot) -ceq $generationBefore) 'update -Check wrote something.'
 
-    # 2. Without a current check, update refuses non-interactively; a stale code is named as such.
-    $refused = Vaw @('update', '-Id', 'trio') 7
-    Assert ($refused.status -ceq 'not_checked' -and $refused.checkId -ceq $check.checkId) 'An unchecked update was not refused.'
+    # A checked, unchecked or stale request cannot bypass the preparation hold.
+    Assert-Held @('update', '-Id', 'trio') 'prepare-update'
     $edited = Read-Json $definitionPath; $edited.displayName = 'Synthetic trio (edited)'; Write-Json $edited $definitionPath
-    $stale = Vaw @('update', '-Id', 'trio', '-CheckId', $check.checkId) 7
-    Assert ($stale.status -ceq 'check_stale') 'A stale check code was accepted.'
+    $changed = Vaw @('update', '-Check', '-Id', 'trio') 10
+    Assert ($changed.checkId -cne $check.checkId) 'An edited definition did not invalidate the check.'
+    Assert-Held @('update', '-Id', 'trio', '-CheckId', $check.checkId) 'prepare-update'
+    Assert-Held @('update', '-Id', 'trio', '-CheckId', $changed.checkId) 'prepare-update'
+    Assert-Held @('update', '-Id', 'trio', '-Unchecked') 'prepare-update'
 
-    # 3. A definition that pins another platform blocks both the check and the update.
+    # Incompatible definitions are rejected at inspection time, before preparation.
     Set-Definition '2' '9.9.9.9'
     $blocked = Vaw @('update', '-Check', '-Id', 'trio') 11
     Assert ($blocked.status -ceq 'blocked' -and $blocked.blockers.Count -eq 1) 'A platform mismatch did not block.'
-    Vaw @('update', '-Id', 'trio', '-Unchecked') 11 | Out-Null
+    $unchecked = Vaw @('update', '-Id', 'trio', '-Unchecked') 11
+    Assert ($unchecked.status -ceq 'blocked' -and $unchecked.checkId -ceq $blocked.checkId) 'Unchecked update ignored the incompatible definition.'
     Set-Definition '2' $version
 
-    # 4. A paused installation refuses update and apply.
+    # Explicit installation pauses do not replace the global hold. Check that an
+    # attempt cannot alter packages, history, registry mirrors or native links.
+    Assert-Held @('update', '-Apply', '-Id', 'trio') 'Invoke-VoidAgentUpdateApply'
+    Assert-Held @('rollback', '-Id', 'trio') 'Invoke-VoidAgentRollback'
+    Assert ((Get-HeldFixtureSnapshot $registryRoot) -ceq $registryBefore) 'A held command changed the registry.'
     Vaw @('pause', '-Id', 'trio') | Out-Null
+    $paused = Get-HeldFixtureSnapshot $registryRoot
     $fresh = Vaw @('update', '-Check', '-Id', 'trio') 10
     Assert (@($fresh.warnings | Where-Object { $_ -match 'paused' }).Count -eq 1) 'The check did not warn about the pause.'
-    $pausedPrepare = Vaw @('update', '-Id', 'trio', '-CheckId', $fresh.checkId) 1
-    Assert ($pausedPrepare.preparation.message -match 'paused') 'A paused installation prepared an update.'
+    Assert-Held @('update', '-Id', 'trio', '-CheckId', $fresh.checkId) 'prepare-update'
+    Assert-Held @('update', '-Apply', '-Id', 'trio') 'Invoke-VoidAgentUpdateApply'
+    Assert ((Get-HeldFixtureSnapshot $registryRoot) -ceq $paused) 'Update changed a paused registration.'
     Vaw @('resume', '-Id', 'trio') | Out-Null
+    Assert ((Hash $activationPath) -ceq $originalActivation -and
+        (Get-HeldFixtureSnapshot $selectionRoot) -ceq $generationBefore -and
+        (Get-HeldFixtureSnapshot (Split-Path -Parent $mirror)) -ceq $mirrorBefore) 'A held transition changed the selected generation or its mirror.'
+    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'A held transition changed the skill link.' }
+    $status = Vaw @('installation', 'status', '-InfrastructureRoot', $vaw, '-ActivationPath', $activationPath)
+    Assert ($status.generation -ceq 'gen1' -and $status.packages.inventory -ceq 'ok') 'Status does not see the untouched generation.'
 
-    # 5. A checked update prepares a generation and changes nothing active.
-    $fresh = Vaw @('update', '-Check', '-Id', 'trio') 10
-    $prepared = Vaw @('update', '-Id', 'trio', '-CheckId', $fresh.checkId)
-    Assert ($prepared.status -ceq 'prepared' -and $prepared.checked -and $prepared.packages -eq 6) 'The checked update was not prepared.'
-    Assert ((Hash $activationPath) -ceq $originalActivation) 'Preparation changed the active selection.'
-    $record = Read-Json (Join-Path $prepared.generation 'update.json')
-    Assert ($record.checkId -ceq $fresh.checkId -and !$record.unchecked) 'The preparation did not record its check.'
+    # Exercise the read-only package guard shared by apply and rollback. Never
+    # place the retired manifest in the selected generation or invoke its skills.
+    $activationModule = Import-Module (Join-Path $vaw 'src/VoidAgent.Activation/VoidAgent.Activation.psm1') -PassThru
+    $validate = { param($Selection) Assert-VoidAgentSelectablePackages $Selection }
+    & $activationModule $validate (Read-Json $activationPath)
+    $rejected = Join-Path $fixture 'rejected-manifest'
+    [IO.Directory]::CreateDirectory($rejected) | Out-Null
+    $manifest = Read-Json (Join-Path $packages[-1] 'void-package.json')
+    $manifest.capabilities += @{ id = 'worktree-closure'; version = '1' }
+    Write-Json $manifest (Join-Path $rejected 'void-package.json')
+    $failure = $null
+    try { & $activationModule $validate @{ packages = @($packages[0], $rejected) } }
+    catch { $failure = $_.Exception.Message }
+    Assert ($failure -match 'retired capability worktree-closure/1' -and (Hash $activationPath) -ceq $originalActivation) 'The package guard accepted a retired capability.'
 
-    $preparedPath = Join-Path $prepared.generation 'prepared-update.json'
-    $receipt = Read-Json $preparedPath
-    $candidateManifest = Join-Path $receipt.selection.packages[0] 'void-package.json'
-    $candidateInventory = $receipt.selection.packageInventoryPath
-    $candidateBytes = [IO.File]::ReadAllBytes($candidateManifest)
-    $inventoryBytes = [IO.File]::ReadAllBytes($candidateInventory)
-    $receiptBytes = [IO.File]::ReadAllBytes($preparedPath)
-    $legacyCandidate = Read-Json $candidateManifest
-    $legacyCandidate.capabilities += @{id='worktree-closure';version='1'}
-    Write-Json $legacyCandidate $candidateManifest
-    $updatedInventory = Read-Json $candidateInventory
-    $updatedInventory.files[$candidateManifest] = Hash $candidateManifest
-    Write-Json $updatedInventory $candidateInventory
-    $receipt.selection.packageInventorySha256 = Hash $candidateInventory
-    Write-Json $receipt $preparedPath
-    $refusedCandidate = Vaw @('update', '-Apply', '-Id', 'trio') 1
-    Assert ($refusedCandidate.message -match 'retired capability' -and (Hash $activationPath) -ceq $originalActivation) 'Apply accepted a legacy package.'
-    [IO.File]::WriteAllBytes($candidateManifest,$candidateBytes)
-    [IO.File]::WriteAllBytes($candidateInventory,$inventoryBytes)
-    [IO.File]::WriteAllBytes($preparedPath,$receiptBytes)
-
-    # 6. A failing apply restores the selection, registries and skill links.
-    $stray = Join-Path $folder 'stray'
-    New-Item -ItemType Directory -Path $stray | Out-Null; FixtureGit $stray @('init', '--quiet')
-    $failed = Vaw @('update', '-Apply', '-Id', 'trio') 1
-    Assert ($failed.message -match 'restored' -and $failed.message -notmatch 'path is empty') "A failing apply did not fail on the stray member or did not restore: $($failed.message)"
-    Assert ((Hash $activationPath) -ceq $originalActivation -and (Hash (Join-Path (Split-Path -Parent $bindings) 'workplace-bindings.json')) -ceq $originalRegistry) 'A failing apply left changed controls.'
-    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'A failing apply left a moved skill link.' }
-    Remove-Item -LiteralPath $stray -Recurse -Force
-
-    # 7. Apply switches selection, registry pins and native skill links.
-    $applied = Vaw @('update', '-Apply', '-Id', 'trio')
-    $active = Read-Json $activationPath
-    Assert ($applied.status -ceq 'applied' -and $active.workplaceRevision -ceq '2' -and $active.artifactEdition -ceq (Split-Path -Leaf $prepared.generation)) 'Apply did not switch the selection.'
-    foreach ($registryFile in (Join-Path (Split-Path -Parent $bindings) 'workplace-bindings.json'), (Join-Path (Split-Path -Parent $mirror) 'workplace-bindings.json')) {
-        Assert (((Read-Json $registryFile).workplaceBindings | Where-Object { $_.workplaceId -ceq 'trio' }).workplaceRevision -ceq '2') "Apply did not update the registry pin in '$registryFile'."
-    }
-    if ($IsWindows) { Assert ((LinkTarget $link) -like "$($prepared.generation)*alpha*codex") 'Apply did not move the native skill link to the new package.' }
-    $status = Vaw @('installation', 'status', '-InfrastructureRoot', $vaw, '-ActivationPath', $activationPath) 0
-    Assert ($status.generation -ceq (Split-Path -Leaf $prepared.generation) -and $status.packages.inventory -ceq 'ok') 'Status does not see the applied generation.'
-
-    # 8. Rollback returns to the previous selection and links; a second rollback is refused.
-    $legacyManifest = Join-Path $packages[0] 'void-package.json'
-    $originalManifest = [IO.File]::ReadAllBytes($legacyManifest)
-    $legacyPackage = Read-Json $legacyManifest
-    $legacyPackage.capabilities += @{id='worktree-closure';version='1'}
-    Write-Json $legacyPackage $legacyManifest
-    $activeHash = Hash $activationPath
-    $refusedRollback = Vaw @('rollback', '-Id', 'trio') 1
-    Assert ($refusedRollback.message -match 'retired capability' -and (Hash $activationPath) -ceq $activeHash) 'Rollback accepted a legacy package.'
-    [IO.File]::WriteAllBytes($legacyManifest,$originalManifest)
-    $window = Join-Path $vaw '.local/maintenance-window.json'
-    Write-Json @{status='completed';generation='another-installation'} $window
-    $otherWindow = Hash $window
-    $rolled = Vaw @('rollback', '-Id', 'trio')
-    Assert ($rolled.status -ceq 'rolled_back' -and (Hash $activationPath) -ceq $originalActivation -and
-        (Hash (Join-Path (Split-Path -Parent $bindings) 'workplace-bindings.json')) -ceq $originalRegistry) 'Rollback did not restore the previous selection and registry.'
-    Assert ((Hash $window) -ceq $otherWindow) 'Rollback overwrote the maintenance record of another installation.'
-    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'Rollback did not restore the skill link.' }
-    $again = Vaw @('rollback', '-Id', 'trio') 1
-    Assert ($again.message -match 'already rolled back') 'A second rollback was not refused.'
-
-    # 9. -Unchecked is accepted deliberately and recorded.
-    $unchecked = Vaw @('update', '-Id', 'trio', '-Unchecked')
-    Assert ($unchecked.status -ceq 'prepared' -and !$unchecked.checked -and (Read-Json (Join-Path $unchecked.generation 'update.json')).unchecked) 'An explicit unchecked update was not recorded.'
-
-    # 9b. A second apply appends to the history (one entry is already recorded) and rolls back again.
-    $second = Vaw @('update', '-Apply', '-Id', 'trio')
-    $history = Get-Content -Raw -LiteralPath (Join-Path $vaw '.local/updates/trio.json') | ConvertFrom-Json
-    Assert ($second.status -ceq 'applied' -and $history.entries -is [array] -and $history.entries.Count -eq 3 -and $history.entries[2].action -ceq 'apply') 'A second apply did not append to the update history.'
-    $back = Vaw @('rollback', '-Id', 'trio')
-    Assert ($back.status -ceq 'rolled_back' -and (Hash $activationPath) -ceq $originalActivation) 'The second rollback did not restore the selection.'
-    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'The second rollback did not restore the skill link.' }
-
-    # 10. Relocation moves the folder and keeps VAW -> workspace and workspace -> VAW mirrored.
-    $indexPath = Join-Path $vaw '.local/activations.json'
-    $selector = Join-Path $vaw '.local/installation.json'
+    # Restore the enrolled definition before adding an independently registered member.
+    Set-Definition '1' $version
+    $indexPath = Join-Path $registryRoot 'activations.json'
+    $selector = Join-Path $selectionRoot 'installation.json'
     Write-Json ([ordered]@{ schemaVersion = 1; activationPath = $activationPath }) $selector
-    $locationsPath = Join-Path $folder '.local/vaw/locations.json'
+    $locationsPath = Join-Path $folder '.governance/state/baseline/locations.json'
     New-Item -ItemType Directory -Path (Split-Path -Parent $locationsPath) -Force | Out-Null
     $shared = Join-Path $fixture 'shared-store'
-    Write-Json ([ordered]@{ schemaVersion = 1; locations = [ordered]@{ store = (Join-Path $folder '.local/vaw/store'); shared = $shared } }) $locationsPath
-    $registration = Join-Path $folder '.local/vaw/store/workspaces/alpha-canonical/registration.json'
+    Write-Json ([ordered]@{ schemaVersion = 1; locations = [ordered]@{ store = (Join-Path $folder '.governance/state/baseline/store'); shared = $shared } }) $locationsPath
+    $registration = Join-Path $folder '.governance/state/baseline/store/workspaces/alpha-canonical/registration.json'
     New-Item -ItemType Directory -Path (Split-Path -Parent $registration) -Force | Out-Null
     Write-Json ([ordered]@{ recordType = 'registration'; payload = [ordered]@{ workspace = [ordered]@{ id = 'alpha-canonical'; root = (Join-Path $folder 'alpha') } } }) $registration
     $registrationHash = Hash $registration
@@ -223,11 +182,11 @@ try {
     FixtureGit (Join-Path $folder 'alpha') @('worktree', 'add', '--quiet', '--detach', $externalWorktree)
     $innerWorktree = Join-Path $folder '.local/inner-wt'
     FixtureGit $outsideRepo @('worktree', 'add', '--quiet', '--detach', $innerWorktree)
-    $nested = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $vaw 'Activate.ps1') -Type Project -Root (Join-Path $folder 'beta') -ActivationId beta-project -RegisterOnly) -join "`n" | ConvertFrom-Json -AsHashtable
+    $nested = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $vaw 'Activate.ps1') -Type Project -Root (Join-Path $folder 'beta') -ActivationId beta-project -ProfileId beta -ProfilesPath $profiles -RegisterOnly) -join "`n" | ConvertFrom-Json -AsHashtable
     Assert ($LASTEXITCODE -eq 0 -and $nested.activation.id -ceq 'beta-project') 'The nested project could not be registered.'
     New-Item -ItemType Directory -Path (Join-Path $fixture 'moved') | Out-Null
     $newFolder = Join-Path $fixture 'moved/TrioWorkspace'
-    $newActivation = Join-Path $newFolder '.governance/.local/activation.json'
+    $newActivation = Join-Path $newFolder '.governance/state/activation.json'
     $unchanged = { (Hash $indexPath) -ceq $indexBefore -and (Hash $activationPath) -ceq $recordBefore -and (Test-Path -LiteralPath $folder) -and !(Test-Path -LiteralPath $newFolder) }
     $indexBefore = Hash $indexPath; $recordBefore = Hash $activationPath
 
@@ -241,57 +200,35 @@ try {
     Assert (@($preview.baselineRegistrations).Count -eq 1 -and $preview.baselineRegistrations[0].workspaceId -ceq 'alpha-canonical' -and
         @($preview.warnings | Where-Object { $_ -match 'register those workspaces again' }).Count -eq 1) 'The preview did not report the immutable baseline registration.'
     Assert (& $unchanged) 'The preview changed something.'
-    $unpaused = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1
-    Assert ($unpaused.message -match 'pause -All' -and (& $unchanged)) 'A relocation ran without a full pause.'
+    $nestedDestination = Join-Path $newFolder 'beta/.governance/state/activation.json'
+    Assert (@($preview.vawToInstallation.index | Where-Object { $_.id -ceq 'beta-project' -and $_.to -eq $nestedDestination }).Count -eq 1) 'The preview lost the independently registered member.'
+    $locationChanges = @($preview.installationToVaw.locations[0].changes)
+    Assert ($locationChanges.Count -eq 1 -and $locationChanges[0].to -eq (Join-Path $newFolder '.governance/state/baseline/store')) 'The proposed locations include unrelated storage.'
+    Assert-Held @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 'relocate'
+    Assert (& $unchanged) 'A relocation without a full pause changed the fixture.'
 
     Vaw @('pause', '-All', '-Id', 'trio') | Out-Null
     $indexBefore = Hash $indexPath
+    $pausedPreview = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder)
+    Assert ($pausedPreview.status -ceq 'preview' -and !$pausedPreview.requiresPauseAll) 'Relocation preview did not reflect the full pause.'
+    if ($IsWindows) {
+        Assert ($pausedPreview.vawToInstallation.pausedSkillLinks.Count -eq 1 -and
+            (LinkTarget $link) -eq (Join-Path $selectionRoot 'paused-skills/trio/package')) 'Paused link missing from relocation plan.'
+    }
     $occupied = Vaw @('relocate', '-Id', 'trio', '-To', $outsideRepo, '-Apply') 11
     Assert ($occupied.status -ceq 'blocked' -and @($occupied.blockers | Where-Object { $_ -match 'already exists' }).Count -eq 1 -and (& $unchanged)) 'An occupied destination was not refused.'
-    if ($IsWindows) {
-        $handle = [IO.File]::Open((Join-Path $folder 'alpha/PROJECT.md'), 'Open', 'Read', 'None')
-        try { $busy = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1 } finally { $handle.Dispose() }
-        Assert ($busy.message -match 'in use' -and (& $unchanged)) "A folder in use was not refused cleanly: $($busy.message)"
-    }
-    $strayMember = Join-Path $folder 'stray-member'
-    New-Item -ItemType Directory -Path $strayMember | Out-Null; FixtureGit $strayMember @('init', '--quiet')
-    $failedMove = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 1
-    Assert ($failedMove.message -match 'restored' -and $failedMove.message -match 'do not bind' -and (& $unchanged)) "A failed relocation was not restored: $($failedMove.message)"
-    Assert ((& git -C $externalWorktree rev-parse --is-inside-work-tree) -eq 'true' -and (& git -C $innerWorktree rev-parse --is-inside-work-tree) -eq 'true') 'A restored relocation left a broken worktree.'
-    Remove-Item -LiteralPath $strayMember -Recurse -Force
-
-    $moved = Vaw @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply')
-    Assert ($moved.status -ceq 'relocated' -and (Test-Path -LiteralPath $newFolder) -and !(Test-Path -LiteralPath $folder)) 'The folder was not moved.'
-    $index = Read-Json $indexPath
-    Assert ($index.activations.trio.activationPath -eq $newActivation -and
-        $index.activations['beta-project'].activationPath -eq (Join-Path $newFolder 'beta/.governance/.local/activation.json') -and
-        (Read-Json $selector).activationPath -eq $newActivation) 'VAW still points to the old folder.'
-    $record = Read-Json $newActivation
-    $locations = Read-Json (Join-Path $newFolder '.local/vaw/locations.json')
-    Assert ($record.workplacePath -eq $newFolder -and $record.infrastructureRoot -eq $vaw -and
-        $record.baseline.LocationsPath -eq (Join-Path $newFolder '.local/vaw/locations.json') -and
-        $locations.locations.store -eq (Join-Path $newFolder '.local/vaw/store') -and $locations.locations.shared -eq $shared) 'The workspace record or its locations were not rewritten, or a path outside it was.'
+    $pausedSelection = Get-HeldFixtureSnapshot $selectionRoot
+    Assert-Held @('relocate', '-Id', 'trio', '-To', $newFolder, '-Apply') 'relocate'
+    Assert-Held @('relocate', '-Undo', '-Id', 'trio') 'Undo-VoidAgentRelocation'
+    Assert ((& $unchanged) -and (Get-HeldFixtureSnapshot $selectionRoot) -ceq $pausedSelection -and
+        (Hash $registration) -ceq $registrationHash) 'A held relocation changed a selection, journal or baseline.'
     $common = [IO.Path]::GetFullPath((& git -C $externalWorktree rev-parse --git-common-dir), $externalWorktree)
-    $inner = Join-Path $newFolder '.local/inner-wt'
-    $innerCommon = [IO.Path]::GetFullPath((& git -C $inner rev-parse --git-common-dir), $inner)
-    Assert ($common -eq (Join-Path $newFolder 'alpha/.git') -and $innerCommon -eq (Join-Path $outsideRepo '.git')) 'A worktree connection was not repaired in both directions.'
-    Assert ((Hash (Join-Path $newFolder '.local/vaw/store/workspaces/alpha-canonical/registration.json')) -ceq $registrationHash) 'An immutable baseline registration was rewritten.'
+    $innerCommon = [IO.Path]::GetFullPath((& git -C $innerWorktree rev-parse --git-common-dir), $innerWorktree)
+    Assert ($common -eq (Join-Path $folder 'alpha/.git') -and $innerCommon -eq (Join-Path $outsideRepo '.git')) 'A held relocation broke the worktrees.'
+    Vaw @('resume', '-Id', 'trio') | Out-Null
+    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'Resume did not restore the original skill link.' }
     $resolved = Vaw @('activation', 'resolve', 'trio')
-    Assert ($resolved.root -eq $newFolder) 'The moved installation does not resolve.'
-    Vaw @('resume', '-Id', 'trio') | Out-Null
-    $movedLink = Join-Path $newFolder 'alpha/.agents/skills'
-    if ($IsWindows) { Assert ((LinkTarget $movedLink) -eq $alphaPackage) 'Resume did not restore the skill link at the new location.' }
-    $movedStatus = Vaw @('installation', 'status', '-InfrastructureRoot', $vaw, '-ActivationPath', $newActivation)
-    Assert ($movedStatus.packages.inventory -ceq 'ok') 'The moved installation lost its package inventory.'
-
-    Vaw @('pause', '-All', '-Id', 'trio') | Out-Null
-    $undone = Vaw @('relocate', '-Undo', '-Id', 'trio')
-    Assert ($undone.status -ceq 'relocation_undone' -and (Test-Path -LiteralPath $folder) -and !(Test-Path -LiteralPath $newFolder) -and
-        (Read-Json $activationPath).workplacePath -eq $folder -and (Read-Json $indexPath).activations.trio.activationPath -eq $activationPath) 'Undo did not move the installation back.'
-    $twice = Vaw @('relocate', '-Undo', '-Id', 'trio') 1
-    Assert ($twice.message -match 'already undid') 'A second undo was not refused.'
-    Vaw @('resume', '-Id', 'trio') | Out-Null
-    if ($IsWindows) { Assert ((LinkTarget $link) -eq $alphaPackage) 'The skill link is wrong after undo and resume.' }
+    Assert ($resolved.root -eq $folder -and (Read-Json $selector).activationPath -eq $activationPath) 'The original installation no longer resolves.'
 
     Write-Output "PASS: $script:count installation command assertions"
 }

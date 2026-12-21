@@ -2,6 +2,7 @@
 param([string]$Entry = (Join-Path $PSScriptRoot '../scripts/workspace-cleanup.ps1'))
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'fixtures/HeldOperations.ps1')
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('vaw-build-output-' + [guid]::NewGuid().ToString('N'))
 $project = Join-Path $fixture 'project'
 $runs = Join-Path $project '.local/runs'
@@ -121,8 +122,12 @@ try {
         identity=$interrupted.record.folderIdentity;sweepId='prior';outputId=$interrupted.record.outputId;createdAt=[DateTimeOffset]::UtcNow}
     [IO.File]::WriteAllText((Join-Path $interrupted.path 'vaw-delete-claim.json'),($claim | ConvertTo-Json))
     Remove-Item -LiteralPath (Join-Path $interrupted.path 'vaw-item.json')
-    $sweep = Run sweep @{}
-    Check (Test-Path $interrupted.path) 'General maintenance resumed a task-specific claim.'
+    $priorState = Get-HeldFixtureSnapshot $fixture
+    $plan = Run plan @{}
+    $pending = @($plan.items | Where-Object path -EQ $interrupted.path)
+    Check ($pending.Count -eq 1 -and 'unfinished_deletion' -cin $pending[0].reasons) 'The plan lost the interrupted output.'
+    $sweep = Run sweep @{} 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.'
+    Check ($sweep.status -ceq 'error' -and (Get-HeldFixtureSnapshot $fixture) -ceq $priorState) 'General maintenance changed the fixture during the hold.'
     Check ((Finish $interrupted).status -ceq 'released' -and (Get-FileHash $final).Hash -ceq $digest) 'Scoped recovery lost the package.'
     $compiled = StartOutput compile @{OutputKind='build';TemporaryOnly=$true}
     & dotnet build $csproj -c Debug --artifacts-path (Join-Path $compiled.path 'artifacts') --nologo | Out-Host

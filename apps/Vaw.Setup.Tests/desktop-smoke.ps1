@@ -37,6 +37,10 @@ if ($Management) {
     if ($seed.resolution.status -ne 'resolved') { throw "Unable to register the test project." }
 }
 $desktop = [Diagnostics.Process]::Start($start)
+# MainWindowHandle can be zero on an isolated desktop. Match only our shell.
+$shellCondition = [Windows.Automation.AndCondition]::new(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $desktop.Id),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'VAW Control Center'))
 
 function Find-Control([string]$Name, [int]$Seconds = 32, $ControlType) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -48,8 +52,8 @@ function Find-Control([string]$Name, [int]$Seconds = 32, $ControlType) {
     do {
         $desktop.Refresh()
         if ($desktop.HasExited) { throw "The app exited: $($desktop.ExitCode)" }
-        if ($desktop.MainWindowHandle -ne 0) {
-            $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+        $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $shellCondition)
+        if ($window) {
             $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
             if ($element -and $element.Current.IsEnabled) { return $element }
         }

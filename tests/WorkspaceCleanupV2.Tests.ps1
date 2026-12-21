@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'fixtures/HeldOperations.ps1')
 
 Import-Module (Join-Path $PSScriptRoot '..\src\VoidAgent.Cleanup\VoidAgent.Cleanup.psm1') -Force
 $script:cleanupScript = Join-Path $PSScriptRoot '..\scripts\workspace-cleanup.ps1'
@@ -225,37 +226,46 @@ try {
     Assert-True (Test-Path -LiteralPath $claimed) 'report mode does not continue an unfinished deletion.'
     Assert-True (Test-Path -LiteralPath $reported.receiptPath) 'A sweep writes a receipt in report mode too.'
 
-    # --- One executor at a time.
-    Write-Policy -Mode 'delete' -Holds @((Join-Path $held 'sdk')) -Adopted $adopted
-    [void][IO.Directory]::CreateDirectory((Join-Path $dataRoot 'cleanup'))
-    $lock = [IO.File]::Open((Join-Path $dataRoot 'cleanup\sweep.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    $blocked = & pwsh -NoProfile -File $script:cleanupScript sweep -PolicyPath $policyPath -DataRoot $dataRoot
-    Assert-Equal 1 $LASTEXITCODE 'A sweep that cannot take the lock fails.'
-    Assert-Equal 'locked' (($blocked -join "`n") | ConvertFrom-Json).status 'The second sweep reports the lock.'
-    Assert-True (Test-Path -LiteralPath $done) 'A locked-out sweep deletes nothing.'
-    $lock.Dispose(); $lock = $null
+    $receipt = Get-Content -Raw -LiteralPath $reported.receiptPath | ConvertFrom-Json
+    Assert-Equal 'report' $receipt.mode 'The receipt records the active mode.'
+    Assert-Equal $reported.items.Count $receipt.outcomes.Count 'Every reported item has a receipt entry.'
+    Assert-Equal 0 @($receipt.outcomes | Where-Object outcome -CNE 'reported').Count 'A report cannot claim a removal.'
 
-    # --- delete mode.
+    # --- A destructive sweep must be denied before lock acquisition, even with contention.
+    Write-Policy -Mode 'delete' -Holds @((Join-Path $held 'sdk')) -Adopted $adopted
+    $holdMessage = 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.'
+    $lockPath = Join-Path $dataRoot 'cleanup\sweep.lock'
+    New-TextFile $lockPath 'existing lock'
+    $before = Get-HeldFixtureSnapshot $testRoot
+    $lock = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $blocked = & pwsh -NoProfile -File $script:cleanupScript sweep -PolicyPath $policyPath -DataRoot $dataRoot
+    Assert-Equal 1 $LASTEXITCODE 'A held sweep must fail.'
+    $errorReport = ($blocked -join "`n") | ConvertFrom-Json
+    Assert-Equal 'error' $errorReport.status 'The CLI must surface the hold.'
+    Assert-Equal $holdMessage $errorReport.message 'The hold precedes lock contention.'
+    $lock.Dispose(); $lock = $null
+    Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $before) 'The blocked CLI sweep changed the fixture.'
+
+    # --- Released uses and expired items are still visible to planning under the hold.
     Remove-VoidAgentCleanupUse -Path $used -UseId $use.useId | Out-Null
-    $swept = Invoke-VoidAgentCleanupSweep @common
-    foreach ($path in @($done, $agentKeep, $linked, $used, $build, $claimed)) { Assert-True (-not (Test-Path -LiteralPath $path)) "'$path' must be removed." }
-    foreach ($path in @($open, $stale, $recent, $ownerKeep, $invalidKeep, $nestedKeep, $held, $unregistered, $gitRun, $junctionRun, $wrongClaim, $claimUse, $oldRun, $otherRun, (Join-Path $local 'vaw'))) {
-        Assert-True (Test-Path -LiteralPath $path) "'$path' must stay."
+    $before = Get-HeldFixtureSnapshot $testRoot
+    $plan = Get-VoidAgentCleanupReport @common
+    foreach ($path in @($done, $agentKeep, $linked, $used, $build, $claimed)) {
+        Assert-Equal 'expire' (Find-ReportItem $plan $path).verdict "Expected an expiration candidate at '$path'."
     }
+    $mismatched = Find-ReportItem $plan $wrongClaim
+    Assert-True ($mismatched.claim.identity -cne $mismatched.identity) 'The report lost a mismatched claim.'
+    Assert-Equal 'in-use' (Find-ReportItem $plan $claimUse).verdict 'An active reader protects an unfinished deletion.'
+    Assert-Throws { Invoke-VoidAgentCleanupSweep @common } $holdMessage 'The hold applies without a competing executor.'
+    Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $before) 'Planning or a refused sweep changed files, claims, links or receipts.'
     Assert-True (Test-Path -LiteralPath (Join-Path $oldRun 'sdk\sdk.json')) 'Adopting a subfolder leaves the rest of the legacy folder.'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'keep.txt')) 'A junction target is never touched.'
-    Assert-True ((Get-Item -LiteralPath $blob).IsReadOnly) 'Removing a link leaves the shared blob read-only.'
-    Assert-Equal ('b' * 4096) ([IO.File]::ReadAllText($blob)) 'Removing a link leaves the blob bytes intact.'
+    Assert-True ((Get-Item -LiteralPath $blob).IsReadOnly) 'The shared blob must stay read-only.'
+    Assert-Equal ('b' * 4096) ([IO.File]::ReadAllText($blob)) 'The shared blob bytes must stay intact.'
     Assert-True ([IO.File]::Exists((Join-Path $claimUse 'vaw-use-0123456789abcdef0123456789abcdef.json'))) 'A sweep never deletes a use file.'
-    Assert-Equal 'removed' (Find-ReportItem $swept $done).sweepOutcome 'An expired item is removed.'
-    Assert-Equal 'resumed' (Find-ReportItem $swept $claimed).sweepOutcome 'A matching claim is resumed.'
-    Assert-True ((Find-ReportItem $swept $wrongClaim).sweepOutcome -like 'stopped: claim_identity_mismatch*') 'A claim for another identity is never resumed.'
-    Assert-True ((Find-ReportItem $swept $claimUse).sweepOutcome -like 'stopped: in-use*') 'A declared use stops an unfinished deletion.'
-    $receipt = Get-Content -Raw -LiteralPath $swept.receiptPath | ConvertFrom-Json
-    Assert-Equal 'delete' $receipt.mode 'The receipt records the mode.'
-    Assert-True (@($receipt.outcomes | Where-Object { $_.outcome -ceq 'removed' }).Count -ge 5) 'The receipt lists every removal.'
 
-    # --- A consumed adoption never reaches a recreated folder.
+    # --- Replace the directory within this fixture without invoking a destructive sweep.
+    [IO.Directory]::Move($build, (Join-Path $oldRun 'previous-build'))
     New-TextFile (Join-Path $build 'new.bin') 'recreated'
     $after = Get-VoidAgentCleanupReport @common
     $status = @{}; foreach ($entry in $after.adoptedEntries) { $status[$entry.path] = $entry.status }

@@ -144,10 +144,14 @@ try {
     if (Test-Path -LiteralPath $versionPath -PathType Leaf) { $treeVersion = [string](ReadJson $versionPath).version }
     if ($null -eq $treeVersion) { Issue 'tree_version_unreadable' 'warning' 'The active root has no readable version.json.' }
     elseif ($treeVersion -cne [string]$act.platformVersion) {
-        if ((Get-Command Get-VawGenerationContext -ErrorAction SilentlyContinue) -and
-            (Get-VawGenerationContext $activeRoot).inspectionOnly) {
+        # Only a known version mismatch is a reportable selection error. Bad
+        # pointers, ambiguous storage and invalid inventories must still fail.
+        if (Get-Command Get-VawGenerationContext -ErrorAction SilentlyContinue) {
+            try { $inspectionOnly = (Get-VawGenerationContext $activeRoot).inspectionOnly }
+            catch { if ($_.FullyQualifiedErrorId -cne 'UnsupportedVawGeneration') { throw } }
+        }
+        if ($inspectionOnly) {
             $null = Test-VawGenerationInventory $activeRoot $act
-            $inspectionOnly = $true
             Issue 'generation_inspection_only' 'warning' 'The host can inspect the pinned generation. Keep its original runtime and state together for return.'
         } else { Issue 'tree_version_differs' 'error' 'The host cannot use this platform selection.' }
     }

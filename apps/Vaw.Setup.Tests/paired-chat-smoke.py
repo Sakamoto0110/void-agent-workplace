@@ -49,6 +49,7 @@ return child.ExitCode;
 DRIVER = r"""
 param([string]$Assembly,[string]$Bridge,[string]$Title,[string]$Action='launch')
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $dir=Split-Path -Parent $Assembly
 $env:PATH="$dir;$dir\runtimes\win-x64\native;$env:PATH"
 $assemblyFile=[Reflection.Assembly]::LoadFrom($Assembly)
@@ -67,7 +68,7 @@ $entry=$launcher.GetMethod('LaunchAsync',[Reflection.BindingFlags]'Public,NonPub
 $launch=$launcher.GetMethod('LaunchCoreAsync',[Reflection.BindingFlags]'Public,NonPublic,Static')
 $stop=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(75))
 $workspaceStart=[bool](Test-Path -LiteralPath "$PSScriptRoot\workspace-start")
-$values=[object[]]@($runtime,'test',$owner,[string[]]@($engine,$editor),$engine,$editor,$Title,$false,30,
+$values=[object[]]@($store,'test',$owner,[string[]]@($engine,$editor),$engine,$editor,$Title,$false,30,
     "$PSScriptRoot\clients\codex.exe","$PSScriptRoot\clients\claude.exe",$Bridge,$stop.Token,$true,$workspaceStart,$null)
 if ($workspaceStart) {
     try { $null=$entry.Invoke($null,$values); throw 'Missing environment accepted' }

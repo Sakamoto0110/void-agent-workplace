@@ -115,8 +115,14 @@ try {
     Assert-Equal 11 $s.Exit 'Missing reference exit.'; Assert-True (Has-Issue $s.Json 'reference_missing') 'reference_missing issue.'
     Assert-Equal 1 $s.Json.references.missing 'Missing reference counted once (same path, two keys).'
     $f = New-Fixture 'ver'; Set-Content -LiteralPath (Join-Path $f.Root 'version.json') -Value '{"version":"9.9.9.9"}'
+    $before = Get-TreeFingerprint $f.Root
     $s = Get-Status $f
     Assert-Equal 11 $s.Exit 'Version mismatch exit.'; Assert-True (Has-Issue $s.Json 'tree_version_differs') 'tree_version_differs issue.'
+    Assert-Equal 'error' $s.Json.status 'Version mismatch status.'
+    Assert-Equal $false $s.Json.inspectionOnly 'Unsupported version cannot grant inspection.'
+    Assert-Equal '9.9.9.9' $s.Json.tree.version 'Host version.'
+    Assert-Equal '1.2.3.4' $s.Json.platform 'Selected version.'
+    Assert-Equal $before (Get-TreeFingerprint $f.Root) 'Version check changed the selection.'
 
     # 4. registry mirrors
     $f = New-Fixture 'mir'; Set-Content -LiteralPath $f.M2 -Value '{"bindings":[1]}'
@@ -149,7 +155,8 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $bare 'scripts') | Out-Null
     Copy-Item -LiteralPath $statusScript -Destination (Join-Path $bare 'scripts\installation.ps1')
     Set-Content -LiteralPath (Join-Path $bare 'version.json') -Value '{"version":"1.2.3.4"}'
-    $r = Invoke-Script (Join-Path $bare 'scripts\installation.ps1') @('-Action', 'status'); $j = $r.Text | ConvertFrom-Json -AsHashtable
+    # A test temp directory can itself be nested under a configured installation.
+    $r = Invoke-Script (Join-Path $bare 'scripts\installation.ps1') @('-Action', 'status', '-InfrastructureRoot', $bare); $j = $r.Text | ConvertFrom-Json -AsHashtable
     Assert-Equal 4 $r.Exit 'Unconfigured exit.'; Assert-Equal 'unconfigured' $j.status 'Unconfigured status.'
 
     # 7. the launcher routes to it and rejects foreign parameters

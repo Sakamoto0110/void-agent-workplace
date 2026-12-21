@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $package = (Get-Item -LiteralPath $PackageRoot).FullName
 $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $package 'Vaw.Setup.exe'))
@@ -45,14 +46,17 @@ function Wait-Control([string]$Window, [string]$Name, [switch]$ById, [string]$Te
         $typeCondition = $conditionType::new($automation::ControlTypeProperty, $ControlType)
         $condition = [Windows.Automation.AndCondition]::new($condition, $typeCondition)
     }
-    $until = [DateTimeOffset]::UtcNow.AddSeconds(28)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
+        if ([IO.File]::Exists("$ReadyPath.cancel")) { throw 'Diagnostics driver stopped.' }
         if ($desktop.HasExited) { throw "The desktop app exited before '$Name' was observed." }
         $root = Read-Window $Window
         if ($root) {
             try {
                 $control = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
                 if ($control -and $control.Current.IsEnabled -and (!$Text -or $control.Current.Name -eq $Text)) {
+                    # Only completed steps refresh the driver's inactivity deadline.
+                    [IO.File]::WriteAllText("$ReadyPath.progress", $Name)
                     return $control
                 }
             } catch [Windows.Automation.ElementNotAvailableException] {
@@ -60,7 +64,7 @@ function Wait-Control([string]$Window, [string]$Name, [switch]$ById, [string]$Te
             }
         }
         Start-Sleep -Milliseconds 220
-    } until ([DateTimeOffset]::UtcNow -ge $until)
+    } until ($timer.Elapsed.TotalSeconds -ge 28)
     throw "Could not observe '$Name' with text '$Text' in '$Window'."
 }
 
@@ -95,10 +99,14 @@ try {
             GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         (Wait-Control $bridge 'Link and test selected chat' -ControlType ([Windows.Automation.ControlType]::Button)).
             GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'ACK confirmed')
-        [void](Wait-Control $bridge 'TraceOrigin' -ById -Text 'VAW Setup')
+        # Separate invitation delivery from the peer response, as for the second ping.
+        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Waiting for read')
         $field = Wait-Control $bridge 'Selected request ID'
         $first = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+        [IO.File]::WriteAllText("$ReadyPath.initial", $first)
+        [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'ACK confirmed')
+        [void](Wait-Control $bridge 'TraceOrigin' -ById -Text 'VAW Setup')
+        Assert-SelectedRequest $bridge $first
         (Wait-Control $bridge 'Send ping' -ControlType ([Windows.Automation.ControlType]::Button)).
             GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         [void](Wait-Control $bridge 'TraceStatus' -ById -Text 'Waiting for read')

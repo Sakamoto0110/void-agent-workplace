@@ -58,7 +58,9 @@ function Get-VawGenerationContext([string]$Root) {
     if (!$version -or !$context.selectedVersion) { throw 'Missing host or selected platform version.' }
     if ($version -ceq $context.selectedVersion) { return $context }
     if ($version -cne '0.17.0.0' -or $context.selectedVersion -cne '0.16.0.0') {
-        throw 'Unsupported host and selected platform versions.'
+        throw [Management.Automation.ErrorRecord]::new(
+            [NotSupportedException]::new('Unsupported host and selected platform versions.'),
+            'UnsupportedVawGeneration', [Management.Automation.ErrorCategory]::InvalidData, $Root)
     }
     if (![string]::Equals($active['infrastructureRoot'],[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root)),[StringComparison]::OrdinalIgnoreCase) -or
         ![string]::Equals($file,(Join-Path (Get-VawProjectState $active.workplacePath) 'activation.json'),[StringComparison]::OrdinalIgnoreCase)) {

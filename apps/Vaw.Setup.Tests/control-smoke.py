@@ -86,8 +86,10 @@ def exercise(package, folder):
     own = request("policy", id=project_id, apply=True, token=own["token"], rules=["protectPackages"])
     assert set(own["effective"]) == {"protectRemoval", "protectPackages"}
     request("activate-project", **intent, replace=True, error=True)
-    preview = request("removal", id=project_id, apply=False)
-    request("removal", id=project_id, apply=True, token=preview["previewToken"], error=True)
+    removal = dict(id=project_id, path=str(project), purge=False)
+    preview = request("removal", **removal, apply=False)
+    denied = request("removal", **removal, apply=True, confirmed=True, token=preview["previewToken"], error=True)
+    assert "Owner policy protects this installation against removal" in denied["message"], denied
     own = request("policy", id=project_id, apply=True, token=own["token"], rules=["readOnly"])
     assert request("discover", path=str(project))["status"] == "selection_blocked"
     own = request("policy", id=project_id, apply=True, token=own["token"], rules=[])
