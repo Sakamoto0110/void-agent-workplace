@@ -16,6 +16,8 @@ $assembly = [Reflection.Assembly]::LoadFrom($AssemblyPath)
 $app = [Vaw.Setup.App]::new()
 $app.InitializeComponent()
 $window = [Vaw.Setup.MainWindow]::new()
+. "$PSScriptRoot/ControlCenter.ps1"
+Wait-ControlCenterPage $window
 $type = $window.GetType()
 $flags = [Reflection.BindingFlags]'NonPublic,Instance'
 $rows = $assembly.GetType('Vaw.Setup.Installation')

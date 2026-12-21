@@ -9,10 +9,11 @@ public static class Admin
 {
     public static int Run(string[] args)
     {
-        Wire.Require(args.Length == 5 && args[2] == "lab-admin" && args[3] is "test-1" or "-",
+        Wire.Require(args.Length == 5 && System.Text.RegularExpressions.Regex.IsMatch(
+            args[2], @"\Alab-admin-[a-z0-9][a-z0-9-]{0,53}\z") && args[3] is "test-1" or "-",
             "Unknown test registration.");
         var verb = args[1];
-        var s = new Store(@"V:\Recovery\campaigns\lab-admin\B06");
+        var s = new Store($@"V:\Recovery\campaigns\{args[2]}\B06");
         var policy = s.Read<Policy>("policy.json");
         var request = s.Read<Request>("request.json");
         var journal = new Journal(s,Fixture.Scope,request.Key);

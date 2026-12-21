@@ -1,0 +1,164 @@
+[
+  {
+    "id": "connect-en",
+    "pair": "connect",
+    "language": "en",
+    "kind": "identifier",
+    "query": "Where is the MCP tool bridge_connect declared?",
+    "path": "apps/Vaw.Bridge/Program.cs",
+    "heading": "bridge_connect"
+  },
+  {
+    "id": "connect-pt",
+    "pair": "connect",
+    "language": "pt",
+    "kind": "identifier",
+    "query": "Onde está declarada a ferramenta MCP bridge_connect?",
+    "path": "apps/Vaw.Bridge/Program.cs",
+    "heading": "bridge_connect"
+  },
+  {
+    "id": "contract-en",
+    "pair": "contract",
+    "language": "en",
+    "kind": "identifier",
+    "query": "Where is the contract for deployment/1?",
+    "path": "contracts/deployment/deployment.md",
+    "heading": "Deployment 1"
+  },
+  {
+    "id": "contract-pt",
+    "pair": "contract",
+    "language": "pt",
+    "kind": "identifier",
+    "query": "Onde está o contrato de deployment/1?",
+    "path": "contracts/deployment/deployment.md",
+    "heading": "Deployment 1"
+  },
+  {
+    "id": "reserved-en",
+    "pair": "reserved",
+    "language": "en",
+    "kind": "identifier",
+    "query": "What did the rewrite plan reserve deployment/2 for?",
+    "path": "docs/deployment-1-plan.md",
+    "heading": "3. Scope of the rewrite"
+  },
+  {
+    "id": "reserved-pt",
+    "pair": "reserved",
+    "language": "pt",
+    "kind": "identifier",
+    "query": "Para que o plano de reescrita reservou deployment/2?",
+    "path": "docs/deployment-1-plan.md",
+    "heading": "3. Scope of the rewrite"
+  },
+  {
+    "id": "interval-en",
+    "pair": "interval",
+    "language": "en",
+    "kind": "identifier",
+    "query": "What range does the deployment policy schema allow for ciWaitSeconds?",
+    "path": "schemas/platform/deployment-policy.schema.json",
+    "heading": "/$defs/ciWaitSeconds"
+  },
+  {
+    "id": "interval-pt",
+    "pair": "interval",
+    "language": "pt",
+    "kind": "identifier",
+    "query": "Qual é o intervalo permitido para ciWaitSeconds no schema da política de deployment?",
+    "path": "schemas/platform/deployment-policy.schema.json",
+    "heading": "/$defs/ciWaitSeconds"
+  },
+  {
+    "id": "participant-en",
+    "pair": "participant",
+    "language": "en",
+    "kind": "literal",
+    "query": "What does \"Paired only\" mean in Bridge?",
+    "path": "docs/bridge-listening.md",
+    "heading": "Read the participant status"
+  },
+  {
+    "id": "participant-pt",
+    "pair": "participant",
+    "language": "pt",
+    "kind": "literal",
+    "query": "O que significa \"Paired only\" na Bridge?",
+    "path": "docs/bridge-listening.md",
+    "heading": "Read the participant status"
+  },
+  {
+    "id": "checks-en",
+    "pair": "checks",
+    "language": "en",
+    "kind": "literal",
+    "query": "What are the default timeouts in the \"CI wait policy\"?",
+    "path": "contracts/deployment/deployment.md",
+    "heading": "CI wait policy"
+  },
+  {
+    "id": "checks-pt",
+    "pair": "checks",
+    "language": "pt",
+    "kind": "literal",
+    "query": "Quais são os tempos limite padrão na seção \"CI wait policy\"?",
+    "path": "contracts/deployment/deployment.md",
+    "heading": "CI wait policy"
+  },
+  {
+    "id": "freeze-en",
+    "pair": "freeze",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "Why did the owner suspend campaigns without a confirmed incident?",
+    "path": "contracts/campaigns/campaign-contract.md",
+    "heading": "Owner rationale clarified on 2026-11-13"
+  },
+  {
+    "id": "freeze-pt",
+    "pair": "freeze",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Por que o dono suspendeu as campanhas mesmo sem um incidente confirmado?",
+    "path": "contracts/campaigns/campaign-contract.md",
+    "heading": "Owner rationale clarified on 2026-11-13"
+  },
+  {
+    "id": "artifacts-en",
+    "pair": "artifacts",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "Why did the release rehearsal compare rebuilt packages when the source files were identical?",
+    "path": "docs/deployment-1-qualification.md",
+    "heading": "Why a matching Git tree was insufficient"
+  },
+  {
+    "id": "artifacts-pt",
+    "pair": "artifacts",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Por que o ensaio de publicação comparou os pacotes recompilados se os arquivos fonte eram idênticos?",
+    "path": "docs/deployment-1-qualification.md",
+    "heading": "Why a matching Git tree was insufficient"
+  },
+  {
+    "id": "authors-en",
+    "pair": "authors",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "Which documentation design did VAW approve so authors can update a decision once for both people and agents?",
+    "path": "docs/ROADMAP.md",
+    "heading": "Documentation policy"
+  },
+  {
+    "id": "authors-pt",
+    "pair": "authors",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Que modelo de documentação o VAW aprovou para que o autor atualize uma decisão só uma vez para pessoas e agentes?",
+    "path": "docs/ROADMAP.md",
+    "heading": "Documentation policy"
+  }
+]

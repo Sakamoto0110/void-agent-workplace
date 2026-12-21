@@ -34,7 +34,7 @@ To build from a terminal, run the same script from the root of the clone.
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build.ps1
 ```
 
-Open **`tools\Vaw.Setup.exe`** when the build finishes. The script also
+Open **`tools\Vaw.Setup.exe`** to launch VAW Control Center. The script also
 installs the MCP Bridge and the deployment host. It verifies a portable
 PowerShell 7 for Setup and uses an available .NET 10 SDK. Missing dependencies
 are downloaded into the clone and checked against pinned hashes. The first
@@ -342,13 +342,13 @@ Suggested defaults remain pending until the owner chooses them.
 
 ## Desktop setup
 
-[VAW Setup](apps/Vaw.Setup/README.md) is a portable Windows client for discovering
+[VAW Control Center](apps/Vaw.Setup/README.md) is a portable Windows client for discovering
 and managing VAW project and workspace installations. It includes optional Git
 inventory, artifact reports, and a local MCP bridge for paired Codex and Claude
 conversations.
 
 Git excludes installed binaries. [Build the tools](#build-the-windows-tools)
-for use in this checkout or [package Setup separately](apps/Vaw.Setup/README.md#build)
+for use in this checkout or [package Control Center separately](apps/Vaw.Setup/README.md#build)
 for a portable distribution.
 
 ## Repository layout

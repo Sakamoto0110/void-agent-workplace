@@ -4,9 +4,9 @@ $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 foreach ($module in 'Workplace','Adapters','Baseline') {
     Import-Module (Join-Path $root "src/VoidAgent.$module/VoidAgent.$module.psm1")
 }
-# Qualification creates Git worktrees under the deployment state directory.
-# Keep the fixture prefix short enough for Git for Windows.
-$fixture = Join-Path $root ('.local/tests/deploy-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
+. (Join-Path $PSScriptRoot 'fixtures/HeldOperations.ps1')
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
+$fixture = Join-Path $tempRoot ('vaw-deploy-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
 $workplace = Join-Path $fixture 'workplace'
 $policyRoot = Join-Path $workplace '.governance'
 $profiles = Join-Path $fixture 'profiles'
@@ -39,11 +39,11 @@ function Run([string]$Caller,[string]$Entry,[string[]]$Arguments) {
         return @{exit=$LASTEXITCODE;data=(($result -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable)}
     } finally { Pop-Location }
 }
-function Provider([string]$Name,[hashtable]$Changes) {
-    $path = Join-Path $fixture "$Name.provider.json"
-    $record = ReadJson $path
-    foreach ($key in $Changes.Keys) { $record[$key] = $Changes[$key] }
-    WriteJson $path $record
+function Assert-Held([string]$Caller,[string]$Entry,[string[]]$Arguments) {
+    $blocked = Run $Caller $Entry $Arguments
+    Assert ($blocked.exit -eq 1 -and $blocked.data.status -ceq 'error' -and
+        $blocked.data.message -ceq 'Workspace deployment mutations are held by the owner.') (
+        "Expected the owner hold for '$($Arguments[1])'. Got: " + ($blocked.data | ConvertTo-Json))
 }
 
 $old = @{}
@@ -173,7 +173,7 @@ try {
                 WorkplaceId='fixture'; WorkplacesPath=$definitions; BindingsPath=$bindings
             }
             Install-VoidAgentProfileAdapter @install | Out-Null
-            # Use a fixture-owned freeze marker, independent of the live installation.
+            # Keep the runtime locator independent of the user's installation.
             $locator = Join-Path $destination 'project-binding/runtime.json'
             $fixtureRuntime = ReadJson $locator
             $fixtureRuntime.sourceRoot = Join-Path $fixture 'installation'
@@ -201,122 +201,72 @@ try {
     )}
     $argsRun = @('deploy','run','-ActivationPath',$activationPath,'-RequestPath',$requestPath)
     $deployRoot = Join-Path $workplace '.local/vaw/workspace-deployments'
-    foreach ($agent in 'claude','codex') {
-        $entry = Join-Path $packages["engine/$agent"] 'project-binding/vaw.ps1'
-        $noOp = Run $members.consumer.root $entry ($argsRun + @('-RepositoryPath',$members.engine.root))
-        Assert ($noOp.exit -eq 0 -and $noOp.data.status -eq 'no_op' -and $noOp.data.expectedProject -eq 'engine') (
-            "Wrong-member request was not a no-op: " + ($noOp.data | ConvertTo-Json))
-        Assert (!(Test-Path -LiteralPath $deployRoot)) 'No-op created deployment state.'
-    }
     $entry = Join-Path $packages['engine/codex'] 'project-binding/vaw.ps1'
     $entryClaude = Join-Path $packages['engine/claude'] 'project-binding/vaw.ps1'
     $caller = $members.engine.root
     $argsPlan = @('deploy','cleanup-plan','-ActivationPath',$activationPath,'-DeploymentId','combined-release')
-    $legacyFreeze = Join-Path $fixture 'installation/policies/frozen-capabilities/worktree-closure'
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $legacyFreeze)) | Out-Null
-    [IO.File]::WriteAllText($legacyFreeze,'Fixture freeze for the retired capability')
     $argsStatus = @('deploy','status','-ActivationPath',$activationPath)
-    $initialStatus = Run $caller $entry $argsStatus
-    Assert ($initialStatus.exit -eq 0 -and !$initialStatus.data.deploymentHeld -and $initialStatus.data.worktreeClosureFrozen) 'The legacy marker incorrectly held deployment.'
+    $heldStatus = Run $caller $entry $argsStatus
+    Assert ($heldStatus.exit -eq 0 -and $heldStatus.data.status -ceq 'held' -and $heldStatus.data.deploymentHeld -and
+        $heldStatus.data.worktreeClosureFrozen -and !$heldStatus.data.missing.Count) 'The status route did not report both protections.'
     $empty = Run $caller $entry $argsPlan
     Assert ($empty.exit -eq 0 -and $empty.data.status -ceq 'not_started' -and !(Test-Path -LiteralPath $deployRoot)) 'An empty plan created deployment state.'
+
+    # The legacy hold precedes caller, repository override and request validation.
     $legacyPath = Join-Path $fixture 'legacy.json'
     $legacy = ReadJson $requestPath
     $legacy.Remove('sourceMode')
     $legacy.projects[0]['task'] = 'legacy-task'
     WriteJson $legacyPath $legacy
-    $refused = Run $caller $entry @('deploy','run','-ActivationPath',$activationPath,'-RequestPath',$legacyPath)
-    Assert ($refused.exit -ne 0 -and !(Test-Path -LiteralPath $deployRoot)) 'Legacy worktree request opened a deployment.'
-    $blocker = Join-Path $fixture 'qualification-fails'
-    [IO.File]::WriteAllText($blocker,'fail')
-    $failed = Run $caller $entry $argsRun
-    Assert ($failed.data.phase -eq 'qualification' -and $failed.data.failure -match 'handler failed') (
-        "Expected pre-PR qualification failure: " + ($failed.data | ConvertTo-Json -Depth 12))
-    Assert ((ReadJson (Join-Path $fixture 'engine.provider.json')).pulls.Count -eq 0) 'Failed qualification opened a PR.'
-    [IO.File]::Delete($blocker)
-    Provider consumer @{deleteBranchOnMerge=$true}
-    $unsafe = Run $caller $entry $argsRun
-    Assert ($unsafe.data.phase -eq 'delivery' -and $unsafe.data.failure -match 'Automatic branch deletion' -and
-        @(Invoke-FixtureGit (Join-Path $fixture 'engine.git') @('branch','--list','feat/deliver-engine')).Count -eq 0) (
-        'Automatic provider branch deletion must block the entire batch before push.')
-    Provider consumer @{deleteBranchOnMerge=$false}
-    Provider engine @{check='success';loseCreate=$true}
-    $lost = Run $caller $entryClaude $argsRun
-    Assert ($lost.data.phase -eq 'delivery' -and $lost.data.failure -match 'lost create response') (
-        "Expected lost creation response: " + ($lost.data | ConvertTo-Json -Depth 12))
-    Provider engine @{loseCreate=$false}
-    $red = Run $caller $entry $argsRun
-    Assert ($red.data.phase -eq 'integration' -and $red.data.pending.consumer -eq 'checks_not_passed') (
-        "Expected batch CI gate: " + ($red.data | ConvertTo-Json -Depth 12))
-    Assert ((Invoke-FixtureGit (Join-Path $fixture 'engine.git') @('rev-parse','main')) -eq $members.engine.base) 'First merge occurred before all checks passed.'
-    $staleProof = $red.data.candidate.evidence[0].path
-    [IO.File]::AppendAllText($staleProof,'stale artifact')
-    $stale = Run $caller $entry $argsRun
-    Assert ($stale.data.phase -eq 'integration' -and $stale.data.failure -match 'evidence changed') 'Changed package evidence did not invalidate delivery.'
-    $refreshed = Run $caller $entry (@('deploy','requalify') + $argsRun[2..($argsRun.Count-1)])
-    Assert ($refreshed.data.phase -eq 'integration' -and $refreshed.data.pending.consumer -eq 'checks_not_passed' -and
-        $refreshed.data.candidate.receipt -cne $red.data.candidate.receipt) 'Explicit requalification did not replace stale evidence.'
-    Provider engine @{loseMerge=$true}
-    Provider consumer @{check='success';denyMerge=$true}
-    $partial = Run $caller $entry $argsRun
-    Assert ($partial.data.phase -eq 'integration' -and $partial.data.failure -match 'lost merge response') 'Expected a lost merge response.'
-    $denied = Run $caller $entry $argsRun
-    Assert ($denied.data.projects.engine.mergeCommit -and !$denied.data.projects.consumer.mergeCommit) 'Partial merge was not reconciled.'
-    Assert ((Get-VoidAgentBaseline @baseline).generation -eq 1) 'Partial merge changed the baseline.'
+    $before = Get-HeldFixtureSnapshot $fixture
+    foreach ($route in $entry,$entryClaude) {
+        Assert-Held $members.consumer.root $route ($argsRun + @('-RepositoryPath',$caller))
+        Assert-Held $caller $route @('deploy','run','-ActivationPath',$activationPath,'-RequestPath',$legacyPath)
+        Assert-Held $caller $route $argsRun
+    }
+    Assert (!(Test-Path -LiteralPath $deployRoot) -and (Get-HeldFixtureSnapshot $fixture) -ceq $before) 'A rejected request changed the fixture.'
+
+    # Seed historical records directly. Mutating delivery scenarios belong to deployment/1.
+    $stateFile = Join-Path $deployRoot 'combined-release/state.json'
+    $record = @{
+        contractId='void.workspace-deployment/1'; id='combined-release'; workspaceId='fixture'
+        policySha256=(Pin (Join-Path $policyRoot 'deployment.json')).sha256
+        status='incomplete'; phase='integration'; projects=@{}
+    }
+    WriteJson $stateFile $record
+    $oldPlan = Run $caller $entry $argsPlan
+    Assert ($oldPlan.exit -eq 0 -and $oldPlan.data.reason -ceq 'legacy_record' -and !$oldPlan.data.projects.Count) 'A legacy record opened closing review.'
+    $record.sourceMode = 'reconciled-branch'
+    WriteJson $stateFile $record
     $partialPlan = Run $caller $entry $argsPlan
     Assert ($partialPlan.exit -eq 0 -and $partialPlan.data.status -ceq 'held' -and
         $partialPlan.data.reason -ceq 'deployment_not_completed' -and !$partialPlan.data.projects.Count) 'A partial deployment opened closing review.'
-    Provider consumer @{denyMerge=$false}
-    $dirtyPath = Join-Path $members.consumer.root 'PROJECT.md'
-    $original = [IO.File]::ReadAllBytes($dirtyPath)
-    [IO.File]::AppendAllText($dirtyPath,'concurrent local edit')
-    $held = Run $caller $entry $argsRun
-    Assert ($held.data.phase -eq 'synchronization' -and $held.data.failure -match 'dirty' -and
-        (Get-VoidAgentBaseline @baseline).generation -eq 1) 'A dirty primary checkout failed to hold cutover.'
-    Assert ([IO.File]::ReadAllText($dirtyPath).EndsWith('concurrent local edit')) 'Synchronization rewrote a local edit.'
-    [IO.File]::WriteAllBytes($dirtyPath,$original)
-    $pendingApproval = Run $caller $entry $argsRun
-    Assert ($pendingApproval.data.phase -eq 'approval' -and $pendingApproval.data.integrated.snapshotId) (
-        "Expected an integrated snapshot awaiting exact approval: " + ($pendingApproval.data | ConvertTo-Json -Depth 12))
-    $target = $pendingApproval.data.integrated.snapshotId
-    Approve-VoidAgentBaseline @baseline -SnapshotId $target -ApprovalReference $approval | Out-Null
-    $lostCutover = Join-Path $fixture 'lose-cutover'
-    [IO.File]::WriteAllText($lostCutover,'lose response')
-    $cutover = Run $caller $entry $argsRun
-    Assert ($cutover.data.phase -eq 'cutover_pending' -and (Get-VoidAgentBaseline @baseline).generation -eq 1) 'Unconfirmed cutover changed the baseline.'
-    $adoptionBlock = Join-Path $fixture 'adoption-blocked'
-    [IO.File]::WriteAllText($adoptionBlock,'block')
-    $propagating = Run $caller $entryClaude $argsRun
-    Assert ($propagating.data.phase -eq 'propagation' -and $propagating.data.status -eq 'incomplete' -and (Get-VoidAgentBaseline @baseline).generation -eq 2) (
-        "Expected promotion with incomplete adoption: " + ($propagating.data | ConvertTo-Json -Depth 12))
-    [IO.File]::Delete($adoptionBlock)
-    $completed = Run $caller $entry $argsRun
-    Assert ($completed.exit -eq 0 -and $completed.data.status -eq 'completed') (
-        "Expected completed deployment: " + ($completed.data | ConvertTo-Json -Depth 12))
-    $current = Get-VoidAgentBaseline @baseline
-    Assert ($current.snapshotId -eq $target -and $current.generation -eq 2 -and $current.propagation -eq 'fully-adopted') 'Unexpected final baseline.'
+
     foreach ($name in $members.Keys) {
         $member = $members[$name]
-        $observed = Invoke-FixtureGit $member.root @('rev-parse','HEAD')
-        Assert ($observed -eq (Invoke-FixtureGit (Join-Path $fixture "$name.git") @('rev-parse','main'))) "Local and remote base differ for '$name'."
-        Assert ((Test-Path -LiteralPath $member.tree) -eq ($name -eq 'engine')) "Deployment changed the task checkout for '$name'."
-        $ref = "refs/heads/feat/deliver-$name"
-        Assert ((Invoke-FixtureGit $member.root @('rev-parse','--verify',$ref)) -eq $member.head) "Deployment changed the local topic for '$name'."
-        Assert ((Invoke-FixtureGit (Join-Path $fixture "$name.git") @('rev-parse','--verify',$ref)) -eq $member.head) "Deployment changed the remote topic for '$name'."
-        Assert ((ReadJson (Join-Path $fixture "$name.provider.json")).pulls.Count -eq 1) 'Retry duplicated PR creation.'
+        $topic = "feat/deliver-$name"
+        $bare = Join-Path $fixture "$name.git"
+        # The synthetic remote main and topic both point at a fast-forward merge.
+        Invoke-FixtureGit $member.root @('push',$bare,"refs/heads/$topic","$($member.head):refs/heads/main") | Out-Null
+        WriteJson (Join-Path $fixture "$name.provider.json") @{pulls=@(@{
+            number=1; state='MERGED'; isCrossRepository=$false; headRefName=$topic
+            baseRefName='main'; headRefOid=$member.head; mergeCommit=@{oid=$member.head}
+        })}
+        $record.projects[$name] = @{topic=$true; branch=$topic; head=$member.head; pr=1; mergeCommit=$member.head}
     }
-    $again = Run $caller $entryClaude $argsRun
-    Assert ($again.data.status -eq 'completed' -and (Get-VoidAgentBaseline @baseline).generation -eq 2) 'Replay advanced baseline a second time.'
-    $hold = Join-Path $fixture 'installation/policies/frozen-capabilities/workspace-deployment'
-    [IO.File]::WriteAllText($hold,'Fixture owner hold on deployment')
-    $stateFile = Join-Path $deployRoot 'combined-release/state.json'
+    $record.status = $record.phase = 'completed'
+    WriteJson $stateFile $record
     $beforePlan = (Pin $stateFile).sha256
+    $before = Get-HeldFixtureSnapshot $fixture
     foreach ($action in 'run','requalify','cancel') {
-        $blocked = Run $caller $entry (@('deploy',$action) + $argsRun[2..($argsRun.Count-1)])
-        Assert ($blocked.exit -ne 0 -and $blocked.data.message -match 'held by the owner') "Deployment action '$action' ran during the hold."
+        Assert-Held $caller $entry (@('deploy',$action,'-ActivationPath',$activationPath,'-RequestPath',$requestPath))
     }
-    $heldStatus = Run $caller $entry $argsStatus
-    Assert ($heldStatus.exit -eq 0 -and $heldStatus.data.status -ceq 'held' -and $heldStatus.data.deploymentHeld) 'The status route did not report the deployment hold.'
+    Assert ((Get-HeldFixtureSnapshot $fixture) -ceq $before) 'The held route rewrote a historical record, repository or baseline.'
+    $current = Get-VoidAgentBaseline @baseline
+    Assert ($current.generation -eq 1 -and $current.snapshotId -ceq $initial) 'Held deployment changed the active fixture baseline.'
+    $history = Run $caller $entry ($argsStatus + @('-DeploymentId','combined-release'))
+    Assert ($history.exit -eq 0 -and $history.data.status -ceq 'completed' -and
+        $history.data.projects.engine.head -ceq $members.engine.head) 'The historical deployment is no longer readable.'
     $plan = Run $caller $entryClaude $argsPlan
     Assert ($plan.exit -eq 0 -and $plan.data.status -ceq 'report' -and $plan.data.deploymentHeld -and $plan.data.worktreeClosureFrozen) (
         'The installed cleanup plan could not report under the hold: ' + ($plan.data | ConvertTo-Json -Depth 12))
@@ -342,7 +292,19 @@ try {
     Assert ($resumedWork.exit -eq 0 -and $observedConsumer.localBranch.reason -ceq 'checked_out' -and
         $observedConsumer.worktrees[0].gitState -ceq 'blocked' -and $observedConsumer.worktrees[0].reason -match 'dirty') (
         'The plan missed a dirty worktree registered after deployment.')
-    Write-Output "Workspace deployment passed $count assertions. Evidence: $fixture"
+    Assert ((Pin $stateFile).sha256 -ceq $beforePlan -and
+        [IO.File]::ReadAllText((Join-Path $resumedWorktree 'uncommitted.txt')) -ceq 'Work resumed after deployment') 'Review changed history or uncommitted work.'
+    Write-Output "PASS: $count frozen legacy deployment and read-only inspection assertions"
 } finally {
     foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name,$old[$name]) }
+    if (Test-Path -LiteralPath $fixture) {
+        $target = (Get-Item -LiteralPath $fixture -Force).FullName
+        if ([IO.Path]::GetDirectoryName($target) -ne $tempRoot -or
+            [IO.Path]::GetFileName($target) -cnotmatch '^vaw-deploy-[a-f0-9]{12}$' -or
+            (Get-Item -LiteralPath $target -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath $target -Force -Recurse -Attributes ReparsePoint)) {
+            throw "Unsafe test directory '$target'."
+        }
+        Remove-Item -LiteralPath $target -Recurse -Force
+    }
 }

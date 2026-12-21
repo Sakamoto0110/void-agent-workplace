@@ -358,6 +358,17 @@ function Complete-LifecycleTeardown($Index, [string]$IndexPath, [string]$Id, [st
         # remains unavailable and can be resumed only through its parent.
         Write-VoidAgentJsonFile -Path $IndexPath -Value $Index | Out-Null
     }
+    # A registered workspace owns one local queue. Its nested uninstalls
+    # cannot retire that queue. Flush the administrative event before purge.
+    if (!$Nested -and ((Test-Path -LiteralPath (Join-Path $Infrastructure 'mcp/bridge-scoped.required')) -or
+            (Test-Path -LiteralPath (Join-Path $Infrastructure 'mcp/bridge-scopes.json')) -or
+            (Test-Path -LiteralPath (Join-Path $Governance 'databases/main.sqlite')) -or
+            (Test-Path -LiteralPath (Join-Path $Governance 'mcp/bridge.sqlite')))) {
+        $bridge = Join-Path $Infrastructure 'tools/bridge/Vaw.Bridge.exe'
+        if (!(Test-Path -LiteralPath $bridge -PathType Leaf)) { throw 'Install the matching Bridge host before resuming removal.' }
+        & $bridge --retire-store $Infrastructure $Id $Root $entry.deletionId
+        if ($LASTEXITCODE -ne 0) { throw 'Bridge retirement incomplete. Resume this removal after checking the local store and audit.' }
+    }
     foreach ($link in $Plan['exposure']) {
         Remove-LifecycleExposureLink $link $Root $Plan.members $Plan.packages
     }

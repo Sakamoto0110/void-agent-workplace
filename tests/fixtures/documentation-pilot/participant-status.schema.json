@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bridge participant decision in the isolated two-audience pilot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "revision", "labels"],
+  "properties": {
+    "id": { "const": "vaw::bridge-listening" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "labels": {
+      "type": "object",
+      "required": ["Not joined", "Paired only", "Listening"],
+      "propertyNames": { "enum": ["Not joined", "Paired only", "Listening"] },
+      "additionalProperties": { "type": "string", "pattern": "^[^|\\r\\n]*[^|\\s][^|\\r\\n]*$" }
+    }
+  }
+}

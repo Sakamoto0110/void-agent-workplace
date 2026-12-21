@@ -91,14 +91,39 @@ def run(args, **options):
     return subprocess.run(args, encoding="utf-8", capture_output=True, timeout=120, **options)
 
 
-def wait_for_file(path, process):
-    until = time.monotonic() + 35
-    while not path.is_file() and time.monotonic() < until:
+def wait_for_file(path, process, *, ready=None, timeout=35):
+    # Startup and navigation can span several 28-second UI steps on a busy host.
+    # Keep a per-step deadline and a hard cap even when controls keep changing.
+    start = time.monotonic()
+    until = start + timeout
+    progress = Path(f"{ready}.progress") if ready else None
+    last_step = None
+    while time.monotonic() < until:
+        try:
+            value = path.read_text(encoding="utf-8")
+            if value:
+                return value
+        except (FileNotFoundError, PermissionError):
+            pass  # The fixture may still be writing its acknowledgement.
         if process.poll() is not None:
             raise AssertionError(process.communicate()[0])
+        if progress and progress.is_file():
+            step = progress.stat().st_mtime_ns
+            if step != last_step:
+                last_step = step
+                until = min(start + 120, time.monotonic() + timeout)
         time.sleep(0.15)
-    assert path.is_file(), f"Timed out waiting for {path.name}"
-    return path.read_text(encoding="utf-8")
+    raise AssertionError(f"Timed out waiting for {path.name}")
+
+
+def stop_diagnostics(process, ready):
+    if process.poll() is None:
+        # Allow the PowerShell finally block to close its copy of the Control Center.
+        Path(f"{ready}.cancel").touch()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
 
 
 def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fixture):
@@ -125,19 +150,20 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
             env=os.environ | {"APPDATA": str(profile), "LOCALAPPDATA": str(profile)},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
         ))
-        stack.callback(lambda: desktop.kill() if desktop.poll() is None else None)
-        sent = wait_for_file(receipt, desktop)
+        stack.callback(stop_diagnostics, desktop, ready)
+        sent = wait_for_file(receipt, desktop, ready=ready)
         first = re.search(r"invitation code ([0-9A-F]{32}), chat UUID ([0-9a-f-]+), .*request ([0-9a-f-]+) from VAW Setup", sent)
         assert first, sent
         code, chat, first_request = first.groups()
         receipt.unlink()
+        assert wait_for_file(Path(f"{ready}.initial"), desktop, ready=ready) == first_request
         peer = Peer(package / "bridge" / "Vaw.Bridge.exe", "claude", runtime)
         stack.callback(peer.close)
         peer.tool("bridge_connect", chat=chat, code=code, worktree=str(project))
         assert peer.tool("bridge_wait", chat=chat, waitSeconds=0)["requestId"] == first_request
         peer.tool("bridge_reply", chat=chat, requestId=first_request, message="ACK")
-        assert wait_for_file(ready, desktop) == first_request
-        retry = wait_for_file(receipt, desktop)
+        assert wait_for_file(ready, desktop, ready=ready) == first_request
+        retry = wait_for_file(receipt, desktop, ready=ready)
         second = re.search(r"with an empty code, chat UUID ([0-9a-f-]+), .*request ([0-9a-f-]+) from VAW Setup", retry)
         assert second and second[1] == chat and second[2] != first_request, retry
         peer.tool("bridge_connect", chat=chat, code="", worktree=str(project))
@@ -462,14 +488,8 @@ def exercise(package, folder, fixture, native_fixture):
                              "-RequestId", reverse, "-OppositeRequestId", request_id, "-ReadyPath", ready],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                         ))
-                        ui.callback(lambda: desktop.kill() if desktop.poll() is None else None)
-                        until = time.monotonic() + 40
-                        while not ready.is_file() and desktop.poll() is None and time.monotonic() < until:
-                            time.sleep(0.25)
-                        if not ready.is_file():
-                            if desktop.poll() is None:
-                                raise AssertionError("The desktop diagnostics fixture did not observe the queued request.")
-                            raise AssertionError(desktop.communicate()[0])
+                        ui.callback(stop_diagnostics, desktop, ready)
+                        assert wait_for_file(ready, desktop, ready=ready, timeout=40) == reverse
                     assert codex.tool("bridge_wait", chat=codex_chat, waitSeconds=0)["requestId"] == reverse
                     codex.tool("bridge_reply", chat=codex_chat, requestId=reverse, message="ACK")
                     assert claude.tool("bridge_wait", chat=claude_chat, requestId=reverse, waitSeconds=0)["message"] == "ACK"

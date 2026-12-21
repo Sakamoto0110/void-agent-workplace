@@ -1,4 +1,4 @@
-# Validate the packaged desktop workflow using Windows UI Automation.
+# Validate the packaged Control Center workflow using Windows UI Automation.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
@@ -24,7 +24,10 @@ $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $package 'Vaw.Setup.exe'
 $start.WorkingDirectory = $runtime
 $start.UseShellExecute = $false
 $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-$start.Environment['VAW_SETUP_SETTINGS_DIR'] = Join-Path $fixture.FullName 'settings'
+# Pin the test runtime even when the package is staged inside a live checkout.
+$settings = $fixture.CreateSubdirectory('settings')
+[IO.File]::WriteAllText((Join-Path $settings.FullName 'settings.json'), (@{ Root = $runtime } | ConvertTo-Json))
+$start.Environment['VAW_SETUP_SETTINGS_DIR'] = $settings.FullName
 $start.Environment['LOCALAPPDATA'] = Join-Path $fixture.FullName 'local-app-data'
 $gitCommand = Get-Command git -CommandType Application | Select-Object -First 1
 $start.Environment['PATH'] = (Split-Path -Parent $gitCommand.Source) + [IO.Path]::PathSeparator + (Join-Path $env:SystemRoot 'System32')
@@ -34,15 +37,23 @@ if ($Management) {
     if ($seed.resolution.status -ne 'resolved') { throw "Unable to register the test project." }
 }
 $desktop = [Diagnostics.Process]::Start($start)
+# MainWindowHandle can be zero on an isolated desktop. Match only our shell.
+$shellCondition = [Windows.Automation.AndCondition]::new(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $desktop.Id),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'VAW Control Center'))
 
-function Find-Control([string]$Name, [int]$Seconds = 32) {
+function Find-Control([string]$Name, [int]$Seconds = 32, $ControlType) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    if ($ControlType) {
+        $typeFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $ControlType)
+        $condition = [Windows.Automation.AndCondition]::new($condition, $typeFilter)
+    }
     do {
         $desktop.Refresh()
         if ($desktop.HasExited) { throw "The app exited: $($desktop.ExitCode)" }
-        if ($desktop.MainWindowHandle -ne 0) {
-            $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+        $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $shellCondition)
+        if ($window) {
             $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
             if ($element -and $element.Current.IsEnabled) { return $element }
         }
@@ -56,7 +67,7 @@ function Find-Control([string]$Name, [int]$Seconds = 32) {
 }
 
 function Invoke-Button([string]$Name) {
-    (Find-Control $Name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Control $Name -ControlType ([Windows.Automation.ControlType]::Button)).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 function Assert-MainPlan {
@@ -73,11 +84,8 @@ function Assert-MainPlan {
     }
 }
 
-function Select-SetupTab([string]$Name) {
-    $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
-    $nameFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $typeFilter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
-    $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($nameFilter, $typeFilter))
+function Select-ControlCenterPage([string]$Name) {
+    $element = Find-Control $Name -ControlType ([Windows.Automation.ControlType]::ListItem)
     $element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 }
 
@@ -97,14 +105,15 @@ function Find-PolicyDialogControl([string]$Name) {
 }
 
 try {
+    # Wait for the initial Installations page and runtime discovery before switching pages.
+    $null = Find-Control 'Filter installations'
     if ($Management) {
-        $null = Find-Control 'Project or workspace path'
-        Select-SetupTab 'Installed'
+        Select-ControlCenterPage 'Installations'
         $null = Find-Control 'Policies'
         $null = Find-Control 'Hide skills'
         $null = Find-Control 'Uninstall'
         $null = Find-Control 'Permanent uninstall'
-        Invoke-Button 'Advanced'
+        Invoke-Button 'Administration'
         $null = Find-PolicyDialogControl 'Edit profile'
         $adminPolicy = Find-PolicyDialogControl 'Policies'
         $adminPolicy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -115,9 +124,9 @@ try {
         $null = Find-Control 'Policies'
         $index = Get-Content -LiteralPath (Join-Path $runtime 'registry/activations.json') -Raw | ConvertFrom-Json
         if ('protectRemoval' -cnotin $index.activations.'ui-management'.ownerPolicy) { throw 'Policy was not saved.' }
-        Select-SetupTab 'Activity'
+        Select-ControlCenterPage 'Activity'
         $null = Find-Control 'Setup   ·   Save policy'
-        Select-SetupTab 'MCP'
+        Select-ControlCenterPage 'MCP'
         $null = Find-Control 'Local MCP server'
         $null = Find-Control 'Verify MCP tools'
         $null = Find-Control 'Pairings and traffic'
@@ -131,11 +140,12 @@ try {
         } until ($access.Current.ToggleState -eq [Windows.Automation.ToggleState]::On -or [DateTime]::UtcNow -gt $deadline)
         if ($access.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Bridge scope was not enabled.' }
         $access.Toggle()
-        Select-SetupTab 'Activity'
+        Select-ControlCenterPage 'Activity'
         $null = Find-Control 'Setup   ·   Turn off bridge'
         'PASS: installed controls, persisted policy, visible activity and per-project bridge on/off'
         return
     }
+    Select-ControlCenterPage 'Setup'
     $field = Find-Control 'Project or workspace path'
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($project.FullName)
     Invoke-Button 'Discover'

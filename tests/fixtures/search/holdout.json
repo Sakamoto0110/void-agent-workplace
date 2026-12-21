@@ -1,0 +1,92 @@
+[
+  {
+    "id": "workplace-removal-en",
+    "pair": "workplace-removal",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "If I take a repository out of my workspace, will I need to register it again to keep using it as a standalone project?",
+    "path": "contracts/binding/workplace-binding-contract.md",
+    "heading": "Changing members"
+  },
+  {
+    "id": "workplace-removal-pt",
+    "pair": "workplace-removal",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Se eu tirar um repositório do meu workspace, vou ter que cadastrar o projeto de novo pra continuar usando ele por conta própria?",
+    "path": "contracts/binding/workplace-binding-contract.md",
+    "heading": "Changing members"
+  },
+  {
+    "id": "private-test-edit-en",
+    "pair": "private-test-edit",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "A test needs to edit one read-only file from the shared store. How can I change it for this run without affecting the other tests?",
+    "path": "contracts/validation-workspace/shared-input-contract.md",
+    "heading": "Materialization"
+  },
+  {
+    "id": "private-test-edit-pt",
+    "pair": "private-test-edit",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Preciso editar um arquivo que veio do armazenamento compartilhado e está só pra leitura. Como faço pra mudar o arquivo só nesta execução sem afetar os outros testes?",
+    "path": "contracts/validation-workspace/shared-input-contract.md",
+    "heading": "Materialization"
+  },
+  {
+    "id": "skipped-hooks-en",
+    "pair": "skipped-hooks",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "My Git client skips hooks. How do I get links to new worktrees to show up in the project folder automatically?",
+    "path": "contracts/worktrees/worktree-links.md",
+    "heading": "Enable a repository"
+  },
+  {
+    "id": "skipped-hooks-pt",
+    "pair": "skipped-hooks",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Meu cliente Git ignora os hooks. Como faço pros links dos novos worktrees aparecerem automaticamente na pasta do projeto?",
+    "path": "contracts/worktrees/worktree-links.md",
+    "heading": "Enable a repository"
+  },
+  {
+    "id": "selective-cleanup-en",
+    "pair": "selective-cleanup",
+    "language": "en",
+    "kind": "literal",
+    "query": "Under “Adopting legacy content”, can I include just a few subfolders in cleanup and keep the rest?",
+    "path": "docs/workspace-cleanup.md",
+    "heading": "Adopting legacy content"
+  },
+  {
+    "id": "selective-cleanup-pt",
+    "pair": "selective-cleanup",
+    "language": "pt",
+    "kind": "literal",
+    "query": "Pelo que diz a seção “Adopting legacy content”, posso incluir só algumas subpastas na limpeza e manter o resto?",
+    "path": "docs/workspace-cleanup.md",
+    "heading": "Adopting legacy content"
+  },
+  {
+    "id": "move-evidence-en",
+    "pair": "move-evidence",
+    "language": "en",
+    "kind": "literal",
+    "query": "What does “Relocating historical evidence and approvals” say I should verify before removing the original file?",
+    "path": "docs/baseline.md",
+    "heading": "Relocating historical evidence and approvals"
+  },
+  {
+    "id": "move-evidence-pt",
+    "pair": "move-evidence",
+    "language": "pt",
+    "kind": "literal",
+    "query": "Segundo a seção “Relocating historical evidence and approvals”, o que preciso conferir antes de apagar o arquivo original?",
+    "path": "docs/baseline.md",
+    "heading": "Relocating historical evidence and approvals"
+  }
+]

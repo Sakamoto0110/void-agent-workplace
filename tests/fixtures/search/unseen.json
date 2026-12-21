@@ -1,0 +1,110 @@
+[
+  {
+    "id": "stale-chat-en",
+    "pair": "stale-chat",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "I just closed Claude, but the Bridge panel still says it's waiting for messages. How long can that last before the display catches up?",
+    "path": "docs/bridge-listening.md",
+    "heading": "Check the evidence"
+  },
+  {
+    "id": "stale-chat-pt",
+    "pair": "stale-chat",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Acabei de fechar o Claude e o painel da Bridge ainda mostra que ele está esperando mensagens. Quanto tempo pode levar pra isso sumir da tela?",
+    "path": "docs/bridge-listening.md",
+    "heading": "Check the evidence"
+  },
+  {
+    "id": "duplicate-test-files-en",
+    "pair": "duplicate-test-files",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "Our test runner left several copies of the same large files after it finished. How can I estimate the disk savings from sharing them without touching the originals?",
+    "path": "contracts/validation-workspace/shared-input-contract.md",
+    "heading": "Adoption"
+  },
+  {
+    "id": "duplicate-test-files-pt",
+    "pair": "duplicate-test-files",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Os testes terminaram e sobraram várias cópias dos mesmos arquivos grandes. Como vejo quanto espaço daria pra economizar compartilhando esses arquivos sem mexer nos originais?",
+    "path": "contracts/validation-workspace/shared-input-contract.md",
+    "heading": "Adoption"
+  },
+  {
+    "id": "same-folder-name-en",
+    "pair": "same-folder-name",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "I have two projects in folders called editor on different drives. How do I register the second one under a different name so VAW can tell them apart?",
+    "path": "docs/agent-transition.md",
+    "heading": "Find a local project or workplace by ID"
+  },
+  {
+    "id": "same-folder-name-pt",
+    "pair": "same-folder-name",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Tenho dois projetos em pastas chamadas editor, cada um em um disco. Como cadastro o segundo com outro nome pro VAW conseguir distinguir os dois?",
+    "path": "docs/agent-transition.md",
+    "heading": "Find a local project or workplace by ID"
+  },
+  {
+    "id": "shared-bug-en",
+    "pair": "shared-bug",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "The same bug affects three modules in my project. Where should I track its status and what should the other modules link to?",
+    "path": "contracts/documentation/tracking-records.md",
+    "heading": "Ownership and identity"
+  },
+  {
+    "id": "shared-bug-pt",
+    "pair": "shared-bug",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "O mesmo bug afeta três módulos do meu projeto. Onde mantenho o status dele e pra onde devem apontar os links nos outros módulos?",
+    "path": "contracts/documentation/tracking-records.md",
+    "heading": "Ownership and identity"
+  },
+  {
+    "id": "skipped-hook-en",
+    "pair": "skipped-hook",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "My Git client skips hooks when it creates a worktree. What can I put in the setup script so the new checkout shows up inside the main project folder?",
+    "path": "contracts/worktrees/worktree-links.md",
+    "heading": "Enable a repository"
+  },
+  {
+    "id": "skipped-hook-pt",
+    "pair": "skipped-hook",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "Meu cliente Git ignora os hooks ao criar uma worktree. O que coloco no script de inicialização pra ela aparecer dentro da pasta principal do projeto?",
+    "path": "contracts/worktrees/worktree-links.md",
+    "heading": "Enable a repository"
+  },
+  {
+    "id": "nested-archives-en",
+    "pair": "nested-archives",
+    "language": "en",
+    "kind": "paraphrase",
+    "query": "The SDK build on GitHub Actions produces a ZIP inside another ZIP. Which one should contain the receipt and which one should hold the catalog for the next job?",
+    "path": "contracts/deployment/github.md",
+    "heading": "Passing a public SDK to a dependent workflow"
+  },
+  {
+    "id": "nested-archives-pt",
+    "pair": "nested-archives",
+    "language": "pt",
+    "kind": "paraphrase",
+    "query": "O build do SDK no GitHub Actions gera um ZIP dentro de outro. Em qual deles devo colocar o recibo e em qual vai o catálogo que o próximo job vai usar?",
+    "path": "contracts/deployment/github.md",
+    "heading": "Passing a public SDK to a dependent workflow"
+  }
+]

@@ -222,6 +222,29 @@ All contract JSON is strict UTF-8. Durable writes use a temporary file followed
 by atomic replacement. Paths declared by manifests are relative, normalized,
 and contained within their owning root. Content fingerprints use SHA-256.
 
+## User-owned instances
+
+Each user creates and owns their instances locally. A fresh clone or release
+must start with no instances and no knowledge of any user's installations.
+For storage, distribute only generic schemas, templates and scripts for
+creation and migration. Tests must generate their own synthetic instances
+locally, including empty databases.
+
+The global SQLite database holds installation identifiers, membership,
+critical infrastructure codes and administrative Bridge events. Resolve
+paths through the private registry. Keep documents, search indexes, message
+content, validation details and local catalogs in one main database per
+workspace or standalone project. A document namespace can differ from its
+owner. Bind its ID, repository and directory together before indexing.
+See the [instance lifecycle](../tools/databases/README.md). Diagnostic
+capture does not authorize transmission to a remote.
+
+Keep all instances and derived data out of Git, release packages and uploaded
+test artifacts, even in private repositories. This includes buffers, journals,
+backups, exports and diagnostic traces. Use synthetic identifiers and paths
+in published examples. Only the user decides whether to transfer their own
+data separately. VAW must never include it in a publication.
+
 ## State and continuity
 
 Workflow changes use versioned state-machine definitions with one transition

@@ -1,7 +1,10 @@
-# Bind only a fresh, disposable B06 case from the AppContainer test runner.
+# Seed a fresh "lab-admin-<id>" session with Campaign.dll <session> B06+suspend
+# in the AppContainer, then pass that session and the same pinned build here.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$AssemblyPath,[Parameter(Mandatory)][string]$ExpectedSid,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$CampaignSha256,
+    [Parameter(Mandatory)][ValidatePattern('(?-i)\Alab-admin-[a-z0-9][a-z0-9-]{0,53}\z')][string]$Session,
+    [ValidatePattern('(?-i)\ACampaign[a-z0-9-]*\z')][string]$Binary='Campaign',
     [switch]$ExerciseActions,[string]$Images)
 $ErrorActionPreference = 'Stop'
 if ($env:VAW_DEPLOYMENT_LAB -cne 'V:\' -or $env:USERNAME -cne 'VawLab' -or
@@ -32,7 +35,7 @@ if (![DeploymentTokenProbe]::IsBound($ExpectedSid)) { throw 'Expected a zero-cap
 . (Join-Path $PSScriptRoot 'DeploymentPanel.ps1')
 . (Join-Path (Split-Path -Parent $AssemblyPath) 'Support/setup-deployment.ps1')
 Initialize-DeploymentPanelTest $AssemblyPath
-$store = 'V:\Recovery\campaigns\lab-admin\B06'
+$store = "V:\Recovery\campaigns\$Session\B06"
 $target = @{id='pixie'; root="$store\workspace"; type='workspace'; status='resolved'; skillsEnabled=$true}
 $viewRequest = @{operation='deployment-view'; id=$target.id; path=$target.root; key='test-1'}
 $gateway = {
@@ -42,13 +45,13 @@ $gateway = {
     }
     if ($verb -ceq 'view') { $digest = '-' }
     $exe = 'V:\BuildInputs\dotnet\dotnet.exe'
-    $dll = 'V:\BuildInputs\Campaign03\Campaign.dll'
+    $dll = "V:\BuildInputs\$Binary\Campaign.dll"
     Assert-SetupDeploymentPath $exe
     Assert-SetupDeploymentPath $dll
     if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ine $CampaignSha256) {
         throw 'The pinned campaign assembly changed.'
     }
-    $answer = & $exe $dll admin $verb lab-admin $key $digest 2>&1
+    $answer = & $exe $dll admin $verb $Session $key $digest 2>&1
     if ($LASTEXITCODE) { throw ($answer -join [Environment]::NewLine) }
     $response = ($answer -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable -Depth 64 -DateKind String
     # Only this pinned AppContainer simulator supplies a writable view.
@@ -62,7 +65,8 @@ $backend = {
     return $script:report
 }
 $panel = New-DeploymentPanelTest $target $false $backend
-Assert-DeploymentOverview $panel
+# The dependent Editor does not start when Inspector fails this stage.
+Assert-DeploymentOverview $panel -EditorCi Pending
 $first = $script:report
 Assert-DeploymentTest ($first.state.status -ceq 'CI_FAILED' -and $first.verified -and !$first.state.releases.Count -and
     $first.state.prior.generation -eq 41 -and !$first.state.selectedGeneration) 'Expected the unchanged, verified prior generation.'
@@ -85,7 +89,7 @@ if ($Images) {
         Save-DeploymentSurface $panel "$Images\page-$i.png"
     }
 }
-$evidence = [ordered]@{status='passed'; case='B06'; failed=$first.digest; prior=$first.state.prior.generation;
+$evidence = [ordered]@{status='passed'; case='B06'; session=$Session; failed=$first.digest; prior=$first.state.prior.generation;
     preview=$first.preview.project; abortBlocked=$true; holdEnforced=$true; cancelledWithoutEffects=$true}
 if ($ExerciseActions) {
     $script:approve=$true

@@ -68,7 +68,7 @@ internal static class PairedChatLauncher
             throw new InvalidOperationException("Check Codex sign-in. Run codex login in a terminal, then try again. No chats were created.");
     }
 
-    internal static Task<PairedChatResult> LaunchAsync(string runtime, string scope, string scopeRoot, string[] roots,
+    internal static Task<PairedChatResult> LaunchAsync(BridgeStore store, string scope, string scopeRoot, string[] roots,
         string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
         string bridgeExe, CancellationToken token, bool fullWorkspace, bool startAtWorkspaceRoot, ClaudeWorkspace? prepared)
     {
@@ -76,11 +76,11 @@ internal static class PairedChatLauncher
         if (startAtWorkspaceRoot != (prepared != null))
             throw new InvalidOperationException("Verify the workspace environment before creating chats.");
         if (prepared != null) ClaudeDesktop.VerifyEnvironment(prepared, scopeRoot, roots);
-        return LaunchCoreAsync(runtime, scope, scopeRoot, roots, codexRoot, claudeRoot, title, keepText,
+        return LaunchCoreAsync(store, scope, scopeRoot, roots, codexRoot, claudeRoot, title, keepText,
             days, codexExe, claudeExe, bridgeExe, token, fullWorkspace, startAtWorkspaceRoot, prepared);
     }
 
-    private static async Task<PairedChatResult> LaunchCoreAsync(string runtime, string scope, string scopeRoot, string[] roots,
+    private static async Task<PairedChatResult> LaunchCoreAsync(BridgeStore store, string scope, string scopeRoot, string[] roots,
         string codexRoot, string claudeRoot, string title, bool keepText, int days, string codexExe, string claudeExe,
         string bridgeExe, CancellationToken token, bool fullWorkspace, bool startAtWorkspaceRoot, ClaudeWorkspace? prepared)
     {
@@ -93,7 +93,6 @@ internal static class PairedChatLauncher
             throw new InvalidOperationException("Starting at the workspace root requires every registered repository.");
         string? workspace = startAtWorkspaceRoot ? scopeRoot : null;
         token.ThrowIfCancellationRequested();
-        var store = new BridgeStore(runtime);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));
         var invitation = await store.LaunchInvitationAsync(scope, scopeRoot, roots, keepText, days, timeout.Token);
@@ -115,7 +114,7 @@ internal static class PairedChatLauncher
             NativeClaudeSession? native = null;
             if (prepared == null)
                 await ClaudePairedChat.CreateAsync(claudeExe, workspace ?? claudeRoot, roots, title, session,
-                    prompt, bridgeExe, runtime, timeout.Token);
+                    prompt, bridgeExe, store.Runtime, timeout.Token);
             else
             {
                 stage = "Claude Desktop environment and folder verification";
@@ -185,11 +184,10 @@ internal static class PairedChatLauncher
         return ClaudeSessionFolders.Inspect(launch.ClaudeSession, launch.ClaudeDirectory, SessionFolders(launch, roots));
     }
 
-    internal static async Task<OpenResult> OpenAsync(string runtime, string scope, string scopeRoot, PairedChatResult launch,
+    internal static async Task<OpenResult> OpenAsync(BridgeStore store, string scope, string scopeRoot, PairedChatResult launch,
         string claudeExe, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        var store = new BridgeStore(runtime);
         store.RequireAvailable(scope, scopeRoot, launch.PairId);
         var roots = store.CheckReopen(scope, scopeRoot, launch, token);
         void CheckAccess()

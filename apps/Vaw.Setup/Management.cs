@@ -13,9 +13,10 @@ public partial class MainWindow
     private bool readingActivity;
     private bool readingScopes;
     private bool readingLinks;
-    private BridgeStore? monitoredBridge;
+    private BridgeMonitor? monitoredBridge;
     private Installation[] linkedProjects = [];
     private IReadOnlyList<BridgeLink>? bridgeLinks;
+    private HashSet<string> unavailableBridges = [];
     private readonly Dictionary<string, (Installation Owner, TextBlock Status)> bridgeStatus = [];
     private string lastScopes = "";
 
@@ -76,6 +77,47 @@ public partial class MainWindow
     private readonly ScopeNavigator navigator;
     private void SelectScope(Installation row) => navigator.Select(row);
 
+    private static bool BridgeUnavailable(Exception error) => error is IOException or UnauthorizedAccessException
+        or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException
+        or InvalidDataException or InvalidCastException or FormatException or ArgumentException
+        or OverflowException or NotSupportedException;
+
+    // Preserve the session metadata cache between timer ticks. Each bound
+    // store still validates its own registration on every database access.
+    private sealed class BridgeMonitor(string runtime, Installation[] entries)
+    {
+        private readonly BridgeStore resolver = new(runtime);
+        private readonly Dictionary<string, BridgeStore> stores = [];
+
+        internal bool Matches(string root, Installation[] catalog) =>
+            entries == catalog && string.Equals(root, resolver.Runtime, StringComparison.OrdinalIgnoreCase);
+
+        internal (List<BridgeLink> Links, HashSet<string> Unavailable) Read()
+        {
+            var links = new List<BridgeLink>();
+            var unavailable = new HashSet<string>();
+            foreach (var owner in entries.Where(row => !row.IsMember && row.State == "resolved" &&
+                         !row.Paused && row.SkillsEnabled))
+            {
+                try
+                {
+                    if (!stores.TryGetValue(owner.Id, out var store))
+                        stores[owner.Id] = store = resolver.ForScope(owner.Id, owner.Root);
+                    // A legacy runtime has only one store. Inspect it once.
+                    if (store == resolver) return (store.VisibleLinks(entries).ToList(), []);
+                    links.AddRange(store.VisibleLinks([owner]).Where(link => link.Scope == owner.Id &&
+                        string.Equals(link.Root, owner.Root, StringComparison.OrdinalIgnoreCase)));
+                }
+                catch (Exception e) when (BridgeUnavailable(e))
+                {
+                    stores.Remove(owner.Id);
+                    unavailable.Add(owner.Id);
+                }
+            }
+            return (links, unavailable);
+        }
+    }
+
     private async Task RefreshBridgeLinksAsync()
     {
         if (readingLinks || !fresh || inspectionOnly || client == null ||
@@ -84,10 +126,9 @@ public partial class MainWindow
         var source = client;
         try
         {
-            if (monitoredBridge == null || !string.Equals(monitoredBridge.Runtime, source.Runtime, StringComparison.OrdinalIgnoreCase))
-                monitoredBridge = new BridgeStore(source.Runtime);
-            var store = monitoredBridge;
-            var links = await Task.Run(() => store.VisibleLinks(entries));
+            if (monitoredBridge == null || !monitoredBridge.Matches(source.Runtime, entries))
+                monitoredBridge = new BridgeMonitor(source.Runtime, entries);
+            var (links, unavailable) = await Task.Run(monitoredBridge.Read);
             if (source != client || entries != Installations.ItemsSource || !fresh || inspectionOnly) return;
             var projects = entries.Where(project => project.Type == "project" && !project.Paused && project.SkillsEnabled &&
                 ToolOwner(project) is { Paused: false, SkillsEnabled: true } owner &&
@@ -96,10 +137,10 @@ public partial class MainWindow
                     link.Projects.Contains(project.Root, StringComparer.OrdinalIgnoreCase))).ToArray();
             if (!linkedProjects.SequenceEqual(projects)) SetBridgeConnections(projects);
             bridgeLinks = links;
+            unavailableBridges = unavailable;
             UpdateBridgeStatus();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
-            InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception e) when (BridgeUnavailable(e))
         {
             if (source == client && entries == Installations.ItemsSource)
             {
@@ -125,7 +166,7 @@ public partial class MainWindow
     private string BridgeSummary(Installation owner)
     {
         if (owner.Paused || !owner.SkillsEnabled) return "Bridge unavailable";
-        if (bridgeLinks == null) return "Pairing status unavailable";
+        if (bridgeLinks == null || unavailableBridges.Contains(owner.Id)) return "Pairing status unavailable";
         var rows = bridgeLinks.Where(link => link.Scope == owner.Id &&
             string.Equals(link.Root, owner.Root, StringComparison.OrdinalIgnoreCase) &&
             linkedProjects.Any(project => link.Projects.Contains(project.Root, StringComparer.OrdinalIgnoreCase))).ToArray();
@@ -165,6 +206,20 @@ public partial class MainWindow
         if (LinkedProject(row) is { } project) OpenBridge(project);
     }
 
+    private static (Installation Item, BridgeStore? Store, bool Enabled, string? Error) ReadBridgeAccess(
+        BridgeStore resolver, Installation item)
+    {
+        try
+        {
+            var store = resolver.ForScope(item.Id, item.Root);
+            return (item, store, store.IsEnabled(item.Id, item.Root), null);
+        }
+        catch (Exception e) when (BridgeUnavailable(e))
+        {
+            return (item, null, false, e.Message);
+        }
+    }
+
     private async Task RefreshBridgeScopesAsync()
     {
         if (readingScopes || inspectionOnly || !fresh || client is null) return;
@@ -175,23 +230,32 @@ public partial class MainWindow
             var runtime = source.Runtime;
             var catalog = settings.Installations;
             var scopes = settings.Installations?.Where(row => row.State == "resolved" && !row.IsMember).ToArray() ?? [];
-            var store = new BridgeStore(runtime);
-            var snapshot = await Task.Run(() => scopes.Select(item =>
-                (item, enabled: store.IsEnabled(item.Id, item.Root))).ToArray());
+            var resolver = new BridgeStore(runtime);
+            var snapshot = await Task.Run(() => scopes.Select(item => ReadBridgeAccess(resolver, item)).ToArray());
             if (source != client || catalog != settings.Installations || inspectionOnly || !fresh) return;
-            string key = runtime + string.Join('|', snapshot.Select(row => $"{row.item} {row.enabled}"));
+            string key = runtime + string.Join('|', snapshot.Select(row =>
+                $"{row.Item} {row.Store?.InstallationId} {row.Enabled} {row.Error}"));
             if (lastScopes == key && BridgeScopes.Children.Count > 0) return;
             lastScopes = key;
             bridgeStatus.Clear();
             BridgeScopes.Children.Clear();
             if (scopes.Length == 0)
                 BridgeScopes.Children.Add(Description("Register a project or workspace to enable bridge access."));
-            foreach (var (item, enabled) in snapshot)
+            foreach (var (item, store, enabled, error) in snapshot)
             {
                 var card = new StackPanel();
                 card.Children.Add(new TextBlock { Text = item.Id, FontWeight = FontWeights.SemiBold, FontSize = 16 });
                 card.Children.Add(new TextBlock { Text = item.Summary + "\n" + item.Root,
                     TextWrapping = TextWrapping.Wrap, Style = (Style)FindResource("MutedText") });
+                if (store == null)
+                {
+                    var warning = Description("Bridge unavailable. " + error);
+                    warning.Foreground = (System.Windows.Media.Brush)FindResource("Error");
+                    System.Windows.Automation.AutomationProperties.SetAutomationId(warning, $"BridgeStatus-{item.Id}");
+                    card.Children.Add(warning);
+                    BridgeScopes.Children.Add(new Border { Style = (Style)FindResource("Panel"), Child = card });
+                    continue;
+                }
                 if (enabled)
                 {
                     var status = new TextBlock { Text = BridgeSummary(item), TextWrapping = TextWrapping.Wrap,
@@ -208,7 +272,8 @@ public partial class MainWindow
                     access.IsChecked = enabled;
                     var current = await Client.RequestAsync("list");
                     var verified = current.Items("activations").Select(Installation.From).SingleOrDefault(row => row.Id == item.Id);
-                    if (verified != item) throw new InvalidOperationException("The installation changed. Refresh installations first.");
+                    if (verified != item with { Expanded = false, Failure = null })
+                        throw new InvalidOperationException("The installation changed. Refresh installations first.");
                     var entry = ActivityJournal.Start(runtime, allow ? "Enable bridge" : "Turn off bridge", item.Root);
                     try { await Task.Run(() => store.SetEnabled(item.Id, item.Root, allow)); }
                     catch { ActivityJournal.Finish(entry, "Failed"); throw; }

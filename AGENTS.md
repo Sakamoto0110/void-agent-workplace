@@ -2,6 +2,14 @@
 
 Code and documentation must be written in English.
 
+## User-owned instances
+
+Follow the [local instance rule](docs/architecture.md#user-owned-instances).
+Ship only the definitions and scripts needed to create or migrate instances.
+Never commit, push or package an instance or its data, even for tests or a
+private remote. Before publication, check outgoing changes and package contents
+for generated state and real installation details, including examples and logs.
+
 ## Explicit owner authorizations
 
 For project work, consult `AUTHORIZATIONS.md` in the selected consumer governance

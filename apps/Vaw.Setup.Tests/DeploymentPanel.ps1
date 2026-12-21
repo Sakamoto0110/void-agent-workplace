@@ -74,18 +74,21 @@ function Save-DeploymentSurface($Panel,[string]$Path) {
     try { $encoder.Save($stream) } finally { $stream.Dispose() }
 }
 
-function Assert-DeploymentOverview($Panel) {
+function Assert-DeploymentOverview($Panel, [ValidateSet('Passed','Pending')][string]$EditorCi = 'Passed') {
     Assert-DeploymentTest ($Panel.FindName('Pages').Visibility -eq 'Visible') 'Journal was not displayed.' $Panel
     Assert-DeploymentTest ($Panel.FindName('Pages').Items.Count -eq 6) 'Missing deployment pages.'
     foreach ($page in 'Overview','Projects','Builds','Releases','Recovery','History') {
         Assert-DeploymentTest ($Panel.FindName($page).Children.Count -gt 0) "$page was empty."
     }
     $rows = $Panel.FindName('Overview').Children[1].Child.Children
-    $observed = @{}
+    $expected = @{engine='Passed'; lib='Passed'; inspector='Failed'; editor=$EditorCi}
     foreach ($entry in $rows | Select-Object -Skip 1) {
-        $observed[$entry.Children[0].Text] = $entry.Children[2].Text
+        $id = $entry.Children[0].Text
+        Assert-DeploymentTest ($expected.ContainsKey($id)) "Unexpected or duplicate project '$id'."
+        $actual = $entry.Children[2].Text
+        Assert-DeploymentTest ($actual -ceq "CI   $($expected[$id])") "Expected $id to show $($expected[$id]), got '$actual'."
+        $expected.Remove($id)
         Assert-DeploymentTest ($entry.Children[3].Text -eq 'Unpublished') 'Failed CI claimed publication.'
     }
-    Assert-DeploymentTest ($observed.Count -eq 4 -and $observed.inspector -eq 'CI   Failed' -and
-        @($observed.Values | Where-Object {$_ -eq 'CI   Passed'}).Count -eq 3) 'Expected three green checks and one red Inspector check.'
+    Assert-DeploymentTest ($expected.Count -eq 0) "Missing projects: $($expected.Keys -join ', ')."
 }

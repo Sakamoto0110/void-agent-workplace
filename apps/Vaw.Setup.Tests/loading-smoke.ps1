@@ -1,5 +1,4 @@
-# Run in a fresh pwsh -STA process. Never start the application dispatcher
-# or attach the visual tree to a native window.
+# Run in a fresh pwsh -STA process. Never attach the visual tree to a native window.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$AssemblyPath)
 $ErrorActionPreference = 'Stop'
@@ -34,6 +33,8 @@ try {
     $window = [Vaw.Setup.MainWindow]::new()
     $run = $window.GetType().GetMethod('RunAsync',[Reflection.BindingFlags]'NonPublic,Instance')
     $window.FindName('MainTabs').SelectedItem = $window.FindName('InstalledTab')
+    . "$PSScriptRoot/ControlCenter.ps1"
+    Wait-ControlCenterPage $window
     $pane = $window.FindName('InstalledPane')
     $list = $window.FindName('Installations')
     $status = $window.FindName('Status')

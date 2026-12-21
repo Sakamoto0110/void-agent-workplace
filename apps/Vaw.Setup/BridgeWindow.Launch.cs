@@ -95,7 +95,7 @@ internal sealed partial class BridgeWindow
             ShowFolderCheck(null);
             feedback.Text = "Checking the saved Claude session…";
             await VerifySavedWorkspaceAsync(saved, row.Pair, cancel.Token);
-            var report = await Task.Run(() => PairedChatLauncher.CheckFolders(store, target.Id, target.Root, saved, cancel.Token), cancel.Token);
+            var report = await Task.Run(() => PairedChatLauncher.CheckFolders(Store, target.Id, target.Root, saved, cancel.Token), cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             folderCheck = (saved.PairId, report);
             ShowFolderCheck(saved.PairId);
@@ -115,7 +115,7 @@ internal sealed partial class BridgeWindow
         folderCheck = null;
         ShowFolderCheck(null);
         feedback.Text = "Opening saved chats and checking Claude folders…";
-        var result = await Task.Run(() => PairedChatLauncher.OpenAsync(client.Runtime, target.Id, target.Root,
+        var result = await Task.Run(() => PairedChatLauncher.OpenAsync(Store, target.Id, target.Root,
             saved, claude, token), token);
         folderCheck = (saved.PairId, result.Folders);
         feedback.Text = result.Chats;
@@ -188,7 +188,7 @@ internal sealed partial class BridgeWindow
             }
             feedback.Text = prepared == null ? $"Creating “{title}” and verifying both Bridge connections…" :
                 $"Verified {roots.Length} folders. Creating “{title}”… Keep Claude open and check for a Bridge approval.";
-            var launch = await Task.Run(() => PairedChatLauncher.LaunchAsync(client.Runtime, target.Id, target.Root, roots,
+            var launch = await Task.Run(() => PairedChatLauncher.LaunchAsync(Store, target.Id, target.Root, roots,
                 codex.Root, claude.Root, title, keep, days, clients.Codex, clients.Claude, PackagedExecutable,
                 cancel.Token, fullWorkspace, startAtWorkspaceRoot, prepared));
             confirmed = true;

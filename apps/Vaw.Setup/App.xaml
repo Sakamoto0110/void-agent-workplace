@@ -1,31 +1,37 @@
 <Application x:Class="Vaw.Setup.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
-    <SolidColorBrush x:Key="Background" Color="#16121D"/>
-    <SolidColorBrush x:Key="Surface" Color="#21192C"/>
-    <SolidColorBrush x:Key="Field" Color="#2C223A"/>
-    <SolidColorBrush x:Key="Line" Color="#746388"/>
-    <SolidColorBrush x:Key="Ink" Color="#F4ECFB"/>
-    <SolidColorBrush x:Key="Muted" Color="#C7B8D6"/>
-    <SolidColorBrush x:Key="Accent" Color="#D5AEFF"/>
-    <SolidColorBrush x:Key="AccentInk" Color="#231633"/>
-    <SolidColorBrush x:Key="Focus" Color="#E8CDFF"/>
-    <SolidColorBrush x:Key="Hover" Color="#3B2C4C"/>
-    <SolidColorBrush x:Key="Selection" Color="#52376C"/>
-    <SolidColorBrush x:Key="Warning" Color="#F1C879"/>
-    <SolidColorBrush x:Key="Error" Color="#FFAAAA"/>
-    <SolidColorBrush x:Key="TraceCodex" Color="#D5AEFF"/>
-    <SolidColorBrush x:Key="TraceClaude" Color="#AEBEFF"/>
-    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#21192C"/>
-    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#F4ECFB"/>
-    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#52376C"/>
-    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#F4ECFB"/>
+    <SolidColorBrush x:Key="Background" Color="#15141C"/>
+    <SolidColorBrush x:Key="Surface" Color="#1D1C26"/>
+    <SolidColorBrush x:Key="AdminSurface" Color="#1A1923"/>
+    <SolidColorBrush x:Key="Field" Color="#252431"/>
+    <SolidColorBrush x:Key="Divider" Color="#343340"/>
+    <SolidColorBrush x:Key="Line" Color="#4A485B"/>
+    <SolidColorBrush x:Key="ControlLine" Color="#77738B"/>
+    <SolidColorBrush x:Key="Ink" Color="#F0EFF7"/>
+    <SolidColorBrush x:Key="Muted" Color="#B8B6C9"/>
+    <SolidColorBrush x:Key="Accent" Color="#C3AAFF"/>
+    <SolidColorBrush x:Key="AccentInk" Color="#20182F"/>
+    <SolidColorBrush x:Key="AdminGlyph" Color="#B6A1E5"/>
+    <SolidColorBrush x:Key="Focus" Color="#E2D7FF"/>
+    <SolidColorBrush x:Key="Hover" Color="#302E40"/>
+    <SolidColorBrush x:Key="Selection" Color="#45365E"/>
+    <SolidColorBrush x:Key="Warning" Color="#F1C779"/>
+    <SolidColorBrush x:Key="Error" Color="#FFA6B0"/>
+    <SolidColorBrush x:Key="TraceCodex" Color="#C3AAFF"/>
+    <SolidColorBrush x:Key="TraceClaude" Color="#A6C6FF"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#1D1C26"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#F0EFF7"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#45365E"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#F0EFF7"/>
+
     <Style x:Key="KeyboardFocus" TargetType="Control">
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate>
-            <Border BorderBrush="{StaticResource Focus}" BorderThickness="2" CornerRadius="4" Margin="-3"/>
+            <Border BorderBrush="{StaticResource Focus}" BorderThickness="2" CornerRadius="3" Margin="-2"/>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -33,9 +39,31 @@
     <Style TargetType="Window">
       <Setter Property="Icon" Value="pack://application:,,,/Vaw.Setup;component/assets/neko-purple-light.ico"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
-      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="UseLayoutRounding" Value="True"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Background" Value="{StaticResource Background}"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    </Style>
+    <Style TargetType="ToolTip">
+      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Background" Value="{StaticResource Field}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ControlLine}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="9,6"/>
+      <Setter Property="MaxWidth" Value="480"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="3">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="TextBlock">
       <Setter Property="TextWrapping" Value="Wrap"/>
@@ -44,13 +72,18 @@
       <Setter Property="Foreground" Value="{StaticResource Muted}"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
+    <Thickness x:Key="PanelInset">12,10</Thickness>
+    <Thickness x:Key="PanelSpacing">0,0,0,8</Thickness>
+    <Thickness x:Key="ButtonInset">10,4</Thickness>
+    <Thickness x:Key="ControlSpacing">0,0,6,4</Thickness>
+    <sys:Double x:Key="ControlHeight">30</sys:Double>
     <Style x:Key="Panel" TargetType="Border">
       <Setter Property="Background" Value="{StaticResource Surface}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Divider}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="18"/>
-      <Setter Property="Margin" Value="0,0,0,12"/>
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="Padding" Value="{DynamicResource PanelInset}"/>
+      <Setter Property="Margin" Value="{DynamicResource PanelSpacing}"/>
     </Style>
     <Style TargetType="Button">
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/>
@@ -58,21 +91,32 @@
       <Setter Property="Background" Value="{StaticResource Field}"/>
       <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="12,7"/>
-      <Setter Property="Margin" Value="0,0,7,6"/>
-      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="Padding" Value="{DynamicResource ButtonInset}"/>
+      <Setter Property="Margin" Value="{DynamicResource ControlSpacing}"/>
+      <Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="Chrome" Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="5" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    CornerRadius="3" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value=".74"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value=".43"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Chrome" Property="Opacity" Value=".8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource Surface}"/>
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Divider}"/>
+                <Setter TargetName="Chrome" Property="TextElement.Foreground" Value="{StaticResource Muted}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -93,10 +137,10 @@
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="Background" Value="{StaticResource Field}"/>
       <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
-      <Setter Property="Padding" Value="8,6"/>
-      <Setter Property="Margin" Value="0,0,6,6"/>
-      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ControlLine}"/>
+      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Margin" Value="{DynamicResource ControlSpacing}"/>
+      <Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
       <Setter Property="SelectionBrush" Value="{StaticResource Accent}"/>
       <Setter Property="SelectionTextBrush" Value="{StaticResource AccentInk}"/>
       <Setter Property="SelectionOpacity" Value="1"/>
@@ -105,7 +149,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="TextBox">
             <Border x:Name="FieldChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2">
               <ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -115,6 +159,11 @@
               <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="FieldChrome" Property="BorderBrush" Value="{StaticResource Focus}"/>
               </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                <Setter TargetName="FieldChrome" Property="Background" Value="{StaticResource Surface}"/>
+                <Setter TargetName="FieldChrome" Property="BorderBrush" Value="{StaticResource Line}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -123,7 +172,7 @@
     <Style x:Key="Choice" TargetType="ToggleButton">
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/>
-      <Setter Property="Margin" Value="0,3,15,7"/>
+      <Setter Property="Margin" Value="0,2,12,5"/>
       <Style.Triggers>
         <Trigger Property="IsEnabled" Value="False">
           <Setter Property="Foreground" Value="{StaticResource Muted}"/>
@@ -135,8 +184,8 @@
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <DockPanel Background="Transparent">
-              <Border x:Name="Box" Width="16" Height="16" CornerRadius="3" Margin="0,2,7,0" VerticalAlignment="Top"
-                      Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+              <Border x:Name="Box" Width="16" Height="16" CornerRadius="2" Margin="0,1,6,0" VerticalAlignment="Top"
+                      Background="{StaticResource Field}" BorderBrush="{StaticResource ControlLine}" BorderThickness="1">
                 <Path x:Name="Check" Data="M 2,6 L 5,9 L 11,3" Stroke="{StaticResource AccentInk}" StrokeThickness="2"
                       HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
               </Border>
@@ -164,8 +213,8 @@
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
             <DockPanel Background="Transparent">
-              <Border x:Name="Ring" Width="16" Height="16" CornerRadius="8" Margin="0,2,7,0" VerticalAlignment="Top"
-                      Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+              <Border x:Name="Ring" Width="16" Height="16" CornerRadius="8" Margin="0,1,6,0" VerticalAlignment="Top"
+                      Background="{StaticResource Field}" BorderBrush="{StaticResource ControlLine}" BorderThickness="1">
                 <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{StaticResource Accent}" Visibility="Collapsed"/>
               </Border>
               <ContentPresenter RecognizesAccessKey="True"/>
@@ -188,7 +237,7 @@
     </Style>
     <Style TargetType="Expander">
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="Margin" Value="0,0,0,8"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
     </Style>
     <Style x:Key="ScrollButton" TargetType="RepeatButton">
       <Setter Property="Background" Value="{StaticResource Surface}"/>
@@ -227,7 +276,7 @@
                   <Thumb>
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="Grip" Background="{StaticResource Line}" CornerRadius="4" Margin="2"/>
+                        <Border x:Name="Grip" Background="{StaticResource ControlLine}" CornerRadius="2" Margin="3"/>
                         <ControlTemplate.Triggers>
                           <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Grip" Property="Background" Value="{StaticResource Accent}"/>
@@ -277,7 +326,7 @@
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="Background" Value="{StaticResource Surface}"/>
       <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
-      <Setter Property="Padding" Value="5"/>
+      <Setter Property="Padding" Value="3"/>
       <!-- The Windows template replaces the list background when an ancestor is disabled. -->
       <Setter Property="Template">
         <Setter.Value>
@@ -293,19 +342,19 @@
       </Setter>
       <Style.Triggers>
         <Trigger Property="IsEnabled" Value="False">
-          <Setter Property="Opacity" Value=".8"/>
+          <Setter Property="Opacity" Value=".92"/>
         </Trigger>
       </Style.Triggers>
     </Style>
     <Style TargetType="ListBoxItem">
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/>
-      <Setter Property="Padding" Value="8"/>
+      <Setter Property="Padding" Value="7,4"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
             <Border x:Name="ItemChrome" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                    Padding="{TemplateBinding Padding}" CornerRadius="4">
+                    Padding="{TemplateBinding Padding}" CornerRadius="2">
               <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                 SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
@@ -318,14 +367,14 @@
                 <Setter TargetName="ItemChrome" Property="Background" Value="{StaticResource Selection}"/>
                 <Setter TargetName="ItemChrome" Property="BorderBrush" Value="{StaticResource Accent}"/>
               </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="ItemChrome" Property="BorderBrush" Value="{StaticResource Focus}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <SolidColorBrush x:Key="Divider" Color="#43364F"/>
-    <SolidColorBrush x:Key="AdminSurface" Color="#201A2A"/>
-    <SolidColorBrush x:Key="AdminGlyph" Color="#BDA2EC"/>
     <Geometry x:Key="ProjectIcon">M2,6 L10,2 L18,6 L18,15 L10,19 L2,15 Z M2,6 L10,10 L18,6 M10,10 V19</Geometry>
     <Geometry x:Key="WorkspaceIcon">M1,4 Q1,3 2,3 H8 L10,5 H18 Q19,5 19,6 V16 Q19,17 18,17 H2 Q1,17 1,16 Z M1,8 H19</Geometry>
     <Style x:Key="ScopeGlyph" TargetType="Path">
@@ -354,7 +403,7 @@
       <Setter Property="ItemContainerStyle">
         <Setter.Value>
           <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-            <Setter Property="Padding" Value="8,8"/>
+            <Setter Property="Padding" Value="7,5"/>
             <Setter Property="Margin" Value="0,1"/>
             <Setter Property="AutomationProperties.Name" Value="{Binding Id}"/>
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Summary}"/>
@@ -372,7 +421,7 @@
                 </StackPanel>
               </DockPanel.ToolTip>
               <Path x:Name="Branch" Visibility="Collapsed" Stroke="{StaticResource Line}" Width="21" Data="M9,0 V10 H17" Height="20" VerticalAlignment="Center"/>
-              <Path x:Name="Glyph" Style="{StaticResource ScopeGlyph}" Data="{StaticResource ProjectIcon}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+              <Path x:Name="Glyph" Style="{StaticResource ScopeGlyph}" Data="{StaticResource ProjectIcon}" Margin="0,0,8,0" VerticalAlignment="Center"/>
               <StackPanel x:Name="Disclosure" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Orientation="Horizontal" Margin="4,0,0,0">
                 <TextBlock Text="{Binding ChildCount}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,7,0"/>
                 <Path x:Name="Arrow" Data="M3,1 L8,6 L3,11" Stroke="{StaticResource Muted}" StrokeThickness="1.5" Width="12" Height="12" VerticalAlignment="Center"/>
@@ -413,16 +462,20 @@
     </Style>
     <Style TargetType="TabControl">
       <Setter Property="Background" Value="{StaticResource Background}"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
     </Style>
     <Style TargetType="TabItem">
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/>
       <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="Margin" Value="0,0,2,6"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="TabChrome" Padding="16,9" Margin="0,0,6,9" Background="{StaticResource Surface}"
-                    BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,2" CornerRadius="5">
+            <Border x:Name="TabChrome" Padding="{TemplateBinding Padding}" Background="Transparent"
+                    BorderBrush="Transparent" BorderThickness="0,0,0,2" CornerRadius="2,2,0,0">
               <ContentPresenter ContentSource="Header"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -433,6 +486,11 @@
                 <Setter Property="Foreground" Value="{StaticResource Ink}"/>
                 <Setter TargetName="TabChrome" Property="BorderBrush" Value="{StaticResource Accent}"/>
                 <Setter TargetName="TabChrome" Property="Background" Value="{StaticResource Selection}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                <Setter TargetName="TabChrome" Property="BorderBrush" Value="{StaticResource Line}"/>
+                <Setter TargetName="TabChrome" Property="Background" Value="{StaticResource Surface}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

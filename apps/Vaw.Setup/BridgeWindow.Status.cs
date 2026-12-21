@@ -91,6 +91,7 @@ internal sealed partial class BridgeWindow
 
     private StatusSnapshot ReadStatus(string? selected, string? member, string[] roots, bool automatic, CancellationToken token)
     {
+        var store = Store;
         store.ReconcileDeleted(target.Id, target.Root, token);
         var list = store.DisplaySessions(automatic ? store.ListForDisplay(target.Id, target.Root, token)
             : store.RefreshList(target.Id, target.Root, token), !automatic);

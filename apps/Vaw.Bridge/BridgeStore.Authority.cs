@@ -21,16 +21,12 @@ internal sealed partial class BridgeStore
     {
         get
         {
+            if (owner != null) return LocalDatabase();
+            if (Owners() != null) throw MissingOwner();
             string current = Path.Combine(Runtime, "mcp", "bridge.sqlite");
             string previous = Path.Combine(Runtime, ".local", "setup-bridge", "bridge.sqlite");
-            foreach (string path in new[] { current, previous })
-            {
-                for (var parent = Directory.GetParent(path); parent is not null; parent = parent.Parent)
-                    if (parent.Exists && parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new InvalidOperationException("Linked Bridge state directories are unsupported.");
-                if (!StateExists(path) && (StateExists(path + "-wal") || StateExists(path + "-shm") || StateExists(path + "-journal")))
-                    throw new InvalidOperationException("Bridge sidecars exist without the database. Recover the original first.");
-            }
+            CheckStoragePath(current);
+            CheckStoragePath(previous);
             if (!StateExists(previous)) return current;
             if (StateExists(current)) throw new InvalidOperationException("Two Bridge databases exist. Reconcile storage before continuing.");
             return previous;
@@ -58,6 +54,7 @@ internal sealed partial class BridgeStore
 
     private void VerifyScope(string scope, string root, string[] projects, CancellationToken token)
     {
+        CheckSelection(scope, root, projects);
         token.ThrowIfCancellationRequested();
         string guard = Path.Combine(Runtime, "scripts", "bridge-scope.ps1");
         if (!File.Exists(guard)) throw new InvalidOperationException("This VAW runtime cannot verify project membership.");

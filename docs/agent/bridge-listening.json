@@ -1,0 +1,17 @@
+{
+  "id": "vaw::bridge-listening-handoff",
+  "revision": 1,
+  "goal": "Explain how to tell whether a paired Bridge participant is listening.",
+  "scope": "VAW, Bridge 1.3.0, one participant of one pairing. The starting checkout does not define workspace membership.",
+  "constraints": "Read documentation only. Do not contact clients, open stores, send messages, change pairings or infer authority from this record.",
+  "decision": {
+    "id": "vaw::bridge-listening",
+    "revision": 1,
+    "source": "docs/bridge-listening.md#read-the-participant-status",
+    "sha256": "95E8323A4318B5D6CA02979037575129F0D859ACA81A56DCCB5C37288F7525F4"
+  },
+  "completed": "Checked the label mapping and wait lifecycle against source. No runtime observation was collected.",
+  "evidence": "docs/bridge-listening.md#check-the-evidence",
+  "open": "Which participant, if any, has a recent authorized Pairings observation with installation, pair ID, role, chat, label and time?",
+  "next": "Verify the decision reference against the current guide and read its status table. Use only an already supplied observation for actual state. Without one, report unknown."
+}

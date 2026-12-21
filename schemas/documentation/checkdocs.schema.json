@@ -3,6 +3,20 @@
   "title": "Documentation checker configuration",
   "type": "object",
   "properties": {
+    "documentationPilot": {
+      "type":"object",
+      "required":["scope","default","agentDirectory","decision","handoff"],
+      "properties":{
+        "scope":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},
+        "default":{"const":"exclude"},
+        "agentDirectory":{"type":"string","minLength":1},
+        "decision":{"type":"object","required":["id","path","anchor","content"]},
+        "handoff":{
+          "type":"object","required":["id","file","reader","content"],
+          "properties":{"reader":{"const":"json-utf8/1"},"file":{"type":"string","minLength":1}}
+        }
+      }
+    },
     "exclude": {"type":"array","items":{"type":"string"}},
     "requiredDocuments": {"type":"array","items":{"type":"string"}},
     "metadataSchema": {"type":"string"},

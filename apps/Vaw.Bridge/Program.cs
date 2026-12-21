@@ -12,6 +12,21 @@ if (args is ["--version"])
     Console.WriteLine($"VAW Bridge {BridgeVersion}");
     return 0;
 }
+if (args is ["--retire-store", var source, var scope, var root, var deletion] &&
+    Path.IsPathFullyQualified(source) && Path.IsPathFullyQualified(root))
+{
+    try
+    {
+        new BridgeStore(source).RetireInstallation(scope, root, deletion);
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+        or SqliteException or ArgumentException)
+    {
+        Console.Error.WriteLine("Could not verify, close or audit the local Bridge store. Resume the approved uninstall.");
+        return 75;
+    }
+}
 if (args is not [("codex" or "claude"), var runtime] || !Path.IsPathFullyQualified(runtime) ||
     !File.Exists(Path.Combine(runtime, "vaw.ps1")))
 {
@@ -90,7 +105,7 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
 {
     // An MCP client can multiplex several conversations on the same stdio pipe.
     // Keep the gate purely in memory. Never hold it across Git, policy, SQLite or a wait.
-    private sealed record Session(string Pair, CancellationTokenSource Lifetime);
+    private sealed record Session(string Pair, BridgeStore Store, CancellationTokenSource Lifetime);
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, Session> connected = [];
     private readonly HashSet<Guid> changing = [];
@@ -111,8 +126,9 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping);
             linked.Token.ThrowIfCancellationRequested();
-            var (pair, response) = await store.JoinAsync(role, chat, code ?? "", worktree, linked.Token);
-            Replace(chat, pair);
+            var selected = await store.ForCheckoutAsync(worktree, linked.Token);
+            var (pair, response) = await selected.JoinAsync(role, chat, code ?? "", worktree, linked.Token);
+            Replace(chat, pair, selected);
             return response;
         }
         catch (Exception error) when (IsBridgeError(error))
@@ -128,8 +144,8 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
     public Task<BridgeResponse> Ask(Guid chat, Guid requestId, string message, CancellationToken cancellationToken, int waitSeconds = 20)
     {
         ValidateWait(waitSeconds);
-        return RunAsync(chat, "ask", cancellationToken, (pair, token) =>
-            store.AskAsync(pair, role, chat, requestId, message, waitSeconds, token));
+        return RunAsync(chat, "ask", cancellationToken, (selected, pair, token) =>
+            selected.AskAsync(pair, role, chat, requestId, message, waitSeconds, token));
     }
 
     [McpServerTool(Name = "bridge_wait", UseStructuredContent = true, Destructive = false)]
@@ -138,31 +154,31 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
     {
         ValidateWait(waitSeconds);
         if (requestId == Guid.Empty) throw new McpException("Use the outgoing request UUID or omit requestId.");
-        return RunAsync(chat, "wait", cancellationToken, (pair, token) =>
-            store.WaitAsync(pair, role, chat, requestId, waitSeconds, token));
+        return RunAsync(chat, "wait", cancellationToken, (selected, pair, token) =>
+            selected.WaitAsync(pair, role, chat, requestId, waitSeconds, token));
     }
 
     [McpServerTool(Name = "bridge_reply", UseStructuredContent = true)]
     [Description("Reply to the incoming request identified by its UUID. Retry with the same UUID and reply text.")]
     public Task<BridgeResponse> Reply(Guid chat, Guid requestId, string message, CancellationToken cancellationToken) =>
-        RunAsync(chat, "reply", cancellationToken, (pair, token) =>
+        RunAsync(chat, "reply", cancellationToken, (selected, pair, token) =>
         {
-            store.Reply(pair, role, chat, requestId, message, token);
+            selected.Reply(pair, role, chat, requestId, message, token);
             return Task.FromResult(new BridgeResponse("replied", requestId.ToString()));
         });
 
     [McpServerTool(Name = "bridge_leave", UseStructuredContent = true, Destructive = true)]
     [Description("Permanently close this pairing for both participants. To pause listening while keeping the pairing, just stop calling bridge_wait.")]
     public Task<BridgeResponse> Leave(Guid chat, CancellationToken cancellationToken) =>
-        RunAsync(chat, "leave", cancellationToken, (pair, token) =>
+        RunAsync(chat, "leave", cancellationToken, (selected, pair, token) =>
         {
-            store.Leave(pair, role, chat, token);
+            selected.Leave(pair, role, chat, token);
             Replace(chat, null);
             return Task.FromResult(new BridgeResponse("disconnected"));
         }, closing: true);
 
     private async Task<BridgeResponse> RunAsync(Guid chat, string operation, CancellationToken request,
-        Func<string, CancellationToken, Task<BridgeResponse>> call, bool closing = false)
+        Func<BridgeStore, string, CancellationToken, Task<BridgeResponse>> call, bool closing = false)
     {
         Session session;
         CancellationTokenSource linked;
@@ -183,7 +199,7 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
                 // this operation validates its authority or waits for a reply.
                 await Task.Yield();
                 linked.Token.ThrowIfCancellationRequested();
-                var result = await call(session.Pair, linked.Token);
+                var result = await call(session.Store, session.Pair, linked.Token);
                 if (!closing)
                 {
                     linked.Token.ThrowIfCancellationRequested();
@@ -202,7 +218,7 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
             }
             catch (Exception error) when (IsBridgeError(error))
             {
-                throw Failure(session.Pair, operation, error);
+                throw Failure(session, operation, error);
             }
             finally
             {
@@ -211,15 +227,16 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
         }
     }
 
-    private void Replace(Guid chat, string? pair)
+    private void Replace(Guid chat, string? pair, BridgeStore? selected = null)
     {
         Session? prior;
         lock (gate)
         {
             if (stopped) return;
-            if (connected.TryGetValue(chat, out prior) && prior.Pair == pair) return;
+            if (connected.TryGetValue(chat, out prior) && prior.Pair == pair &&
+                prior.Store.InstallationId == selected?.InstallationId) return;
             if (pair is null) connected.Remove(chat);
-            else connected[chat] = new(pair, new());
+            else connected[chat] = new(pair, selected!, new());
         }
         if (prior is not null) Retire(prior);
     }
@@ -252,7 +269,7 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
     private static bool IsBridgeError(Exception error) => error is InvalidOperationException or IOException
         or UnauthorizedAccessException or SqliteException or Win32Exception or TimeoutException or ArgumentException;
 
-    private McpException Failure(string? pair, string operation, Exception error)
+    private McpException Failure(Session? session, string operation, Exception error)
     {
         string message = error switch
         {
@@ -264,9 +281,9 @@ internal sealed class ConversationTools(string role, BridgeStore store, Cancella
             ArgumentException => "Check the chat UUID, checkout path and request parameters.",
             _ => error.Message
         };
-        if (pair is not null)
+        if (session is not null)
         {
-            try { store.RecordFailure(pair, role, operation, message); }
+            try { session.Store.RecordFailure(session.Pair, role, operation, message); }
             catch (Exception secondary) when (IsBridgeError(secondary))
             {
                 Console.Error.WriteLine("VAW Bridge could not record a failure.");

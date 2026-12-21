@@ -11,7 +11,7 @@ internal sealed partial class BridgeStore
     internal FileStream AcquireBridgeLease()
     {
         CheckMaintenance();
-        _ = Database;
+        if (owner != null || Owners() == null) _ = Database;
         string directory = Path.Combine(Runtime, "mcp");
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "bridge.lock");
