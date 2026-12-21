@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scoped documentation handoff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "revision", "decision", "goal", "scope", "constraints", "completed", "evidence", "open", "next"],
+  "$defs": {
+    "text": { "type": "string", "maxLength": 8192, "pattern": "\\S" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*::[a-z0-9][a-z0-9.-]*$" }
+  },
+  "properties": {
+    "id": { "$ref": "#/$defs/id" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "revision", "source", "sha256"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "source": { "$ref": "#/$defs/text" },
+        "sha256": { "type": "string", "pattern": "^[A-F0-9]{64}$" }
+      }
+    },
+    "goal": { "$ref": "#/$defs/text" },
+    "scope": { "$ref": "#/$defs/text" },
+    "constraints": { "$ref": "#/$defs/text" },
+    "completed": { "$ref": "#/$defs/text" },
+    "evidence": { "$ref": "#/$defs/text" },
+    "open": { "$ref": "#/$defs/text" },
+    "next": { "$ref": "#/$defs/text" },
+    "assignments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codex","claude"],
+      "properties": { "codex": { "$ref": "#/$defs/text" }, "claude": { "$ref": "#/$defs/text" } }
+    },
+    "labels": { "type": "object", "additionalProperties": { "$ref": "#/$defs/text" } }
+  }
+}

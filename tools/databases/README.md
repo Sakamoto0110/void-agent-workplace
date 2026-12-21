@@ -1,0 +1,148 @@
+# Local database administration
+
+Run the commands from the VAW repository root in PowerShell 7.3 or later
+on Windows x64. Use the .NET 10 SDK. The offline Bridge transition needs
+Python with SQLite, FTS5 and connection serialization. Building the host
+does not create, upgrade or repair any databases.
+
+```powershell
+./tools/databases/Build.ps1
+```
+
+## Ownership and privacy
+
+The [resolver](Resolve-Instance.ps1) takes an installation ID from the private
+activation registry. It checks the registration, origin record, profile,
+parent and member roots. A member cannot create a parallel workspace store.
+The private registry and Bridge mapping retain paths on this machine.
+
+| Owner | Main store | Permitted records |
+| --- | --- | --- |
+| Machine | `databases/main.sqlite` | Registration and governance IDs, membership, high-severity infrastructure codes, Bridge lifecycle event IDs, times and actions |
+| Workspace or standalone project | `.governance/databases/main.sqlite` | Message queue and history, local settings, catalogs, validation records, documents, retrieval index and local diagnostics |
+
+Instance schema 3 binds one owner to zero or more documentation namespaces.
+Each namespace has an ID, repository and absolute checkout root. Five
+namespaces can share one local file. A namespace does not grant access to
+all files in its directory. Neither the router nor its buffers accept
+document indexing, arbitrary log text, conversation content or stack traces.
+
+Five machine buffers and three local buffers live beside their primary in
+`buffers/b1.sqlite` through `b5.sqlite` or `b3.sqlite`. A slot holds up
+to 128 envelopes or 1 MiB. A producer using the timed writer can seal
+a partial batch after five seconds. The Bridge uses local transactions and
+a durable outbox for administrative events. It does not enqueue chat
+text in a machine buffer. No background service starts during provisioning.
+
+## Provision and verify
+
+Use an actual owner ID in place of `team`. Prepare exclusions before the
+first write. Protection adds missing rules to local Git excludes only.
+Outside Git, keep these private paths out of any future repository.
+Never distribute databases, recovery folders, review manifests, exports,
+machine mappings, profiles or logs.
+
+```powershell
+./tools/databases/Protect-Instance.ps1 -InstallationId global
+./tools/databases/Protect-Instance.ps1 -InstallationId team
+./tools/databases/New-Instance.ps1 -InstallationId global
+./tools/databases/New-Instance.ps1 -InstallationId team
+./tools/databases/Test-Instance.ps1 -InstallationId team
+```
+
+Repeat local provisioning once per top-level owner. Creation checks an
+existing instance and returns its status. Missing slots, unexpected files,
+linked paths, mismatched identities and unsupported versions stop the
+operation. A Bridge installation must keep all readers closed throughout
+initial provisioning and the switch below. Existing RC1 data requires
+the transition before reopening the new host.
+
+## Maintenance and recovery
+
+Close database users first, including MCP servers. Cold operations require
+the exclusive Bridge lock. A busy reader blocks a standalone operation
+without suspending its session. Preserve WAL files and close their owning
+connections cleanly. Never remove sidecars to pass a check.
+
+| Script | Operation |
+| --- | --- |
+| `Test-Instance.ps1` | Check schema, bindings, integrity, foreign keys, ordered slots and projection consistency. |
+| `Update-Instance.ps1` | Upgrade a verified local v1 or v2 instance on a copy, or refresh the global registry projection. Refuse an ownerless laboratory image. |
+| `Repair-Instance.ps1` | Rebuild indexes and the FTS projection from intact passages in a v3 candidate. Corrupt primary data requires a backup or a separate destructive decision. |
+| `Backup-Instance.ps1` | Capture the cold primary and all slots into a new private directory with a digest manifest. |
+| `Restore-Instance.ps1` | Verify the backup, current binding and target. Require explicit confirmation to replace an existing instance. |
+| `Recover-Instance.ps1` | Reconcile a pending swap against recorded digests. Preserve displaced generations and never resume erasure. |
+| `Remove-Instance.ps1` | Permanently delete the confirmed database set. Registrations and external backups remain. |
+| `Reset-Instance.ps1` | Permanently replace the confirmed set with an empty one. An integrated owner retains its Bridge identity and starts with no permissions. |
+
+A backup parent must exist. Use a private destination outside the store.
+Keep the review selection separately when backing up documentation.
+Here the first command creates a backup and the second previews a restore.
+
+```powershell
+$backup = Join-Path $HOME 'private-team-backup'
+./tools/databases/Backup-Instance.ps1 -InstallationId team -Backup $backup
+./tools/databases/Restore-Instance.ps1 -InstallationId team -Backup $backup -Preview
+```
+
+For a replacement restore, removal or reset, first inspect the requested
+action, owner and current data. Obtain the corresponding `-Preview` result
+and supply its exact `result.confirmation` to the same command with
+`-Confirmation` only after approval. The digest includes the source bytes,
+destination, definition and applicable backup. A change requires a new
+decision. Deletion and recreation never run as fallback operations.
+
+A successful update, repair or replacement restore retains the previous
+generation beside the store under `.vaw-data-previous-*`. Interrupted
+swaps use `.vaw-data-pending-*`. If the instance controller itself died
+while holding a pause, pass the matching pause UUID with
+`Recover-Instance.ps1 -InterruptedOperation`. A Bridge migration has a
+separate journal and must use the switch procedure.
+
+## Bridge transition
+
+Use compatible Control Center and Bridge binaries throughout. Keep all
+clients closed. The controller verifies the private registry and every
+prepared instance, partitions a cold RC1 database by owner, checks the
+result and archives the original in `recovery/bridge-<operation>/`.
+Local recovery images stay with each owner. The machine catalog under
+`mcp/` uses schema 2. Only the owner store receives its messages.
+
+```powershell
+$operation = [guid]::NewGuid()
+./tools/databases/Switch-BridgeStorage.ps1 -Action apply -Operation $operation
+```
+
+A new machine with no history requires explicit `-InitializeEmpty`.
+That option refuses a present RC1 source. An interruption preserves the
+pause. Resume the same operation or explicitly choose `-Action rollback`.
+After a completed release, verification or rollback needs the original
+operation and a fresh `-MaintenanceId`. Any subsequent writes block a
+blind rollback. A return to RC1 also requires its compatible binaries.
+Do not point an integrated client at a legacy backup.
+
+## Reviewed documentation
+
+Keep a private reviewed selection in the owner's
+`.governance/database-reviews/<revision>/`. It contains `review.json` and
+one `<folder>/docs/search-scope.json` per namespace. The
+[review reader](../../apps/Vaw.Data/ReviewedManifest.cs) checks the selection,
+Git revision, working state, catalog pins and source digests against the
+registered checkouts. Only manifests and hashes are needed from a rehearsal.
+Neither command depends on disposable document copies. Re-review changes
+before refreshing. Search and indexing can share the normal Bridge lease.
+
+```powershell
+$review = 'C:\Work\Team\.governance\database-reviews\initial'
+./tools/databases/Update-DocumentIndex.ps1 -InstallationId team -Review $review
+./tools/databases/Find-Document.ps1 -InstallationId team -Review $review -Query 'How are edits applied?'
+```
+
+## Isolated checks
+
+Run `tests/DatabaseRouting.Tests.ps1`, `tests/InstanceScripts.Tests.ps1`,
+`tests/BridgeIntegration.Tests.ps1` and the DataLab commands `instances`
+and `test`. They generate private cases, including process interruption,
+conflicting replay, tampered slots, missing owners, forbidden machine
+payloads and byte-for-byte rollback. The separate workspace rehearsal
+requires a registered source and its approved document inventory.

@@ -1,18 +1,77 @@
 """Exercise the Setup workspace removal contract against private disposable registrations."""
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
+import sqlite3
 import subprocess
 import tempfile
+import uuid
 
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def exercise(package, source, folder, direct):
+def seed_bridge(bridge, runtime, registry, owner, root, projects):
+    assert bridge.is_file() and bridge.name == "Vaw.Bridge.exe", bridge
+    shutil.copytree(bridge.parent, runtime / "tools/bridge")
+    index = read(registry)
+    entry = index["activations"][owner]
+    origin = root / ".governance/state/governance-origin.json"
+    governance = entry.get("governanceId") or (read(origin)["governanceId"] if origin.exists() else uuid.uuid4().hex)
+    if not origin.exists():
+        origin.write_text(json.dumps(dict(id=owner, governanceId=governance)), encoding="utf-8")
+    assert read(origin)["governanceId"] == governance and read(origin)["id"] == owner
+    entry["governanceId"] = governance
+    registry.write_text(json.dumps(index), encoding="utf-8")
+    installation, pair = str(uuid.uuid4()), uuid.uuid4().hex
+    mcp = runtime / "mcp"
+    mcp.mkdir()
+    descriptor = dict(installationId=installation, governanceId=governance, scope=owner, kind="workspace",
+                      root=str(root), projects=list(map(str, projects)))
+    (mcp / "bridge-scopes.json").write_text(json.dumps(dict(schemaVersion=1, installations=[descriptor])), encoding="utf-8")
+    (mcp / "bridge-scoped.required").write_text(str(uuid.uuid4()), encoding="utf-8")
+    local = root / ".governance/mcp/bridge.sqlite"
+    local.parent.mkdir()
+    # Seed from the same RC1 table declarations used by the offline rehearsal.
+    schema = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/bridge-storage/migrate.py"))
+    with closing(sqlite3.connect(local)) as db, db:
+        for name in sorted(schema["REQUIRED"] | {"bridge_listener"}):
+            db.execute(f"CREATE TABLE {name}({schema['TABLES'][name]})")
+        db.execute("CREATE TABLE bridge_identity(installation TEXT PRIMARY KEY, scope TEXT, kind TEXT, version INTEGER)")
+        db.execute("INSERT INTO bridge_identity VALUES(?,?, 'workspace',1)", (installation, owner))
+        db.execute("INSERT INTO bridge_scope VALUES(?,?,1)", (owner, str(root)))
+        db.execute("INSERT INTO pairing VALUES(?,?,?,?,?,?,'2099-01-01',0,30,1)",
+                   (pair, owner, str(root), str(projects[0]), str(projects[0] / ".git"), "private invite hash"))
+        db.execute("INSERT INTO bridge_listener VALUES(?,?,'codex',?,'2099-01-01')",
+                   (uuid.uuid4().hex, pair, str(uuid.uuid4())))
+
+    def verify(purged):
+        audit = mcp / "bridge-audit.sqlite"
+        assert audit.is_file(), "Expected durable administrative audit"
+        with closing(sqlite3.connect(audit.as_uri() + "?mode=ro", uri=True)) as db:
+            assert db.execute("SELECT installation,pair,action FROM bridge_audit ORDER BY rowid").fetchall() == [
+                (installation, pair, "closed"), (installation, "", "uninstalled")]
+        if purged:
+            assert not list(local.parent.glob("bridge.sqlite*"))
+        else:
+            assert local.is_file()
+            with closing(sqlite3.connect(local.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("SELECT installation,version FROM bridge_identity").fetchall() == [(installation, -1)]
+                assert db.execute("SELECT id,enabled,invite_hash FROM pairing").fetchall() == [(pair, 0, None)]
+                assert db.execute("SELECT enabled FROM bridge_scope").fetchall() == [(0,)]
+                assert not db.execute("SELECT * FROM bridge_listener").fetchall()
+                assert not db.execute("SELECT * FROM bridge_outbox").fetchall()
+        print("PASS Scoped Bridge audit survives " + ("permanent removal" if purged else "ordinary retirement"), flush=True)
+
+    return verify
+
+
+def exercise(package, source, folder, direct, bridge=None):
     runtime = folder / "runtime"
     shutil.copytree(package / "runtime", runtime)
     assert all(not (runtime / name).exists() for name in ("registry", "installations", ".local"))
@@ -69,6 +128,8 @@ def exercise(package, source, folder, direct):
     assert all(before[key]["workspaceId"] == owner for key in projects)
     listed = {row["id"]: row for row in request("list")["activations"]}
     assert all(listed[key]["status"] == "resolved" and listed[key]["ownerId"] == owner for key in projects)
+    if bridge:
+        verify_bridge = seed_bridge(bridge, runtime, registry, owner, root, [fresh, existing])
     for p in root, fresh:
         (p / ".governance/authored.md").write_bytes(b"added after setup")
     preserved = {p: p.read_bytes() for p in [existing / ".governance/authored.md",
@@ -136,6 +197,8 @@ def exercise(package, source, folder, direct):
         print("PASS Incomplete review, protected member and membership change leave the workspace intact", flush=True)
         result = remove(False, **approval)
         assert result["status"] == "deleted", result
+        if bridge:
+            verify_bridge(False)
         entries = read(registry)["activations"]
         assert entries[owner]["deleted"]
         assert all(k not in entries or entries[k].get("deleted") for k in projects)
@@ -183,6 +246,8 @@ def exercise(package, source, folder, direct):
         print("PASS Interrupted cascade requires re-review through the parent journal", flush=True)
     result = remove(True, **approval)
     assert result["status"] == "purged", result
+    if bridge:
+        verify_bridge(True)
     assert not (root / ".governance").exists() and not (fresh / ".governance").exists()
     assert not (existing / ".governance/state/activation.json").exists()
     assert not (existing / ".governance/state/project-setup.json").exists()
@@ -201,7 +266,9 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--fixture-parent", type=Path)
+    parser.add_argument("--scoped-bridge", type=Path, help="Use a built Vaw.Bridge.exe with a disposable local store")
     args = parser.parse_args()
     for direct in (False, True):
         with tempfile.TemporaryDirectory(prefix="vaw-ws-", dir=args.fixture_parent) as temporary:
-            exercise(args.package.resolve(), args.source and args.source.resolve(), Path(temporary).resolve(), direct)
+            exercise(args.package.resolve(), args.source and args.source.resolve(), Path(temporary).resolve(), direct,
+                     args.scoped_bridge and args.scoped_bridge.resolve())

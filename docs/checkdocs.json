@@ -1,9 +1,59 @@
 {
+  "requiredDocuments": ["docs/bridge-listening.md"],
+  "documentationPilot": {
+    "scope": "vaw",
+    "question": "How can I tell whether a paired Bridge participant is listening?",
+    "default": "exclude",
+    "agentDirectory": "docs/agent",
+    "decision": {
+      "id": "vaw::bridge-listening",
+      "path": "docs/bridge-listening.md",
+      "anchor": "read-the-participant-status",
+      "audience": "human",
+      "authority": "meaning of the participant labels",
+      "revision": "Revision in the guide",
+      "update": "Bridge wait, display or verification rules change",
+      "supersession": "A newer revision of the same decision replaces the earlier guidance.",
+      "content": "include"
+    },
+    "handoff": {
+      "id": "vaw::bridge-listening-handoff",
+      "file": "bridge-listening.json",
+      "reader": "json-utf8/1",
+      "audience": "agent",
+      "authority": "task context only",
+      "revision": "revision in the JSON record",
+      "update": "Guide, task state or references change",
+      "supersession": "Use only the current record matching the guide identity, revision and digest.",
+      "content": "include"
+    },
+    "legacyGuide": {
+      "path": "apps/Vaw.Setup/README.md",
+      "anchor": "resume-or-end-a-conversation",
+      "audience": "human",
+      "authority": "navigation only",
+      "revision": "SHA-256 of file bytes",
+      "update": "Recheck the scoped path, unique heading and digest on use.",
+      "supersession": "A move or heading change needs review. Prefer a declared identity when assigned.",
+      "content": "pointer"
+    },
+    "runtimeEvidence": {
+      "id": "vaw::bridge-participant-observation",
+      "scope": "installation, pairing, role and chat",
+      "audience": "operator",
+      "authority": "observed state in Setup under Pairings",
+      "revision": "observation time",
+      "update": "Each successful status refresh",
+      "supersession": "Only a newer observation for the same participant replaces the last one. Stale state is unknown.",
+      "content": "pointer"
+    }
+  },
   "tracking": {
     "version": 1,
     "documents": [
       { "path": "docs/ROADMAP.md", "kind": "roadmap" },
-      { "path": "docs/TODO.md", "kind": "todo" }
+      { "path": "docs/TODO.md", "kind": "todo" },
+      { "path": "docs/HISTORY.md", "kind": "history" }
     ]
   }
 }

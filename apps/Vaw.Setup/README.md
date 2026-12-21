@@ -1,13 +1,17 @@
-# VAW Setup
+# VAW Control Center
 
-VAW Setup is a dark Windows desktop client for the VAW installation commands.
+Control Center opens on **Installations**. Choose **Setup** to configure an installation, **MCP** for Bridge access or **Activity** for recent operations.
+On a narrow window, switch between **Directory** and **Details** to see the
+selected installation. On a short window, open **More** at the bottom of the
+sidebar to find **Administration** and **Runtime settings**.
+
 Open `Vaw.Setup.exe` from the extracted portable package. The package includes
 VAW, the bridge and PowerShell 7.6.9. Git for Windows must be available on
 `PATH`. Keep the runtime at a stable location after registering installations.
 
 The portable build bundles the managed and native libraries into two compressed
 executables, one for Setup and one for the Bridge server launched by MCP clients.
-Manage the Bridge from the main Setup window. Both tools ship together. Keep
+Manage the Bridge from Control Center. Both tools ship together. Keep
 `Support`, `runtime`, `powershell` and `bridge` beside Setup. PowerShell retains
 its own dependencies. Run `Vaw.Setup.exe --verify-package` to check WPF, SQLite
 and required companion files without opening the UI or connecting a client.
@@ -97,10 +101,10 @@ observed through their declared VAW definitions and existing activations.
 Deployment transitions follow the owner-approved procedure. Workspace and standalone
 project registrations retain separate installation identities and removal plans.
 
-**Advanced** opens the administration panel with the current selection.
+**Administration** opens the administration panel with the current selection.
 Expand a workspace to select an individual project. Search checks names,
 profiles and status first, then falls back to paths. A matching member keeps
-its workspace visible. Press Escape to leave the Installed selection unchanged.
+its workspace visible. Press Escape to leave the Installations selection unchanged.
 
 Choose **Policies** to manage project restrictions or **Configuration** to
 review the installed choices. **Activity** opens the history for the selected
@@ -108,8 +112,8 @@ path. Workspace-managed profiles show who controls them. In inspection mode
 the panel keeps profile editing disabled.
 
 Choose **Deployments** at the top of the main window, then choose a workspace or
-standalone project. The menu lists each owner once. **Installed → Deployments**
-and **Advanced → Deployments** open the same panel for the selected installation.
+standalone project. The menu lists each owner once. **Installations → Deployments**
+and **Administration → Deployments** open the same panel for the selected installation.
 Opening the panel reads the journal and checks the active GitHub CLI account
 on github.com. Each deployment operation requires review. Use **Check sign-in**
 after switching accounts. Automatic journal refreshes only read local records.
@@ -152,7 +156,7 @@ and private definitions. The portable build includes only the two templates.
 Existing adapter bindings, including older template IDs, keep their revisions.
 Uninstall removes the matching locator and preserves the private definition.
 
-**Installed** groups projects under their verified workspaces. Click a workspace
+**Installations** groups projects under their verified workspaces. Click a workspace
 or use the arrow keys to expand or collapse it. A filter keeps the parent of
 a matching project visible. A registered project with workspace packages
 appears once. A member without a separate registration still has its own view.
@@ -163,7 +167,7 @@ inspection. Changes require a compatible runtime and package generation.
 **Pause** stops managed work while retaining skill discovery. **Hide skills**
 suppresses discovery without pausing. **Disable** combines pause and hidden
 skills. **Resume** restores local access subject to inherited restrictions.
-In **Installed**, select an installation to review its removal. **Uninstall** keeps the
+In **Installations**, select an installation to review its removal. **Uninstall** keeps the
 `.governance` folder and removes managed registration files and packages.
 **Permanent uninstall** also removes the entire folder, including tracked files.
 **VAW cannot undo this deletion.**
@@ -177,7 +181,7 @@ Worktrees and branches are displayed in report mode.
 
 ### Uninstall a workspace
 
-Open **Installed**, select the workspace and review its project list. Confirm
+Open **Installations**, select the workspace and review its project list. Confirm
 the workspace once for the whole list. **Permanent uninstall** asks for
 `PURGE <workspace-id>` and the workspace's absolute `.governance` path.
 You never need to type the member paths. Cancelling leaves the group intact.
@@ -208,7 +212,7 @@ installation and version. Checks made by older builds did not store this log.
 
 ### Review an installation update
 
-For an older installation, **Installed → Review update** compares the installed
+For an older installation, **Installations → Review update** compares the installed
 version with the selected VAW runtime. Review new, removed and changed capabilities.
 Eligible additions start checked. Clear any optional ones you do not want and
 choose **Review choices** to recalculate the plan. **Apply update** uses only
@@ -222,7 +226,7 @@ identity, legacy storage, a protected installation or another failed check
 prevents the update. Workspace generations remain under the stabilization
 hold. Setup cannot update a single member independently.
 
-In **Installed**, **Review configuration** reads the current package selections
+In **Installations**, **Review configuration** reads the current package selections
 and restrictions for the project or workspace members. A selected item can still
 be frozen or blocked. Use **Edit project configuration** to start an editable
 draft from an installed project's saved package selection. Review the changes and
@@ -230,7 +234,7 @@ use **Apply installation** to replace its packages.
 
 ## Set policies
 
-Choose **Installed → Policies** for a project or workspace. The checkboxes
+Choose **Installations → Policies** for a project or workspace. The checkboxes
 set local restrictions. Inherited rules are listed separately. Workspace rules
 also apply to contained repositories. Policy updates use the installation index
 lock and reject stale edits. Restrictions can prevent package replacement,
@@ -293,7 +297,7 @@ joined an enabled pairing. It lists each linked installation once. The link
 remains available when the chat closes. Ending the last pairing or disabling
 access hides the shortcut. An unused invitation alone leaves it hidden.
 
-**Installed → Bridge** opens the same window for a linked project or its
+**Installations → Bridge** opens the same window for a linked project or its
 workspace. In a workspace, check the repositories for one invitation or
 choose **Select all**. Each chat uses its own checkout of any selected
 repository. For example, Codex can work in the engine and Claude in the
@@ -563,10 +567,13 @@ request by ID. The view updates every four seconds and displays timing and
 bridge errors. Message bodies remain in the connection history when text
 retention is enabled.
 
-New installations use `mcp/bridge.sqlite` in the selected VAW runtime.
-Existing installations keep their original database until an approved cutover.
-Two active database locations block access. Each pairing controls its retention.
-**Save SQLite snapshot** writes a history export to `mcp/exports/history.sqlite`.
+The [managed layout](../../tools/databases/README.md) keeps Bridge data in
+the owner's `.governance/databases/main.sqlite`. All workspace members
+share one store. **Save SQLite snapshot** writes a filtered history export
+to `.governance/mcp/exports/history.sqlite`. Each pairing controls retention.
+Unmigrated RC1 installations keep their original runtime database until
+an approved offline transition. Two active RC1 locations block access.
+An unavailable store blocks access to that installation.
 The snapshot omits invitation secrets and transient payloads. Retained text
 can be sensitive. Keep exports private and use a full independent backup
 for disaster recovery.

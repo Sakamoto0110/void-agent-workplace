@@ -5,6 +5,8 @@ if (args.Length < 2)
     throw new ArgumentException("Supply the fixture runtime and action.");
 
 var store = new BridgeStore(args[0]);
+if (args.Length >= 4 && args[1] is "enable" or "invite" or "workspace-invite" or "member" or "list" or "desktop-probe")
+    store = store.ForScope(args[2], args[3]);
 object output = args switch
 {
     [_, "invite", var scope, var root, var project, var keep] => await InviteAsync(scope, root, project, bool.Parse(keep)),

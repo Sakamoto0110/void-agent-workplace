@@ -7,14 +7,30 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>assets/neko-purple-light.ico</ApplicationIcon>
     <AssemblyName>Vaw.Setup</AssemblyName>
+    <Title>VAW Control Center</Title>
+    <Product>VAW Control Center</Product>
     <RootNamespace>Vaw.Setup</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="assets/neko-purple-light.ico" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="NekoLib.Navigation.Wpf" Version="2.0.0" />
+    <Page Include="../Vaw.ControlCenter/MainWindow.xaml" Link="MainWindow.xaml" />
+    <Compile Include="../Vaw.ControlCenter/Navigation.cs;../Vaw.ControlCenter/Layout.cs" Link="ControlCenter/%(Filename)%(Extension)" />
     <Compile Include="../Vaw.Bridge/BridgeStore*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Vaw.Deployment/Hosting/GitHubCliSession.cs" Link="GitHubCliSession.cs" />
     <Compile Include="../Vaw.Deployment/Hosting/InstalledSetupShell.cs" Link="InstalledSetupShell.cs" />
     <Content Include="Support/*.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(VawDataLab)' == 'true'">
+    <DefineConstants>$(DefineConstants);VAW_DATA_LAB</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(VawDataLab)' == 'true'">
+    <ProjectReference Include="../Vaw.Data/Vaw.Data.csproj" />
+    <InternalsVisibleTo Include="DataViews" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(VawDataLab)' != 'true'">
+    <Compile Remove="DataLab*.cs" />
+    <Page Remove="DataLab*.xaml" />
   </ItemGroup>
 </Project>

@@ -24,30 +24,61 @@ confirmation for the workspace and its listed projects.
 
 ## What comes next
 
-Start with one disposable workspace containing four repositories and one
-standalone project. Give a repository in each scope the same display name.
-Use that fixture to prove where the data goes and who can see it.
+**VAW is the first consumer of its documentation policy.** The first five
+blocks qualified the individual workflows. [Block 7](#documentation-migration)
+brings the current documentation into the index and tests the whole path
+before extending it to a workspace with an existing documentation system.
 
-### Data and administration
+### Review pauses
 
-| Order | Outcome | Starting point | Tasks |
-| --- | --- | --- | --- |
-| 1 | [Collect Bridge data locally](#bridge-storage) | Agree on installation identity and data ownership first. | [T01–T03](TODO.md#define-the-installation-boundary) |
-| 2 | [Store logs and catalogs and export databases](#vaw-data) | Reuse the same identity and event format. | [T04–T05](TODO.md#model-logs-and-catalogs) |
-| 3 | [Inspect databases in VAW](#database-access) | Add each view once its data source can enforce scope. | [T07](TODO.md#browse-and-export-from-the-main-application) |
+The [fourth review](search-review.md) follows the [data rehearsal](data-recovery-review.md)
+and the approved [VAW source boundary](research-pilot.md#owner-review).
+Block 4 used isolated data. The [managed instance transition](../tools/databases/README.md)
+subsequently moved Bridge queues to their owners.
+The [Block 5 review](context-reinjection.md#existing-conversation-review)
+covers retrieval and a live exchange in existing conversations. T11 passed
+in both directions. The owner [closed T10](context-reinjection.md#t10-decision)
+with the human review limitation recorded. The [seventh review](search-review.md#workspace-rehearsal)
+covers documentation migration on isolated copies of VAW and a workspace.
+The revision IDs in these research reports identify local development
+checkpoints. Use the published source and synthetic tests for a new run.
+At each pause, show the owner the listed evidence, the tested revision,
+remaining gaps and the proposed next step. Resume the next block after
+review. An incomplete result stays open with its evidence.
 
-### Documentation and retrieval
-
-| Priority | Outcome | Tasks |
+| Block | Work in order | What the owner reviews before continuing |
 | --- | --- | --- |
-| 1 | Index documentation, contracts, architecture decision records (ADRs), schemas and policies. | [T06](TODO.md#index-authorized-project-documents) |
-| 2 | Find exact symbols, technical terms and decisions through full-text search. | [T08](TODO.md#find-technical-terms-and-decisions) |
-| 3 | Retrieve a small set of relevant sources on demand for retrieval-augmented generation (RAG). | [T09](TODO.md#retrieve-context-on-demand) |
-| 4 | Review documentation policy for two audiences, agents and people. | [T10](TODO.md#review-the-documentation-policy) · [T11](TODO.md#measure-agent-handoffs) |
-| 5 | Produce a public changelog and a private change record for the same release. | [T12](TODO.md#qualify-release-notes) |
+| 1 · Measurement and scope | [T13 research usage](TODO.md#measure-research-usage), [T14 VAW policy pilot](TODO.md#pilot-the-documentation-policy-in-vaw), [T01 installation identity](TODO.md#define-the-installation-boundary) | One usage report with missing counters visible, two views of the same VAW decision and the scope map. Agree on what may be indexed. |
+| 2 · Bridge isolation | [T02 local collection](TODO.md#collect-bridge-activity-locally) and [T03 migration rehearsal](TODO.md#rehearse-migration-and-removal) | Cross-repository delivery, cross-installation isolation, interruption, rollback and both uninstall modes on copies. |
+| 3 · Data and recovery | [T04 logs and catalogs](TODO.md#model-logs-and-catalogs) and [T05 export and restore](TODO.md#export-and-verify-databases) | Trace one operation, reconcile its usage report, inspect a filtered export and verify an isolated restore. |
+| 4 · Search and inspection | [T06 indexing](TODO.md#index-authorized-project-documents), [T08 exact and full-text search](TODO.md#find-technical-terms-and-decisions), [T07 application views](TODO.md#browse-and-export-from-the-main-application) | Inspect a VAW result in the application. Review wrong revisions, missed identifiers, bilingual queries and access changes before adding RAG. |
+| 5 · Context and handoffs | [T09 retrieval](TODO.md#retrieve-context-on-demand), [T10 policy review](TODO.md#review-the-documentation-policy) and [T11 handoffs](TODO.md#measure-agent-handoffs) | A person completes a VAW task and both agents resume it in existing conversations. Compare correctness, tokens, time and unresolved claims. Decide whether the policy is ready for other projects. |
+| 7 · Documentation migration | [T15 inventory](TODO.md#reconcile-the-vaw-inventory), [T16 first index](TODO.md#initialize-the-vaw-index), [T17 document changes](TODO.md#verify-the-document-workflow), [T18 workspace rehearsal](TODO.md#rehearse-workspace-migration) | Verify coverage, stale results, retrieval and handoffs against the current VAW sources. Review one existing workspace on a copy before adoption. |
 
-These are proposals for work after RC1. Existing installations keep their current
-storage layout, documentation rules and enabled capabilities.
+Use an isolated VAW copy first. For installation tests, create a disposable
+four-repository workspace and a standalone project with a repository of the
+same display name in each scope. The plan leaves live installations unchanged.
+Adoption by another project, production migration and publication each need
+their own scope and decision.
+
+### Findings behind the plan
+
+The four NekoLib sweeps informed these tests. Their local measurements supply
+reference cases. VAW still needs its own qualification using examples that
+can be reproduced from a fresh checkout without the private research archive.
+
+| Sweep | Observation | Consequence for VAW |
+| --- | --- | --- |
+| 01 · Inventory | The latest index described an older checkout. The tree also contained generated sites, package caches and local handoffs. | Classify each source, identify the indexed generation and keep original evidence separate from rebuildable views. |
+| 02 · Authority | Ten of thirteen validation files contained both pass and partial outcomes. A current document could carry historical claims. | Resolve authority per question and status per record. Keep requirements, evidence, exclusions and supersession together. |
+| 03 · Replay | Three SQL attempts shared a seed and schedule but returned three different exit codes. Different builds also shared one package version. | Preserve distinct attempt and build identities, expected failures, observed recovery and release decisions. |
+| 04 · Retrieval | Compact records sufficed for 10 of 16 selected questions. Search returned enough records in the first five for 8. Four required expansion and two remained unknown. | Measure record sufficiency, retrieval success and answer accuracy separately. Test exact identifiers, Portuguese questions over English sources and explicit uncertainty. |
+
+The three SQL records illustrate why T13 measures stages separately. Encoding
+the extraction inputs would cost 1,737 tokens. The compact records measured
+401 tokens, or 497 including their source pointers, using `o200k_base`.
+An extractor running locally can deliver just the last representation.
+Adding all three numbers would overstate the model input.
 
 <!-- vaw-tracking:1 -->
 
@@ -57,15 +88,19 @@ storage layout, documentation rules and enabled capabilities.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
+
+The [installation boundary](bridge-storage-boundary.md) defines table ownership
+and store selection. The [isolated rehearsal](bridge-storage-rehearsal.md)
+passed at `79d8810`. Block 7 integrated the Bridge into the managed local stores.
 
 **Acceptance:** A workspace uses one local Bridge database for all members. A standalone project uses its own. Losing one local database leaves other installations operational and exposes no messages across scopes.
 
-| Proposed owner | Data it owns |
+| Owner in the integrated layout | Data it owns |
 | --- | --- |
-| VAW, under `mcp/` | The mapping from a stable installation ID to its local store, schema versions and administrative events such as pairing closure or deletion. |
-| Workspace root, under `.governance/mcp/` | One `bridge.sqlite` for workspace pairings, selected repositories, participants, invitations, queue, replies, listener leases and retention settings. |
-| Standalone project, under `.governance/mcp/` | The same local schema. A workspace member never creates another store for that workspace. |
+| VAW | Private routing catalog under `mcp/` and administrative events in `databases/main.sqlite`. |
+| Workspace root | One `.governance/databases/main.sqlite` for local documents, pairings, selected repositories, participants, invitations, queue, replies, listener leases and retention settings. |
+| Standalone project | The same local schema. A workspace member never creates another store for that workspace. |
 
 For example, a chat started in the editor and another started in the engine
 share one workspace queue. The global database records the pairing's lifecycle.
@@ -82,7 +117,7 @@ retention policy. Permanent uninstall should also remove the local database
 with the rest of `.governance`. Keep the administrative event in VAW.
 Neither path should revive a deleted chat or restore a pairing on reinstall.
 
-**Child report:** none
+**Child report:** VAW-CR-R01-01
 
 ## VAW data
 
@@ -90,12 +125,25 @@ Neither path should revive a deleted chat or restore a pairing on reinstall.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
 
-**Acceptance:** An operator can trace an operation to its installation and source revision, rebuild catalog views, export a selected scope and verify a recovery copy in isolation.
+**Acceptance:** An operator can trace an operation to its installation and source revision, inspect research usage with its measurement limits, rebuild catalog views, export a selected scope and verify a recovery copy in isolation.
 
-Model a global VAW database with shared tables keyed by installation ID for structured events and catalog
-entries. Record the source, revision and observation time of each catalog entry.
+Start with the shared usage dashboard in [T13](TODO.md#measure-research-usage)
+before the database or UI is available. Show the original user input, the
+observable input prepared for the model, visible output and any attributable
+steps as **counts**. Keep client-reported usage separate from local counts.
+Carry the same run and step identities into logs, inspection and export.
+The [local HTML pilot](../tools/README.md#research-telemetry) records labeled
+operations and can read counters for one explicit Codex turn. The
+[data laboratory](data-lab.md) imports selected local runs into SQLite.
+Native Claude collection, continuous collection and production adoption remain open.
+
+Use one main database per owner. Repositories within a workspace share
+its database and three persistent buffers. The machine router has five.
+Keep registration IDs, membership, critical incident codes and Bridge
+administrative events in the router. Store each project's catalog entries,
+source revisions, text and detailed evidence locally.
 Keep policy files, registrations and package manifests authoritative until an
 explicit migration changes their ownership. A stale catalog cannot authorize a
 write. Logs must omit secrets and message text.
@@ -105,7 +153,10 @@ Document what each contains, which stores were unavailable and how to verify
 the result. Keep live databases, journals and recovery material outside
 `.local/` and Git.
 
-**Child report:** none
+The [third review](data-recovery-review.md) records the T13, T04 and T05
+results. The group passed at `c1ed104` in isolation. Owner review remains open.
+
+**Child report:** VAW-CR-R02-01
 
 ## Documentation search
 
@@ -113,26 +164,38 @@ the result. Keep live databases, journals and recovery material outside
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
+
+The [search pilot](search-review.md#search-results) qualified exact declarations.
+The [follow-up](search-review.md#follow-up-on-search-quality) improved top-five
+coverage. First-place accuracy stayed flat on the new questions. The
+[contract answer](context-reinjection.md#evidence-and-limits) passed T09.
+Broader acceptance remains open.
 
 **Acceptance:** A project search returns the correct document, heading and revision. Workspace search combines authorized members, identifies the source of each hit and flags missing or stale sources.
 
+Apply the [VAW pilot](TODO.md#pilot-the-documentation-policy-in-vaw) first.
 Build a disposable index over [declared documentation scopes](../contracts/documentation/scoped-documentation.md).
 Keep the type, repository, revision, path and section or schema pointer for
 each result. Preserve exact identifiers and punctuation. A search for
 `deployment/1` should lead to the contract. A question about why the contract
 changed should lead to the decision and the sections it affects.
 
-Use that search for on-demand RAG. Select the smallest passages that answer
-the task, include their source locations and respect a caller-supplied context
-budget. Recheck scope and freshness before returning any text. Report missing
-or conflicting evidence so an agent can ask for clarification.
+Use exact lookup for known identifiers within their project, revision and
+target. Use full-text search (FTS) to discover passages from terms or partial
+names. Compare new Portuguese and English questions against the same targets.
+
+For retrieval-augmented generation (RAG), first return a compact record with
+its scope and evidence location. Expand only the fields that need proof or
+clarification, preserving exceptions and limits within the context budget.
+Recheck scope and freshness before every read. Report missing or conflicting
+evidence, even when the search returned a single plausible result.
 
 **Vector search is out of scope.** Revisit it only if a recorded set of real
 queries misses relevant documents because of wording and a comparison shows
 that semantic retrieval improves those results within the same access rules.
 
-**Child report:** none
+**Child report:** VAW-CR-R03-01
 
 ## Database access
 
@@ -140,18 +203,24 @@ that semantic retrieval improves those results within the same access rules.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
+
+The [isolated application](search-review.md#isolated-application) passed T07.
+The owner chose to retain the experimental usage view. The standard Setup
+build excludes the laboratory. Product integration and acceptance remain open.
 
 **Acceptance:** From the main VAW application, an operator can choose the global store or one installation, inspect its health and contents, search documentation and export only the displayed scope.
 
-Start with read-only views for logs, catalogs, Bridge diagnostics and search.
+Start with read-only views for logs, catalogs, Bridge diagnostics, search and
+research usage. Let an operator open one run, compare input and output counts
+and inspect available steps, their durations and the source of each measurement.
 Show the owner, database path, schema version, last refresh and retention
 policy. Distinguish an empty result from an unavailable store. Switching
 installations must clear the previous results immediately, even when the old
 query finishes late. Preview the export's scope, sensitive fields and destination
 before writing.
 
-**Child report:** none
+**Child report:** VAW-CR-R04-01
 
 ## Documentation policy
 
@@ -159,9 +228,29 @@ before writing.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
 
-**Acceptance:** A person can follow the public instructions without an agent. A fresh agent can resume the same task from the designated directory with less context and no loss of scope, constraints or next steps.
+The [Bridge guide](bridge-listening.md) and its [agent handoff](agent/bridge-listening.json)
+led the owner and an independent reader to the same decision and revision.
+The [pilot review](research-pilot.md#owner-review) records the clarification
+needed for live evidence.
+
+**Acceptance:** On VAW itself, a person can follow the public instructions without an agent. Existing Codex and Claude conversations can resume the same task from the designated directory with less context and no loss of scope, constraints or next steps.
+
+The [reinjection policy](policies/context-reinjection.md) makes resuming in
+place the default. Use a complete local packet as the comparison for a partial
+update. Neither direction requires restarting an agent. The
+[client review](context-reinjection.md#existing-conversation-review) found
+smaller packets and equivalent answers in both directions. The
+[review correction](HISTORY.md#vaw-h01) explains why the unregistered VAW
+root could not establish independent human verification. The subsequent
+[owner decision](context-reinjection.md#t10-decision) completes the group
+of T14, T10 and T11. Account quota savings are unverified.
+
+Before indexing, define authority, audience, discovery, update rules and the
+minimum context needed for one VAW task. Use the same policy and discovery
+mechanism intended for consumers. After retrieval works, qualify the wider
+policy on VAW and measure both handoff directions before proposing adoption.
 
 | Audience | Design goal | Proposed convention |
 | --- | --- | --- |
@@ -174,11 +263,14 @@ Measure the cost of retrieving and decoding the context as well as the tokens
 passed to the model. The folder identifies the intended audience. Its contents
 cannot grant permissions or override current policies.
 
-Keep one authoritative source for each decision. Link both representations to
-the same revision and reject stale handoffs. Do not require two hand-written
-copies of every document.
+**Approved design.** Keep one authoritative source for each decision.
+A schema defines the required information and how to validate it. A template
+selects and presents that information for its audience. When both audiences
+need the same facts, use a shared schema and separate AI → AI and AI → human
+templates. Link both representations to the same source revision and reject
+stale handoffs. Authors should only have to update the decision once.
 
-**Child report:** none
+**Child report:** VAW-CR-R05-02
 
 ## Changelog
 
@@ -198,3 +290,33 @@ candidate from a published release even when the version number is identical.
 RC1 contains only this proposal for the changelog capability.
 
 **Child report:** none
+
+## Documentation migration
+
+**Work ID:** VAW-R07
+
+**Parent:** none
+
+**Status:** active
+
+Preserve the existing canonical files, document IDs, links, revisions and
+history. Give people and agents the appropriate view of the same decision.
+Start from the [declared VAW inventory](search-scope.json). An existing
+workspace may already have a catalog, local policies, archived documents
+and projections. Resolve the original source before indexing a second view.
+
+The [first migration index](search-review.md#first-migration-index)
+covered the VAW roots twice. The [document workflow rehearsal](search-review.md#document-workflow-rehearsal)
+verified both recipient updates after edits and access changes. The
+[workspace rehearsal](search-review.md#workspace-rehearsal) verified T18.
+The managed store keeps the workspace index and Bridge data together.
+The resolver checks registered member roots before importing documents.
+
+**Acceptance:** Starting from a clean revision, account for every candidate
+in the declared roots and reproduce the index. Follow a real question from
+full-text search to bounded retrieval and a verified handoff. Exercise a
+document change, access loss and restoration. Rehearse the same workflow
+on an isolated workspace with existing documentation. Report stale routes,
+duplicates, missing coverage and measured cost. Keep live installations intact.
+
+**Child report:** VAW-CR-R07-01

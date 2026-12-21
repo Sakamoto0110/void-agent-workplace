@@ -13,7 +13,8 @@ internal sealed partial class BridgeWindow : Window
 {
     private readonly VawClient client;
     private readonly Installation target;
-    private readonly BridgeStore store;
+    private readonly Lazy<BridgeStore> ownerStore;
+    private BridgeStore Store => ownerStore.Value;
     private readonly ListBox projects = new() { Height = 85 };
     private readonly PairingTable pairingTable = new();
     private readonly ListBox pairs;
@@ -71,7 +72,10 @@ internal sealed partial class BridgeWindow : Window
         marquee = new(pairs);
         this.client = client;
         this.target = target;
-        store = new BridgeStore(client.Runtime);
+        // Resolve off the dispatcher on the first status read. Retry a missing
+        // owner on refresh, but keep a successful binding for the whole window.
+        ownerStore = new(() => new BridgeStore(client.Runtime).ForScope(target.Id, target.Root),
+            LazyThreadSafetyMode.PublicationOnly);
         mcpControl = new McpControlPanel(this, PackagedExecutable, client.Runtime,
             () => WriteExtensionAsync(this, client.Runtime), () => tabs.SelectedItem = diagnosticsTab);
         Owner = owner;
@@ -162,7 +166,7 @@ internal sealed partial class BridgeWindow : Window
         enabled.Click += async (_, _) => await RunAsync(async () =>
         {
             bool allow = enabled.IsChecked == true;
-            try { await Task.Run(() => store.SetEnabled(target.Id, target.Root, allow)); }
+            try { await Task.Run(() => Store.SetEnabled(target.Id, target.Root, allow)); }
             finally { await RefreshAsync(); }
         });
 
@@ -396,7 +400,7 @@ internal sealed partial class BridgeWindow : Window
         var invite = await CreateInvitationAsync(SelectedProjects());
         if (closed)
         {
-            await Task.Run(() => store.Revoke(target.Id, invite.Id));
+            await Task.Run(() => Store.Revoke(target.Id, invite.Id));
             return;
         }
         preferredPair = invite.Id;
@@ -410,8 +414,8 @@ internal sealed partial class BridgeWindow : Window
         int days = RetentionDays();
         bool keep = keepText.IsChecked == true;
         return Task.Run(() => roots.Count == 1
-            ? store.CreatePairAsync(target.Id, target.Root, roots[0], keep, days)
-            : store.CreateWorkspacePairAsync(target.Id, target.Root, roots, keep, days));
+            ? Store.CreatePairAsync(target.Id, target.Root, roots[0], keep, days)
+            : Store.CreateWorkspacePairAsync(target.Id, target.Root, roots, keep, days));
     }
 
     private int RetentionDays() =>
@@ -430,7 +434,7 @@ internal sealed partial class BridgeWindow : Window
 
     private bool MatchesConversation(ClaudeChat chat, IReadOnlyList<string> roots, string? workspace, string? pair = null) =>
         ClaudeSessionFolders.Match(chat.Conversation, roots, workspace) is { } identity &&
-        store.DesktopAvailable(chat.Conversation, identity.Session, identity.CliSession, pair);
+        Store.DesktopAvailable(chat.Conversation, identity.Session, identity.CliSession, pair);
 
     private async Task DiscoverClaudeAsync()
     {
@@ -483,7 +487,7 @@ internal sealed partial class BridgeWindow : Window
         try
         {
             if (closed) throw new OperationCanceledException();
-            Guid request = await Task.Run(() => store.QueueDesktopProbe(target.Id, target.Root, invite.Id, link));
+            Guid request = await Task.Run(() => Store.QueueDesktopProbe(target.Id, target.Root, invite.Id, link));
             if (closed) throw new OperationCanceledException();
             string prompt = SetupPrompt(link.Chat, roots, request, invite.Code);
             bool submitted = await Task.Run(() =>
@@ -499,7 +503,7 @@ internal sealed partial class BridgeWindow : Window
         }
         catch
         {
-            await Task.Run(() => store.Revoke(target.Id, invite.Id));
+            await Task.Run(() => Store.Revoke(target.Id, invite.Id));
             throw;
         }
         tabs.SelectedItem = diagnosticsTab;
@@ -513,10 +517,10 @@ internal sealed partial class BridgeWindow : Window
         if (closed) return;
         Guid request = await Task.Run(() =>
         {
-            store.RequireAvailable(target.Id, target.Root, pair.Id);
-            return store.QueueDesktopProbe(target.Id, target.Root, pair.Id);
+            Store.RequireAvailable(target.Id, target.Root, pair.Id);
+            return Store.QueueDesktopProbe(target.Id, target.Root, pair.Id);
         });
-        DesktopLink? link = await Task.Run(() => store.GetDesktopLink(target.Id, pair.Id));
+        DesktopLink? link = await Task.Run(() => Store.GetDesktopLink(target.Id, pair.Id));
         feedback.Text = pair.ClaudeListening ? "Ping queued. Diagnostics shows when Claude receives it."
             : "Ping queued. No Claude listener was observed. Older requests may arrive first.";
         if (link is not null && !closed)
@@ -597,8 +601,8 @@ internal sealed partial class BridgeWindow : Window
 
     private async Task SnapshotAsync()
     {
-        string result = await Task.Run(store.Snapshot);
-        feedback.Text = "SQLite snapshot saved inside the VAW repository: " + result;
+        string result = await Task.Run(() => Store.Snapshot());
+        feedback.Text = "SQLite snapshot saved to " + result;
     }
 
     private static async Task<bool> WriteExtensionAsync(Window owner, string runtime)

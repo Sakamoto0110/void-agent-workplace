@@ -58,6 +58,7 @@ internal sealed partial class BridgeStore(string vawRoot)
     public string Runtime { get; } = Path.GetFullPath(vawRoot);
     public bool IsEnabled(string scope, string root, string? project = null)
     {
+        CheckSelection(scope, root, project == null ? [] : [project]);
         if (!File.Exists(Database)) return false;
         using var db = Open();
         return BridgeEnabled(db, null, scope, root, project);
@@ -65,6 +66,7 @@ internal sealed partial class BridgeStore(string vawRoot)
 
     public void SetEnabled(string scope, string root, bool enabled, string? project = null)
     {
+        CheckSelection(scope, root, project == null ? [] : [project]);
         if (enabled && project is not null) EnsureAllowed(scope, root, project);
         using var db = Open(create: true);
         using var tx = db.BeginTransaction();
@@ -358,6 +360,7 @@ internal sealed partial class BridgeStore(string vawRoot)
 
     private IReadOnlyList<Pairing> ReadPairings(string scope, string root, bool periodic, CancellationToken token)
     {
+        CheckSelection(scope, root, []);
         token.ThrowIfCancellationRequested();
         if (!periodic) displayChecks.Clear();
         if (!File.Exists(Database)) return [];
@@ -505,7 +508,9 @@ internal sealed partial class BridgeStore(string vawRoot)
     {
         if (!File.Exists(Database))
             throw new InvalidOperationException("Create a pairing before saving bridge history.");
-        string directory = Path.Combine(Runtime, "mcp", "exports");
+        string directory = owner == null ? Path.Combine(Runtime, "mcp", "exports")
+            : Path.Combine(owner.Root, ".governance", "mcp", "exports");
+        CheckStoragePath(Path.Combine(directory, "history.sqlite"));
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "history.sqlite");
         string temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
@@ -556,7 +561,12 @@ internal sealed partial class BridgeStore(string vawRoot)
         {
             var connection = OpenDatabase(create);
             // Share the maintenance barrier with Setup until the connection itself is disposed.
-            connection.Disposed += (_, _) => lease.Dispose();
+            string path = connection.DataSource;
+            connection.Disposed += (_, _) =>
+            {
+                try { if (owner != null) FlushAfterClose(path, owner.InstallationId); }
+                finally { lease.Dispose(); }
+            };
             return connection;
         }
         catch
@@ -568,6 +578,7 @@ internal sealed partial class BridgeStore(string vawRoot)
 
     private SqliteConnection OpenDatabase(bool create)
     {
+        if (owner != null) create = false;
         if (create) Directory.CreateDirectory(Path.GetDirectoryName(Database)!);
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -577,6 +588,11 @@ internal sealed partial class BridgeStore(string vawRoot)
         try
         {
             db.Open();
+            if (owner != null)
+            {
+                VerifyLocalIdentity(db, null);
+                PrepareLocalAudit(db, owner.InstallationId);
+            }
             if (create)
             {
                 using var schema = Sql(db, null, """
@@ -624,6 +640,11 @@ internal sealed partial class BridgeStore(string vawRoot)
         var tx = db.BeginTransaction();
         try
         {
+            if (owner != null)
+            {
+                VerifyOwner();
+                VerifyLocalIdentity(db, tx);
+            }
             if (select(tx) != target || !routes.SequenceEqual(Routes(db, tx, target)))
                 throw new InvalidOperationException("The pairing changed during authorization. Try again.");
             foreach (var route in routes)

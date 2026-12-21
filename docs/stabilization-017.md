@@ -11,8 +11,10 @@ The development checkout, selected runtime and installed adapter packages have i
 | `src/`, `apps/`, `contracts/`, `tests/` | Git owns the implementation, distribution recipe, contracts and fixtures | Build an isolated candidate from an identified revision |
 | `tools/` | One installed Setup with its Bridge, shell, backend and portable runtime | Verify the package, client registrations and configured shell together |
 | `tools/vaw/deployment/win-x64/` | One agent host selected by `registry/deployment-host/current.json` | Verify the revision and SHA-256. Find the previous pair in `recovery/deployment-host/previous/` |
-| `mcp/bridge.sqlite` | The Bridge owns SQLite, retention and the WAL family | Capture committed frames, verify integrity and foreign keys and rehearse a restore without clients |
-| `mcp/exports/` | Private, filtered history | Never use a filtered export to recover pairing authority |
+| `databases/` | Machine router and five buffers | Use the [instance scripts](../tools/databases/README.md) to verify the complete cold set |
+| Consumer `.governance/databases/` | One local main database and three buffers per owner | Preserve the local review and verify all bindings before restore |
+| `mcp/bridge.sqlite` | Legacy RC1 store before migration | Preserve the cold original through the offline transition |
+| Consumer `.governance/mcp/exports/` | Private, filtered history | Never use a filtered export to recover pairing authority |
 | `profiles/<id>/` | Private definition, composition and adapter registry with a common identity and revision | Restore all three documents and check the project pointer. Only the two generic templates are distributed |
 | `registry/` | Activation index, owner restrictions and local bindings | Check unique locators, member declarations, restrictions and Git remote identities |
 | `installations/` | Selection, pinned generations, maintenance state, exposure records and transition journals | Preserve inventory pins and original paths until separately qualified |

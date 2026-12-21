@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         catch (Exception e)
         {
             Status.Text = e.GetBaseException().Message;
-            MessageBox.Show(this, Status.Text, "VAW Setup", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, Status.Text, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -473,10 +473,8 @@ public partial class MainWindow : Window
             if (!Dialogs.Review(this, "Review workspace member installation", summary, "Apply installation")) return;
             Status.Text = WorkingStatus;
             var result = await Client.RequestAsync("workspace-members-apply", new { path, activationId, members, agents, token = plan.Str("token") });
-            await EnableBridgeAsync(EnableWorkspaceBridge.IsChecked == true, result.Str("id"), path);
-            await RefreshAsync(result.Str("id"));
-            MainTabs.SelectedItem = InstalledTab;
-            Status.Text = "Workspace setup " + result.Str("status") + ".";
+            var bridge = await FinishRegistrationAsync(result.Str("id"), path, EnableWorkspaceBridge.IsChecked == true);
+            Status.Text = "Workspace setup " + result.Str("status") + "." + bridge;
             Dialogs.Report(this, "Workspace installation receipts", result.Format());
         }, loading: true);
     }
@@ -489,10 +487,8 @@ public partial class MainWindow : Window
         {
             var result = await Client.RequestAsync("activate-workspace", new { path, activationId = ActivationId.Text.Trim() });
             string id = result["activation"].Str("id");
-            await EnableBridgeAsync(EnableWorkspaceBridge.IsChecked == true, id, path);
-            await RefreshAsync(id);
-            MainTabs.SelectedItem = InstalledTab;
-            Status.Text = "Workspace registered. Open a member to configure its project adapters.";
+            var bridge = await FinishRegistrationAsync(id, path, EnableWorkspaceBridge.IsChecked == true);
+            Status.Text = "Workspace registered. Open a member to configure its project adapters." + bridge;
         });
     }
 
@@ -894,18 +890,45 @@ public partial class MainWindow : Window
                 Dialogs.Report(this, "Project setup incomplete", error.Length > 0 ? error : result.Str("message"));
                 return;
             }
-            await EnableBridgeAsync(EnableProjectBridge.IsChecked == true, id, result.Str("root"));
-            await RefreshAsync(id);
-            MainTabs.SelectedItem = InstalledTab;
-            Status.Text = $"Project setup {result.Str("status")}.";
+            var bridge = await FinishRegistrationAsync(id, result.Str("root"), EnableProjectBridge.IsChecked == true);
+            Status.Text = $"Project setup {result.Str("status")}." + bridge;
             Dialogs.Report(this, "Installation receipt", result.Format());
         });
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RunAsync(() => RefreshAsync(), loading: true);
-    private Task EnableBridgeAsync(bool enable, string id, string root) => enable && id.Length != 0
-        ? Task.Run(() => new BridgeStore(Client.Runtime).SetEnabled(id, root, true))
-        : Task.CompletedTask;
+
+    private async Task<string> FinishRegistrationAsync(string id, string root, bool enableBridge)
+    {
+        await RefreshAsync(id);
+        MainTabs.SelectedItem = InstalledTab;
+        if (!enableBridge) return "";
+        // Setup may have activated a member with its own package receipt.
+        // Its checkbox never grants access to the rest of the workspace.
+        try
+        {
+            var item = settings.Installations?.SingleOrDefault(row => row.Id == id &&
+                string.Equals(row.Root, root, StringComparison.OrdinalIgnoreCase));
+            if (inspectionOnly || item == null || ToolOwner(item) is not { } owner ||
+                item.Paused || !item.SkillsEnabled || owner.Paused || !owner.SkillsEnabled)
+                throw new InvalidOperationException("Refresh the installation and check its owner.");
+            string runtime = Client.Runtime;
+            await Task.Run(() =>
+            {
+                var store = new BridgeStore(runtime).ForScope(owner.Id, owner.Root);
+                if (item.IsMember && !store.IsEnabled(owner.Id, owner.Root))
+                    throw new InvalidOperationException($"Allow the Bridge for {owner.Id} in MCP first.");
+                store.SetEnabled(owner.Id, owner.Root, true, item.IsMember ? item.Root : null);
+            });
+            return "";
+        }
+        catch (Exception e) when (BridgeUnavailable(e))
+        {
+            return " Bridge access could not be enabled. " + e.Message +
+                " New installations require offline provisioning when local Bridge storage is active.";
+        }
+    }
+
     private void Installation_Changed(object sender, SelectionChangedEventArgs e)
     {
         ConfigurationReview.Visibility = Visibility.Collapsed;
@@ -957,7 +980,7 @@ public partial class MainWindow : Window
             ShowProjects(members);
             ShowInstalledRows(InstalledCapabilities, members, skills: false);
             ShowInstalledRows(InstalledSkills, members, skills: true);
-            ConfigurationReview.Visibility = Visibility.Visible;
+            ShowConfigurationReview();
             Status.Text = $"{item.Id}  ·  Configuration loaded";
         }, loading: true);
     }

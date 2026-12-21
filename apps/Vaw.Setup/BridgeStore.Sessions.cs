@@ -177,9 +177,8 @@ internal sealed partial class BridgeStore
         // The disabled parent preserves retention for existing history. Drop all
         // routable identities and launch receipts in the same transaction.
         bool titles = HasTable(db, tx, "paired_launch");
+        ConfigureRemovalAudit(db, tx);
         using var archive = Sql(db, tx, $"""
-            CREATE TABLE IF NOT EXISTS pairing_removal(
-                pair TEXT PRIMARY KEY, title TEXT, reason TEXT NOT NULL, removed_at TEXT NOT NULL, deleted_at TEXT);
             INSERT INTO pairing_removal(pair,title,reason,removed_at,deleted_at)
                 VALUES($id,{(titles ? "(SELECT title FROM paired_launch WHERE pair=$id)" : "NULL")},$reason,$now,$deleted);
             """, ("$id",pair), ("$reason",deletion.HasValue ? "claude-deleted" : "manual"), ("$now",Now()),

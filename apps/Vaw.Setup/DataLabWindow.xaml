@@ -1,0 +1,171 @@
+<Window x:Class="Vaw.Setup.DataLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VAW Setup · Data laboratory" Width="1060" Height="755" MinWidth="760" MinHeight="570"
+        WindowStartupLocation="CenterScreen" Style="{StaticResource {x:Type Window}}">
+  <Window.Resources>
+    <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="22,16,22,14">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,13">
+      <StackPanel DockPanel.Dock="Right">
+        <TextBlock Text="Selected store" Style="{StaticResource Caption}" Margin="3,0,0,2"/>
+        <ListBox x:Name="Scopes" AutomationProperties.Name="Selected store"
+                 SelectionChanged="Selection_Changed" Padding="2" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate><TextBlock Text="{Binding}" Margin="7,0" FontWeight="SemiBold"/></DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Style="{StaticResource MutedText}" Text="VAW Setup   /   Read-only stores"/>
+        <TextBlock Text="Data laboratory" FontSize="27" FontWeight="SemiBold"/>
+      </StackPanel>
+    </DockPanel>
+    <TabControl Grid.Row="1" x:Name="Views" SelectedIndex="0" SelectionChanged="Selection_Changed"
+                AutomationProperties.Name="Data view">
+      <TabItem Header="Logs"/>
+      <TabItem Header="Catalog"/>
+      <TabItem Header="Bridge"/>
+      <TabItem Header="Usage"/>
+      <TabItem Header="Documents"/>
+    </TabControl>
+    <DockPanel Grid.Row="2" Margin="0,0,0,9">
+      <Button DockPanel.Dock="Right" x:Name="Preview" Margin="8,0,0,0" Click="Preview_Click"
+              Content="Export view…" IsEnabled="False"/>
+      <Button DockPanel.Dock="Right" x:Name="CancelRead" Margin="8,0,0,0" Click="CancelRead_Click"
+              Content="Cancel" Visibility="Collapsed"/>
+      <Button DockPanel.Dock="Right" x:Name="Query" Margin="8,0,0,0" Click="Query_Click"
+              Content="Refresh" MinWidth="90" Style="{StaticResource Primary}"/>
+      <Grid>
+        <TextBox x:Name="Filter" Margin="0" TextChanged="Filter_Changed" KeyDown="Filter_KeyDown"
+                 AutomationProperties.Name="Filter or search the selected store"/>
+        <TextBlock x:Name="Hint" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                   DataContext="{Binding Text, ElementName=Filter}" Style="{StaticResource SearchHint}"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      </Grid>
+    </DockPanel>
+    <StackPanel Grid.Row="3" Margin="0,0,0,10">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" x:Name="Updated" Style="{StaticResource Caption}" Margin="10,0,0,0"/>
+        <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" FontWeight="SemiBold"/>
+      </DockPanel>
+      <TextBlock x:Name="Location" Style="{StaticResource Caption}" TextWrapping="NoWrap"
+                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      <TextBlock x:Name="Notice" Foreground="{StaticResource Warning}" Margin="0,3,0,0" Visibility="Collapsed"/>
+    </StackPanel>
+    <Grid Grid.Row="4">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="9*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="11*"/>
+      </Grid.ColumnDefinitions>
+      <Border x:Name="ListPanel" Style="{StaticResource Panel}" BorderBrush="{StaticResource Divider}" Padding="3" Margin="0">
+        <Grid>
+          <ListBox x:Name="Results" BorderThickness="0" SelectionChanged="Result_Changed"
+                   AutomationProperties.Name="Matching records" VirtualizingPanel.IsVirtualizing="True"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="2,1" AutomationProperties.Name="{Binding Title}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Foreground="{StaticResource Accent}"
+                               FontSize="12" Margin="6,0,0,0" MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  </DockPanel>
+                  <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" Margin="0,3,0,0"
+                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="Empty" VerticalAlignment="Center" Margin="24" TextAlignment="Center"
+                     Style="{StaticResource MutedText}" IsHitTestVisible="False"/>
+        </Grid>
+      </Border>
+      <Border Grid.Column="2" x:Name="RecordPanel" Style="{StaticResource Panel}" BorderBrush="{StaticResource Divider}"
+              Margin="0" Padding="15,12,9,12">
+        <ScrollViewer x:Name="Inspector" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,9,0">
+            <TextBlock x:Name="DetailTitle" Style="{StaticResource Heading}" Margin="0,0,0,8"/>
+            <TextBox x:Name="Passage" IsReadOnly="True" TextWrapping="Wrap" Visibility="Collapsed"
+                     AutomationProperties.Name="Document passage" Padding="10" BorderThickness="0" Margin="0,0,0,10"/>
+            <ItemsControl x:Name="Details" AutomationProperties.Name="Record details">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,6">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="0.38*"/>
+                        <ColumnDefinition Width="0.62*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Key}" Style="{StaticResource MutedText}" Margin="0,0,8,0"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Value}"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <Border Grid.ColumnSpan="3" x:Name="Review" Style="{StaticResource Panel}" BorderBrush="{StaticResource Divider}"
+              Margin="0" Padding="15,12,9,12" Visibility="Collapsed">
+        <ScrollViewer x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <Grid Margin="0,0,8,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="9*"/>
+              <ColumnDefinition Width="28"/>
+              <ColumnDefinition Width="11*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Review JSON export" Style="{StaticResource Heading}"/>
+              <TextBlock x:Name="ExportScope" FontWeight="SemiBold" Margin="0,9,0,0"/>
+              <TextBlock x:Name="ExportFilter" Style="{StaticResource MutedText}"/>
+              <TextBlock Text="Sensitive fields" Foreground="{StaticResource Warning}" Margin="0,12,0,2"/>
+              <TextBlock x:Name="Sensitive"/>
+            </StackPanel>
+            <Border Grid.Column="1" Width="1" Background="{StaticResource Divider}"/>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="New JSON file outside the laboratory" Margin="0,3,0,7"/>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="Browse" Content="Browse…" Click="Browse_Click" Margin="0"/>
+                <TextBox x:Name="Destination" AutomationProperties.Name="Export destination" Margin="0,0,7,0"
+                         TextChanged="Destination_Changed"/>
+              </DockPanel>
+              <TextBlock x:Name="FullDestination" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+              <WrapPanel Margin="0,12,0,0">
+                <Button x:Name="Confirm" Content="Write JSON" Style="{StaticResource Primary}" IsEnabled="False"
+                        Click="Confirm_Click"/>
+                <Button x:Name="CancelExport" Click="CancelExport_Click" Content="Cancel"/>
+              </WrapPanel>
+              <TextBlock x:Name="ExportStatus" Foreground="{StaticResource Warning}"/>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+    <StackPanel Grid.Row="5" Margin="0,9,0,0">
+      <TextBlock x:Name="Retention" Style="{StaticResource Caption}"/>
+      <TextBlock x:Name="Receipt" Foreground="{StaticResource Accent}" Visibility="Collapsed" FontSize="12"/>
+    </StackPanel>
+  </Grid>
+</Window>

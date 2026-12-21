@@ -2,7 +2,7 @@
 # the entire storage operation. Closing the stream alone leaves the pause durable.
 function Enter-VawBridgeMaintenance {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][guid]$Operation)
+    param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][guid]$Operation, [switch]$IfIdle)
     $ErrorActionPreference='Stop'
     if (![IO.Path]::IsPathFullyQualified($RuntimeRoot) -or $Operation -eq [guid]::Empty) { throw 'Expected an absolute runtime and an operation ID.' }
     $root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
@@ -21,22 +21,29 @@ function Enter-VawBridgeMaintenance {
     }
     if (Test-Path -LiteralPath $receipt) { throw 'Use a new operation ID.' }
     [void][IO.Directory]::CreateDirectory("$root/installations")
-    if (![IO.File]::Exists($pause)) {
-        $file=[IO.File]::Open($pause,'CreateNew','Write','None')
-        try {
-            $file.Write([Text.Encoding]::ASCII.GetBytes($Operation.ToString()))
-            $file.Flush($true)
-        } finally { $file.Dispose() }
-    }
-    if ([IO.File]::ReadAllText($pause) -cne $Operation.ToString()) { throw 'Another maintenance owner holds the pause.' }
     [void][IO.Directory]::CreateDirectory("$root/mcp")
-    $lease=[IO.File]::Open($lock,'OpenOrCreate','ReadWrite','None')
+    $lease=$null
     try {
+        # A standalone instance command must never pause a live session just
+        # because a cold snapshot or maintenance operation was requested.
+        if ($IfIdle) {
+            try { $lease=[IO.File]::Open($lock,'OpenOrCreate','ReadWrite','None') }
+            catch [IO.IOException] { throw 'Bridge in use. Close its writers before offline maintenance.' }
+        }
+        if (![IO.File]::Exists($pause)) {
+            $file=[IO.File]::Open($pause,'CreateNew','Write','None')
+            try {
+                $file.Write([Text.Encoding]::ASCII.GetBytes($Operation.ToString()))
+                $file.Flush($true)
+            } finally { $file.Dispose() }
+        }
+        if ([IO.File]::ReadAllText($pause) -cne $Operation.ToString()) { throw 'Another maintenance owner holds the pause.' }
+        if (!$lease) { $lease=[IO.File]::Open($lock,'OpenOrCreate','ReadWrite','None') }
         if ([IO.File]::ReadAllText($pause) -cne $Operation.ToString() -or [IO.File]::Exists($receipt)) {
             throw 'The maintenance owner changed while waiting.'
         }
         return [pscustomobject]@{Stream=$lease; Pause=$pause; Receipt=$receipt; Operation=$Operation}
-    } catch { $lease.Dispose(); throw }
+    } catch { if ($lease) { $lease.Dispose() }; throw }
 }
 
 function Exit-VawBridgeMaintenance {

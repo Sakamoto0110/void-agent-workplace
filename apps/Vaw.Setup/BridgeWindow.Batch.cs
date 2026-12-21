@@ -66,7 +66,7 @@ internal sealed partial class BridgeWindow
                 if (!closed && batchCancellation == cancel)
                     feedback.Text = $"{command}  ·  {done} of {total}";
             });
-            var result = await store.ApplyPairBatchAsync(target.Id, target.Root, items, action, progress, cancel.Token);
+            var result = await Store.ApplyPairBatchAsync(target.Id, target.Root, items, action, progress, cancel.Token);
             batchCancellation = null;
             if (closed) return;
             invitation.Clear();

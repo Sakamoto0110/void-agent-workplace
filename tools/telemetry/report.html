@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>VAW · Research telemetry</title>
+<style>
+  :root { color-scheme: dark; --bg:#100f16; --panel:#191822; --line:#312f3f; --text:#f3f1fa; --muted:#aba8bf; --violet:#c7abff; --mint:#7ed9c6 }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+  main { width:min(94%,980px); margin:auto; padding:22px 0 34px }
+  header,.row,.actions,.brand,button { display:flex; align-items:center; gap:12px }
+  header,.row { justify-content:space-between }
+  header { padding-bottom:17px; border-bottom:1px solid var(--line) }
+  .brand { font-weight:600 }
+  .brand svg { color:var(--violet) }
+  small,footer,.actions,.caption { font-size:13px; color:var(--muted) }
+  button,select { background:var(--panel); border:1px solid #443e55; border-radius:8px; color:var(--text); padding:7px 11px; cursor:pointer; font:inherit; gap:7px }
+  select { max-width:100% }
+  #picker { margin-top:18px; flex-wrap:wrap }
+  button:hover { border-color:var(--violet) }
+  button:focus-visible { outline:2px solid var(--violet); outline-offset:3px }
+  #auto { border:0; background:none; padding-inline:2px; color:var(--muted) }
+  #auto::before { content:""; display:block; width:27px; height:16px; border-radius:12px; background:radial-gradient(circle at 8px,#eee 5px,transparent 6px),#565064 }
+  #auto[aria-pressed=true]::before { background:radial-gradient(circle at 19px,#241836 5px,transparent 6px),var(--violet) }
+  h1 { font-size:clamp(22px,3vw,30px); letter-spacing:-.035em; font-weight:600; margin:24px 0 3px; overflow-wrap:anywhere }
+  h2 { font-size:16px; font-weight:600; margin:0 }
+  .caption { display:flex; gap:6px 19px; flex-wrap:wrap; margin-bottom:22px }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden }
+  .row { padding:14px 18px; flex-wrap:wrap }
+  #count { display:inline-block; font-size:12px; padding:1px 8px; margin-left:6px; background:#342946; border-radius:8px; color:var(--violet); vertical-align:2px }
+  table { width:100%; border-collapse:collapse; text-align:left; table-layout:fixed }
+  th,td { padding:11px 18px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+  th { color:var(--muted); background:#16151e; font-size:12px; font-weight:500 }
+  td:nth-child(2),td:last-child,th:nth-child(2),th:last-child { text-align:right }
+  th:nth-child(2) { width:25% }
+  th:nth-child(3) { width:15% }
+  th:last-child { width:17% }
+  td:last-child { color:var(--muted); font-size:13px }
+  tbody tr:hover { background:#211f2c }
+  .operation { display:flex; gap:12px; align-items:baseline }
+  .operation span { min-width:0 }
+  code { color:var(--violet); font:12px Consolas,monospace; min-width:56px }
+  #legend { margin:0; padding:10px 18px; color:var(--muted); border-top:1px solid var(--line); font-size:13px }
+  .amount { display:flex; align-items:center; gap:13px; justify-content:flex-end }
+  .amount strong { min-width:52px; font-size:15px; font-weight:600 }
+  .track { flex:1; background:#353142; height:5px; border-radius:4px; overflow:hidden }
+  .track i { display:block; height:100%; background:var(--violet); border-radius:4px }
+  .source { color:var(--mint); font-size:12px }
+  [data-source=Estimated] { color:#f4ca87 }
+  [data-source=Reported] { color:#9ac6ff }
+  [data-source=Unavailable] { color:var(--muted) }
+  #usage,.turn { margin-top:18px }
+  #turns:not(:empty) { margin-bottom:18px }
+  #usage:has(+ #turns:empty) { margin-bottom:18px }
+  .turn .row,.turn .counts div,#usage .counts div { padding-block:10px }
+  #usage .source { margin-right:6px }
+  #usage .counts small { font-size:12px }
+  #usage .source,#usage .source+small { display:inline }
+  .turn details { padding:10px 18px; border-top:1px solid var(--line); overflow-wrap:anywhere; font-size:13px; color:var(--muted) }
+  .turn summary { cursor:pointer }
+  .turn p { margin:4px 0 }
+  .turn .counts strong { font-size:clamp(14px,3vw,22px); overflow-wrap:anywhere }
+  .operation small,.counts small { display:block; overflow-wrap:anywhere }
+  .operation small { color:var(--muted); font-size:12px; margin-top:2px }
+  .counts { display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid var(--line) }
+  .counts div { padding:14px 18px }
+  .counts div+div { border-left:1px solid var(--line) }
+  .counts strong { display:block; font-size:22px; margin:3px 0; font-weight:600 }
+  footer { margin:14px 2px 0; line-height:1.6 }
+  [hidden] { display:none!important }
+  @media(max-width:740px) {
+    .track { display:none }
+    th,td { padding:10px 12px }
+    .operation { display:grid; gap:2px }
+    th:nth-child(2) { width:17% }
+    th:nth-child(3),th:last-child { width:21% }
+    .row { padding:12px }
+    .counts div { padding:10px }
+  }
+  @media(max-width:540px) {
+    #usage .source+small { display:block }
+    .brand span,#refresh span { display:none }
+    .actions { gap:8px }
+    th,td { padding:9px 6px }
+    th:first-child,td:first-child { padding-left:10px }
+    th:last-child,td:last-child { padding-right:10px }
+    th:nth-child(2) { width:20% }
+    th:nth-child(3) { width:23% }
+    th:last-child { width:22% }
+    .amount strong { min-width:0 }
+    .row { gap:5px }
+    small,td:last-child,.source { font-size:11px }
+    .counts div { padding:9px }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="30" height="24" viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 6l7 14L18 3M16 13l4 7L28 4"/>
+      </svg>
+      VAW <span> / &nbsp; Research telemetry</span>
+    </div>
+    <div class="actions">
+      <button id="auto" aria-pressed="true">Auto-refresh · 1 min</button>
+      <button id="refresh" aria-label="Refresh report" title="Refresh report">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2v5H9M14 7a6 6 0 1 0-.8 4"/>
+        </svg><span>Refresh</span>
+      </button>
+    </div>
+  </header>
+  <div id="picker" class="actions" hidden>
+    <label for="runs">Run</label><select id="runs"></select><span id="status" role="status"></span>
+  </div>
+  <h1 id="title">Research telemetry</h1>
+  <div class="caption"><span id="observed"></span><span id="tokenizer"></span></div>
+  <section class="panel" id="measurements">
+    <div class="row"><h2>Measurements <span id="count">0</span></h2><small>Newest first · Values may overlap</small></div>
+    <table aria-label="Operation history">
+      <thead><tr><th>Operation</th><th>Tokens</th><th>Source</th><th>Recorded</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+    <div class="row" id="empty" hidden>Waiting for the first measurement.</div>
+    <p id="legend" hidden></p>
+  </section>
+  <section class="panel" id="usage">
+    <div class="row"><h2 id="usage-title">Run usage</h2><small id="usage-note"></small></div>
+    <div class="counts" id="counts"></div>
+  </section>
+  <div id="turns"></div>
+  <footer>Counted values use the local tokenizer. Reported values come from client usage counters.
+  The timer only reloads this file.</footer>
+</main>
+<script type="application/json" id="snapshot">{}</script>
+<script>
+  const el = id => document.getElementById(id);
+  const fmt = n => n == null ? '—' : n.toLocaleString('en-US');
+  function add(parent, tag, text, cls) {
+    const child = document.createElement(tag);
+    if (text != null) child.textContent = text;
+    if (cls) child.className = cls;
+    parent.append(child);
+    return child;
+  }
+  function source(parent, metric) {
+    const label = metric?.source || 'Unavailable';
+    add(parent, 'small', label, 'source').dataset.source = label;
+  }
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+function render(data, previous) {
+  const steps = data.steps || [];
+  const prior = previous?.steps || [];
+  // The writer only appends operations. A replaced history needs a fresh view.
+  if (previous && prior.some((s,i) => s.id !== steps[i]?.id)) previous = null;
+  if (!previous) {
+    for (const id of ['counts','history','turns']) el(id).replaceChildren();
+  }
+  if (!previous || !!previous.turns?.length !== !!data.turns?.length || previous.legend !== data.legend) {
+    el('legend').hidden = !data.legend;
+    el('measurements').append(el('legend'));
+    el('measurements').after(el('usage'), el('turns'));
+    el('usage-title').textContent = 'Run usage';
+    if (data.turns?.length) {
+      el('measurements').before(el('usage'), el('turns'));
+      el('usage-title').textContent = 'Local measurements';
+      if (data.legend) el('usage').append(el('legend'));
+    }
+    setText(el('legend'), data.legend || '');
+  }
+  if (data.run) {
+    setText(el('title'), data.run);
+    if (!previous) document.title = data.run + ' · VAW telemetry';
+    setText(el('observed'), 'Updated ' + new Date(data.observed).toLocaleString());
+    setText(el('tokenizer'), data.tokenizer || '');
+  }
+  setText(el('count'), fmt(steps.length));
+  el('empty').hidden = steps.length > 0;
+  const maximum = items => items.reduce((p, s) => Math.max(p, s.tokens || 0), 1);
+  const peak = maximum(steps);
+  if (previous && peak !== maximum(prior)) {
+    for (const [i,bar] of el('history').querySelectorAll('.track i').entries())
+      bar.style.width = (100 * (prior[prior.length - 1 - i].tokens || 0) / peak) + '%';
+  }
+  const added = document.createDocumentFragment();
+  for (let i = steps.length - 1; i >= (previous ? prior.length : 0); i--) {
+    const item = steps[i];
+    const row = add(added, 'tr');
+    const op = add(add(row, 'td'), 'div', null, 'operation');
+    if (!item.turn) add(op, 'code', item.id);
+    const label = add(op, 'span', item.name);
+    const meta = [item.outcome === 'Succeeded' ? null : item.outcome, item.request, item.method].filter(Boolean);
+    if (meta.length) add(label, 'small', meta.join(' · '));
+    if (item.turn) row.title = ['Step ' + item.id, item.parent && 'From ' + item.parent, item.outcome, 'Turn ' + item.turn].filter(Boolean).join(' · ');
+    const amount = add(add(row, 'td'), 'div', null, 'amount');
+    const bar = add(amount, 'span', null, 'track');
+    bar.setAttribute('aria-hidden', 'true');
+    add(bar, 'i').style.width = (100 * (item.tokens || 0) / peak) + '%';
+    add(amount, 'strong', fmt(item.tokens));
+    source(add(row, 'td'), item);
+    const stamp = new Date(item.time);
+    const cell = add(row, 'td', stamp.toLocaleTimeString('en-GB'));
+    cell.title = stamp.toLocaleString();
+    if (item.ms != null) add(cell, 'div', fmt(item.ms) + ' ms');
+  }
+  if (added.childElementCount) el('history').prepend(added);
+  const fields = [['original','User input'],['prepared','Prepared input'],['output','Visible output']];
+  setText(el('usage-note'), fields.some(([key]) => data[key]?.tokens != null)
+    ? 'Latest counts · Tokens' : 'No run counters supplied');
+  for (const [index,[key,label]] of fields.entries()) {
+    const box = el('counts').children[index] || add(el('counts'), 'div');
+    if (previous && previous[key]?.source === data[key]?.source && previous[key]?.method === data[key]?.method) {
+      setText(box.querySelector('strong'), fmt(data[key]?.tokens));
+      continue;
+    }
+    box.replaceChildren();
+    add(box, 'small', label);
+    add(box, 'strong', fmt(data[key]?.tokens));
+    source(box, data[key]);
+    if (data[key]?.method) add(box, 'small', data[key].method);
+  }
+  const panels = new Map([...el('turns').children].map(p => [p.dataset.turn, p]));
+  for (const turn of data.turns || []) {
+    const panel = panels.get(turn.id) || document.createElement('section');
+    if (!panel.parentNode) {
+      panel.className = 'panel turn';
+      panel.dataset.turn = turn.id;
+      el('turns').prepend(panel);
+    }
+    panels.delete(turn.id);
+    const head = panel.firstElementChild || add(panel, 'div', null, 'row');
+    setText(head.querySelector('h2') || add(head, 'h2'), [turn.client,turn.model,'Turn usage'].filter(Boolean).join(' · '));
+    const usage = turn.usage;
+    const calls = turn.requests;
+    const fromCalls = key => {
+      if (!calls.length || calls.some(call => call[key] == null)) return null;
+      const sum = calls.reduce((sum,call) => sum + call[key], 0);
+      return Number.isSafeInteger(sum) ? sum : null;
+    };
+    const aggregate = usage && usage.status !== 'Unavailable';
+    setText(head.querySelector('small') || add(head, 'small'), aggregate ? 'Reported · ' + usage.status : calls.length ? 'Individual requests only' : usage?.reason || 'No counters received');
+    const grid = panel.querySelector('.counts') || add(panel, 'div', null, 'counts');
+    const metrics = [['inputTokens','Input'],['cachedInputTokens','Cached within input'],['outputTokens','Output']];
+    for (const [i,[key,title]] of metrics.entries()) {
+      const box = grid.children[i] || add(grid, 'div');
+      const value = aggregate ? usage[key] : fromCalls(key);
+      if (!box.children.length) add(box, 'small', title);
+      setText(box.querySelector('strong') || add(box, 'strong'), fmt(value));
+      if (value == null && !box.children[2]) add(box, 'small', 'Unavailable');
+      if (value != null) box.children[2]?.remove();
+    }
+    const details = panel.querySelector('details') || add(panel, 'details');
+    details.dataset.turn = turn.id;
+    let line = 0;
+    function detail(text) {
+      setText(details.children[line] || add(details, line ? 'p' : 'summary'), text);
+      line++;
+    }
+    detail('Revision ' + turn.revision.slice(0,9) + ' · ' + (calls.length ? calls.length + ' requests' : 'No request breakdown'));
+    detail('Turn ' + turn.id + ' · ' + new Date(turn.observed).toLocaleString());
+    detail('Source ' + turn.revision + ' · Model ' + (turn.model || 'unavailable'));
+    if (aggregate) detail('Turn counters include client context. Individual requests and local measurements are shown separately.');
+    if (usage?.observations != null) detail(fmt(usage.observations) + ' changes in cumulative counters');
+    for (const call of calls) {
+      detail([call.id, 'Attempt ' + call.attempt, call.retryOf && 'Retry of ' + call.retryOf,
+        'Input ' + fmt(call.inputTokens), 'Cached ' + fmt(call.cachedInputTokens), 'Output ' + fmt(call.outputTokens)].filter(Boolean).join(' · '));
+    }
+    while (details.childElementCount > line) details.lastElementChild.remove();
+  }
+  for (const panel of panels.values()) panel.remove();
+}
+  let refresh = () => location.reload();
+  render(JSON.parse(el('snapshot').textContent));
+  const button = el('auto');
+  let timer;
+  function updateTimer() {
+    clearTimeout(timer);
+    const active = location.hash !== '#paused';
+    button.setAttribute('aria-pressed',String(active));
+    button.title = active ? 'Pause automatic refresh' : 'Resume automatic refresh';
+    if (active) timer = setTimeout(() => { refresh(); updateTimer(); }, 60000);
+  }
+  button.addEventListener('click', () => { location.hash = location.hash === '#paused' ? '' : 'paused'; });
+  window.addEventListener('hashchange', updateTimer);
+  el('refresh').addEventListener('click', () => refresh());
+  updateTimer();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../apps/Vaw.Setup/Vaw.Setup.csproj" />
+  </ItemGroup>
+  <Target Name="RequireLaboratory" BeforeTargets="PrepareForBuild" Condition="'$(VawDataLab)' != 'true'">
+    <Error Text="Build DataViews with -p:VawDataLab=true in a separate artifacts directory." />
+  </Target>
+</Project>

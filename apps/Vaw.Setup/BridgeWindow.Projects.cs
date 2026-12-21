@@ -84,7 +84,7 @@ internal sealed partial class BridgeWindow
             toggle.Click += async (_, _) => await RunAsync(async () =>
             {
                 bool allow = toggle.IsChecked == true;
-                try { await Task.Run(() => store.SetEnabled(target.Id, target.Root, allow, root)); }
+                try { await Task.Run(() => Store.SetEnabled(target.Id, target.Root, allow, root)); }
                 finally { await RefreshAsync(); }
             });
             permissions.Children.Add(toggle);

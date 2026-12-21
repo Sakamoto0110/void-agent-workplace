@@ -8,6 +8,19 @@ TestResults/
 /.codex-attachments/
 /VAW Setup.lnk
 /data/bridge/history.sqlite*
+# User-owned stores and generated test databases, including SQLite sidecars.
+/databases/
+/database-reviews/
+/apps/Vaw.Instances/bin/
+/apps/Vaw.Instances/obj/
+**/.vaw-data-*/
+/.governance/databases/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
 /tools/Vaw.Setup.exe
 /tools/Support/
 /tools/bridge/
@@ -19,3 +32,4 @@ TestResults/
 /installations/
 /policies/
 /recovery/
+/research/runs/
