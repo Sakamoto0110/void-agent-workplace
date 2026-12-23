@@ -16,6 +16,7 @@ $bridge = Join-Path $package 'bridge/Vaw.Bridge.exe'
 pwsh -NoProfile -File tests/Recovery/Stabilization.Tests.ps1 -Fixture $fixture
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/scope-smoke.ps1 -Fixture $fixture -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/administration-smoke.ps1 -AssemblyPath $assembly
+& $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/artifact-report-smoke.ps1 -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/workspace-picker-smoke.ps1 -AssemblyPath $assembly
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -OutputDirectory "$scratch/renders"
 & $shell -NoProfile -STA -File apps/Vaw.Setup.Tests/render-installations.ps1 -AssemblyPath $assembly -Catalog "$fixture/catalog.json" -Selection beta -Administration -OutputDirectory "$scratch/admin"

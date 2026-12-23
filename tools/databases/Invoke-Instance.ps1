@@ -6,22 +6,27 @@
 function Invoke-VawInstance {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][ValidateSet('create','check','update','repair','backup','restore','recover','delete','recreate','index','find')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('create','check','update','repair','backup','restore','recover','delete','recreate','index','find','artifact')][string]$Action,
         [Parameter(Mandatory)][string]$InstallationId,
         [string]$RuntimeRoot = [IO.Path]::GetFullPath("$PSScriptRoot/../.."),
         [string]$Backup, [string]$Confirmation, [switch]$Preview, [string]$Review, [string]$Query,
-        $Lease, [guid]$InterruptedOperation
+        $Lease, [guid]$InterruptedOperation, [string]$ProjectRoot, $ArtifactEvent
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $OutputEncoding = [Text.UTF8Encoding]::new($false)
     $cli = Join-Path $PSScriptRoot '../../apps/Vaw.Instances/bin/cli/Vaw.Instances.exe'
     if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw 'Build the instance tool with tools/databases/Build.ps1 first.' }
-    $plan = Resolve-VawDatabasePlan -RuntimeRoot $RuntimeRoot -InstallationId $InstallationId
+    $selection = @{RuntimeRoot=$RuntimeRoot; InstallationId=$InstallationId}
+    if ($Action -eq 'artifact') {
+        if (!$ProjectRoot -or $null -eq $ArtifactEvent -or $Preview -or $Lease) { throw 'Missing or invalid artifact arguments.' }
+        $selection.ProjectRoot = $ProjectRoot
+    }
+    $plan = Resolve-VawDatabasePlan @selection
     $runtime = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
     $lock = Join-Path $runtime 'mcp/bridge.lock'
     $pause = Join-Path $runtime 'installations/bridge.pause'
-    $online = $Action -in 'index','find'
+    $online = $Action -in 'index','find','artifact'
     $operation = [guid]::NewGuid()
     $interrupted = $PSBoundParameters.ContainsKey('InterruptedOperation')
     if ($interrupted) {
@@ -50,7 +55,7 @@ function Invoke-VawInstance {
             $Lease = Enter-VawBridgeMaintenance -RuntimeRoot $runtime -Operation $operation -IfIdle
             $ownsLease = $true
         }
-        $fresh = Resolve-VawDatabasePlan -RuntimeRoot $runtime -InstallationId $InstallationId
+        $fresh = Resolve-VawDatabasePlan @selection
         if (($plan | ConvertTo-Json -Compress -Depth 10) -cne ($fresh | ConvertTo-Json -Compress -Depth 10)) {
             throw 'Registration changed while acquiring the maintenance lock.'
         }
@@ -60,6 +65,17 @@ function Invoke-VawInstance {
         foreach ($warning in $plan.warnings) { Write-Warning $warning }
         $plan.definition.routes = $plan.routes
         $request = [ordered]@{action=$Action; directory=$plan.directory; definition=$plan.definition; preview=$Preview.IsPresent}
+        if ($Action -eq 'artifact') {
+            $main = Join-Path $plan.directory 'main.sqlite'
+            if (![IO.File]::Exists($main)) { throw 'Artifact history requires an existing local instance.' }
+            foreach ($file in $main, "$main-wal", "$main-shm", "$main-journal") {
+                if ([IO.File]::Exists($file) -and (Get-Item -LiteralPath $file -Force).LinkType) {
+                    throw 'Linked artifact database or sidecar.'
+                }
+            }
+            $request.project = $plan.project
+            $request.artifact = $ArtifactEvent
+        }
         foreach ($name in 'Backup','Confirmation','Review','Query') {
             if ($PSBoundParameters.ContainsKey($name)) {
                 $value = $PSBoundParameters[$name]

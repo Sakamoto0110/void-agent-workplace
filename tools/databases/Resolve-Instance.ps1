@@ -5,7 +5,8 @@ function Resolve-VawDatabasePlan {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$RuntimeRoot,
-        [string]$InstallationId = 'global'
+        [string]$InstallationId = 'global',
+        [string]$ProjectRoot
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -106,6 +107,9 @@ function Resolve-VawDatabasePlan {
         }
     }
     $globalPlan = $InstallationId -ceq 'global'
+    if ($globalPlan -and $PSBoundParameters.ContainsKey('ProjectRoot')) {
+        throw 'Artifact history cannot enter the machine router.'
+    }
     if (!$globalPlan) {
         $target = $records[$InstallationId]
         if (!$target -or $target.id -cne $InstallationId) { throw 'Unknown database installation.' }
@@ -260,5 +264,14 @@ function Resolve-VawDatabasePlan {
         }
         if (!$definition.Contains('bridgeId')) { throw 'Missing Bridge registration for the local owner.' }
     } elseif ($catalog['schemaVersion'] -ne 1) { throw 'Unsupported Bridge scope catalog.' }
-    [pscustomobject]@{directory=$directory; definition=$definition; routes=@(); warnings=$warnings.ToArray()}
+    $plan = [pscustomobject]@{directory=$directory; definition=$definition; routes=@(); warnings=$warnings.ToArray()}
+    if ($PSBoundParameters.ContainsKey('ProjectRoot')) {
+        $location = Get-CanonicalLocation $ProjectRoot
+        $project = @($selected | Where-Object { $_.root.Equals($location, $comparison) })
+        if ($project.Count -ne 1) { throw 'Artifact project is outside the selected installation.' }
+        $plan | Add-Member -NotePropertyName project -NotePropertyValue ([ordered]@{
+            id=$project[0].id; root=$project[0].root; governanceId=$project[0].origin
+        })
+    }
+    $plan
 }

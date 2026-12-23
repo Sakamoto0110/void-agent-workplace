@@ -31,9 +31,54 @@ internal static class InstanceCases
         Lifecycle(root);
         Boundaries(root);
         Upgrade(root);
+        Artifacts(root);
         foreach (string phase in new[] { "after-retire", "after-publish" })
             Interrupt(root, phase);
         Console.WriteLine("PASS process interruption and explicit recovery at both directory swaps");
+    }
+
+    private static void Artifacts(string root)
+    {
+        string scope = Directory.CreateDirectory(Path.Combine(root, "artifact-project")).FullName;
+        string path = Path.Combine(scope, ".governance", "databases");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var definition = new InstanceDefinition("project", "solo", []) { BridgeId = Guid.NewGuid().ToString("D") };
+        var project = new ArtifactProject(definition.Id, scope, Guid.NewGuid().ToString("N"));
+        Execute("create", path, definition);
+        string artifact = Guid.NewGuid().ToString("N");
+        JsonElement Event(string kind, string identity = "original") => JsonSerializer.SerializeToElement(new {
+            artifactId = artifact, @event = kind, path = Path.Combine(scope, "scratch", artifact),
+            folderIdentity = identity, category = "Temporary", by = "builder", task = "build", purpose = "sample",
+            uses = new[] { "worker" }, dependencies = new[] { "input" }, retention = new { reviewDays = 7 }
+        });
+        using (var db = Sql.Open(Primary(path), false))
+            db.Exec("INSERT INTO bridge_scope VALUES('solo',$p0,1); DROP TABLE artifact_events;", null, scope);
+        Reject(() => Execute("check", path, definition));
+        Reject(() => Execute("update", path, definition));
+        using (var db = Sql.Open(Primary(path), false)) db.Exec("DROP VIEW artifact_latest");
+        Check(Execute("check", path, definition) == "Verified");
+        Reject(() => DataStore.RecordArtifact(path, definition, project, Event("registered")));
+        using (var db = Sql.Open(Primary(path), false)) Check(!DataStore.HasArtifactLedger(db));
+        Check(Execute("update", path, definition).StartsWith("Applied update"));
+        Check(Execute("update", path, definition) == "Already current");
+        var otherBridge = definition with { BridgeId = Guid.NewGuid().ToString("D") };
+        Reject(() => DataStore.RecordArtifact(path, otherBridge, project, Event("registered")));
+        foreach (var kind in new[] { "registered", "registered", "removing", "failed", "recovered", "removed" })
+            DataStore.RecordArtifact(path, definition, project, Event(kind));
+        Reject(() => DataStore.RecordArtifact(path, definition, project, Event("closed", "replacement")));
+        Reject(() => DataStore.RecordArtifact(path, definition, project with { Id = "other" }, Event("closed")));
+        Reject(() => DataStore.RecordArtifact(path, definition, project, Event("unexpected")));
+        using (var db = Sql.Open(Primary(path), false))
+        {
+            Check(db.Value("PRAGMA user_version") == "3");
+            Check(db.Value("SELECT installation FROM bridge_identity WHERE version=1") == definition.BridgeId);
+            Check(db.Value("SELECT root FROM bridge_scope WHERE enabled=1") == scope);
+            Check(db.Value("SELECT count(*) FROM artifact_events") == "5");
+            Check(db.Value("SELECT event FROM artifact_latest") == "removed");
+            Check(db.Value("SELECT json_extract(details,'$.retention.reviewDays') FROM artifact_events LIMIT 1") == "7");
+        }
+        Check(Execute("check", path, definition) == "Verified");
+        Console.WriteLine("PASS explicit local ledger upgrade, idempotence, recovery history and identity checks");
     }
 
     private static void Lifecycle(string root)
@@ -144,6 +189,7 @@ internal static class InstanceCases
         Check(Directory.GetFiles(Path.Combine(global, "buffers")).Length == 5);
         using (var store = DataStore.OpenManaged(global, changed))
         {
+            Check(!DataStore.HasArtifactLedger(store.Db));
             Check(store.Db.Value("SELECT parent_id FROM installation_routes WHERE id='member'") == "team");
             Indicators(store);
         }

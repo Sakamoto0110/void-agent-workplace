@@ -221,15 +221,15 @@ try {
     Assert-Equal 0 @([IO.Directory]::GetFiles($claimed, 'vaw-use-*.json')).Count 'A refused use leaves no use file.'
 
     # --- report mode deletes nothing.
+    $beforeReport = Get-HeldFixtureSnapshot $testRoot
     $reported = Invoke-VoidAgentCleanupSweep @common
     Assert-True (Test-Path -LiteralPath $done) 'report mode deletes nothing.'
     Assert-True (Test-Path -LiteralPath $claimed) 'report mode does not continue an unfinished deletion.'
-    Assert-True (Test-Path -LiteralPath $reported.receiptPath) 'A sweep writes a receipt in report mode too.'
-
-    $receipt = Get-Content -Raw -LiteralPath $reported.receiptPath | ConvertFrom-Json
-    Assert-Equal 'report' $receipt.mode 'The receipt records the active mode.'
-    Assert-Equal $reported.items.Count $receipt.outcomes.Count 'Every reported item has a receipt entry.'
-    Assert-Equal 0 @($receipt.outcomes | Where-Object outcome -CNE 'reported').Count 'A report cannot claim a removal.'
+    Assert-True ($null -eq $reported.receiptPath) 'A read-only sweep must not persist a receipt.'
+    Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $beforeReport) 'A report modified the fixture.'
+    Assert-Equal 'report' $reported.mode 'The report records the active mode.'
+    Assert-Equal $report.items.Count $reported.items.Count 'Report and sweep cover the same items.'
+    Assert-Equal 0 @($reported.items | Where-Object sweepOutcome -CNE 'reported').Count 'A report cannot claim a removal.'
 
     # --- A destructive sweep must be denied before lock acquisition, even with contention.
     Write-Policy -Mode 'delete' -Holds @((Join-Path $held 'sdk')) -Adopted $adopted

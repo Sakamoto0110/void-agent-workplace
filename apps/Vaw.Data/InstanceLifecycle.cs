@@ -91,7 +91,9 @@ public static partial class InstanceLifecycle
                 try
                 {
                     DataStore.VerifyManaged(path, definition);
-                    return "Already current";
+                    if (definition.Kind == "global" || HasArtifactLedger(path)) return "Already current";
+                    // A pre-ledger local v3 owner is still valid. Install the extension
+                    // only on the private copy prepared by this explicit update.
                 }
                 catch (RouteSnapshotChangedException) when (definition.Kind == "global")
                 {
@@ -127,7 +129,7 @@ public static partial class InstanceLifecycle
                     case "repair" or "update":
                         if (Snapshot(path, definition, next) != before)
                             throw new IOException("Instance changed during preparation.");
-                        DataStore.UpgradeManaged(next, definition);
+                        DataStore.UpgradeManaged(next, definition, action == "update");
                         break;
                 }
                 string? after = null;
@@ -175,6 +177,12 @@ public static partial class InstanceLifecycle
     {
         using var db = ReadOnly(Path.Combine(path, "main.sqlite"));
         return int.Parse(db.Value("PRAGMA user_version")!);
+    }
+
+    private static bool HasArtifactLedger(string path)
+    {
+        using var db = ReadOnly(Path.Combine(path, "main.sqlite"));
+        return DataStore.HasArtifactLedger(db);
     }
 
     // A destructive decision cannot select a different installation. A damaged

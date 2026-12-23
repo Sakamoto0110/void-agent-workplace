@@ -24,6 +24,7 @@ namespace VoidAgent {
         public DateTime NewestActivity = DateTime.MinValue;
         public List<string> GitEntries = new List<string>();
         public List<string> ReparsePoints = new List<string>();
+        public List<string> ProtectedEntries = new List<string>();
         public List<string> Errors = new List<string>();
         public List<string> KeepMarkers = new List<string>();
         public List<CleanupMultiLink> MultiLinks = new List<CleanupMultiLink>();
@@ -82,6 +83,20 @@ namespace VoidAgent {
         public static bool IsCoordinationName(string name) {
             return name.StartsWith("vaw-", StringComparison.OrdinalIgnoreCase);
         }
+        private static readonly HashSet<string> ProtectedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            ".governance", "worktrees", "sdk", "sdks", "toolchain", "toolchains", "compiler", "compilers"
+        };
+        private static bool IsProtectedEntry(FileSystemInfo entry, bool top) {
+            if ((entry.Attributes & FileAttributes.Directory) != 0)
+                return ProtectedFolders.Contains(entry.Name) || IsCoordinationName(entry.Name);
+            if (!IsCoordinationName(entry.Name)) return false;
+            if (!top) return true;
+            return !entry.Name.Equals("vaw-item.json", StringComparison.OrdinalIgnoreCase)
+                && !entry.Name.Equals("vaw-delete-claim.json", StringComparison.OrdinalIgnoreCase)
+                && !entry.Name.Equals("vaw-keep.json", StringComparison.OrdinalIgnoreCase)
+                && !(entry.Name.StartsWith("vaw-use-", StringComparison.OrdinalIgnoreCase)
+                    && entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+        }
         private static List<FileSystemInfo> Children(string directory) {
             EnumerationOptions options = new EnumerationOptions {
                 RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0, ReturnSpecialDirectories = false
@@ -106,9 +121,10 @@ namespace VoidAgent {
                 foreach (FileSystemInfo entry in entries) {
                     string full = entry.FullName;
                     if (skip.Contains(full)) continue;
-                    if (string.Equals(entry.Name, ".git", StringComparison.OrdinalIgnoreCase)) { result.GitEntries.Add(full); continue; }
                     FileAttributes attributes = entry.Attributes;
                     if ((attributes & FileAttributes.ReparsePoint) != 0) { result.ReparsePoints.Add(full); continue; }
+                    if (string.Equals(entry.Name, ".git", StringComparison.OrdinalIgnoreCase)) { result.GitEntries.Add(full); continue; }
+                    if (IsProtectedEntry(entry, top)) result.ProtectedEntries.Add(full);
                     if (!(top && IsCoordinationName(entry.Name))) {
                         Touch(result, entry.CreationTimeUtc);
                         Touch(result, entry.LastWriteTimeUtc);
@@ -148,8 +164,13 @@ namespace VoidAgent {
             catch (Exception e) { return directory + ": " + e.Message; }
             foreach (FileSystemInfo entry in entries) {
                 bool isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
-                if (top && !isDirectory && IsCoordinationName(entry.Name)) continue;
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) return entry.FullName + ": reparse point";
+                if (IsProtectedEntry(entry, top)) return entry.FullName + ": protected entry";
+                if (top && !isDirectory && IsCoordinationName(entry.Name)) continue;
+                if (entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+                    entry.Name.Equals("vaw-keep.json", StringComparison.OrdinalIgnoreCase) ||
+                    entry.Name.StartsWith("vaw-use-", StringComparison.OrdinalIgnoreCase))
+                    return entry.FullName + ": protected entry";
                 if (isDirectory) {
                     string inner = DeleteInside(entry.FullName, false);
                     if (inner != null) return inner;
@@ -259,7 +280,22 @@ function Read-CleanupPolicy2 {
                 $full
             })
         }
+        $finishRoots = @(foreach ($relative in @(Get-Prop $project 'finishOutputRoots' @())) {
+            if (!(Test-VoidAgentRelativePath -Path $relative)) { throw 'Unsafe finishOutputRoots entry.' }
+            $full = ConvertTo-PlanPath (Resolve-VoidAgentContainedPath -Root $root -RelativePath $relative)
+            if ($full -notin $lists.workRoots -or $full -eq (Join-Path $root '.local') -or
+                $full -match '(?i)[\\/](worktrees|\.governance|\.git|sdks?|toolchains?|compilers?)([\\/]|$)') {
+                throw 'finishOutputRoots must name dedicated disposable workRoots.'
+            }
+            $full
+        })
+        $limit = Get-Prop $project 'budgetBytes'
+        $block = [bool](Get-Prop $project 'blockAtBudget' $false)
+        if ($block -and !$limit) { throw 'blockAtBudget requires budgetBytes.' }
         [pscustomobject][ordered]@{ root = $root; workRoots = $lists.workRoots; reviewRoots = $lists.reviewRoots
+            finishOutputRoots = $finishRoots; scopedPolicy = $project.PSObject.Properties.Name -contains 'finishOutputRoots'
+            ledgerInstallationId = [string](Get-Prop $project 'ledgerInstallationId')
+            budgetBytes = $limit; blockAtBudget = $block
             releaseBuildOutputs = [bool](Get-Prop $project 'releaseBuildOutputs' $false) }
     })
     foreach ($first in $projects) {
@@ -310,11 +346,11 @@ function Get-TrackedPaths {
     param($Project, [string]$TargetPath)
     $inside = Invoke-QuietGit $Project.root @('rev-parse', '--is-inside-work-tree')
     if ($inside.Code -ne 0) {
-        if ($TargetPath) {
-            # A non-Git project is valid. Preserve data when an actual checkout cannot be queried.
-            for ($cursor = $TargetPath; $cursor; $cursor = [IO.Path]::GetDirectoryName($cursor)) {
-                if (Test-Path -LiteralPath (Join-Path $cursor '.git')) { return [pscustomobject]@{ Known = $false; Paths = @() } }
-            }
+        # A non-Git project is valid. Preserve data when an actual checkout cannot be queried.
+        $cursor = if ($TargetPath) { $TargetPath } else { $Project.root }
+        while ($cursor) {
+            if (Test-Path -LiteralPath (Join-Path $cursor '.git')) { return [pscustomobject]@{ Known = $false; Paths = @() } }
+            $cursor = [IO.Path]::GetDirectoryName($cursor)
         }
         return [pscustomobject]@{ Known = $true; Paths = @() }
     }
@@ -390,6 +426,9 @@ function Read-CoordinationFile {
     param([string]$Path)
     if (-not [IO.File]::Exists($Path)) { return $null }
     $written = [IO.File]::GetLastWriteTimeUtc($Path)
+    if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) {
+        return [pscustomobject]@{Path=$Path; Value=$null; Problem='linked metadata'; Written=$written}
+    }
     try { return [pscustomobject]@{ Path = $Path; Value = (Read-VoidAgentJsonFile -Path $Path).Value; Problem = $null; Written = $written } }
     catch { return [pscustomobject]@{ Path = $Path; Value = $null; Problem = $_.Exception.Message; Written = $written } }
 }
@@ -404,6 +443,10 @@ function Get-RecordProblem {
     if ($null -eq (ConvertTo-UtcValue (Get-Prop $value 'createdAt'))) { return 'invalid createdAt' }
     $state = [string](Get-Prop $value 'state')
     if ($state -cnotin @('open', 'closed')) { return 'invalid state' }
+    if ($value.PSObject.Properties['retainedOutcome'] -and
+        ($value.retainedOutcome -cnotin 'failed','cancelled' -or !(ConvertTo-UtcValue (Get-Prop $value 'reviewAt')))) {
+        return 'invalid retention outcome'
+    }
     if ($state -ceq 'closed') {
         if ($null -eq (ConvertTo-UtcValue (Get-Prop $value 'closedAt'))) { return 'invalid closedAt' }
         if ([string](Get-Prop $value 'outcome') -cnotin $script:Outcomes) { return 'invalid outcome' }
@@ -451,6 +494,12 @@ function Get-NestedRepositoryState {
     }
 }
 
+function Find-ItemHold($Path, $Holds) {
+    foreach ($hold in $Holds) {
+        if ((Test-Within $Path $hold) -or (Test-Within $hold $Path)) { return $hold }
+    }
+}
+
 function Get-SweepItem {
     param($Context, [string]$Path, [string]$Kind, $Project, [string]$Root, $Adoption, [switch]$Recovery, [string]$OutputId)
     $item = [ordered]@{
@@ -460,11 +509,13 @@ function Get-SweepItem {
         adoptedAt = $(if ($Adoption) { $Adoption.date.ToString('o') } else { $null })
         lastActivity = $null; fileCount = 0L; directoryCount = 0L; logicalBytes = 0L; reclaimableBytes = 0L
         keep = @(); uses = @(); claim = $null; nestedRepositories = @()
+        project = $Project.root; category = $null; campaign = $null; artifactId = $null; dependencies = @()
+        retentionStatus = 'protected'; eligibleAt = $null; reviewAt = $null; fixtureKey = $null
+        finishEligible = $null; finishReasons = @(); outputId = $null; partial = $true
     }
     $done = { param($verdict, $reason) $item.verdict = $verdict; if ($reason) { $item.reasons.Add($reason) }; return [pscustomobject]$item }
 
-    $hold = Find-Hold $Path $Context.Policy.Holds
-    if (-not $hold) { $hold = @($Context.Policy.Holds | Where-Object { Test-Within $_ $Path }) | Select-Object -First 1 }
+    $hold = Find-ItemHold $Path $Context.Policy.Holds
     if ($hold) { return (& $done 'held' "hold: $hold") }
     if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) { return (& $done 'guarded' 'reparse_point') }
     $item.identity = [VoidAgent.CleanupSweepNative]::Identity($Path)
@@ -472,6 +523,7 @@ function Get-SweepItem {
 
     $excluded = [string[]]@($Context.Excluded | Where-Object { -not $_.Equals($Path, $script:Ignore) -and (Test-Within $_ $Path) })
     $scan = [VoidAgent.CleanupSweepNative]::Scan($Path, $excluded, $true)
+    $item.partial = [bool]($scan.Errors.Count -or $scan.ReparsePoints.Count -or $scan.GitEntries.Count)
     $item.fileCount = $scan.Files; $item.directoryCount = $scan.Directories; $item.logicalBytes = $scan.Bytes
     $lastActivity = if ($scan.NewestActivity -gt [DateTime]::MinValue) { [DateTime]::SpecifyKind($scan.NewestActivity, [DateTimeKind]::Utc) } else { $null }
     if ($lastActivity) { $item.lastActivity = $lastActivity.ToString('o') }
@@ -488,6 +540,7 @@ function Get-SweepItem {
             valid = $null -ne $claim.Value
             sweepId = [string](Get-Prop $claim.Value 'sweepId'); path = [string](Get-Prop $claim.Value 'path')
             identity = [string](Get-Prop $claim.Value 'identity'); createdAt = [string](Get-Prop $claim.Value 'createdAt')
+            outputId = [string](Get-Prop $claim.Value 'outputId')
         }
         $item.reasons.Add('unfinished_deletion')
     }
@@ -499,6 +552,15 @@ function Get-SweepItem {
             if (-not $recordProblem) {
                 $item.responsible = [string]$record.Value.by; $item.task = [string]$record.Value.task
                 $item.purpose = [string]$record.Value.purpose; $item.state = [string]$record.Value.state
+                foreach ($field in 'category','campaign','fixtureKey','artifactId','outputId') {
+                    $item[$field] = Get-Prop $record.Value $field
+                }
+                $item.dependencies = @(Get-Prop $record.Value 'dependencies' @())
+                if (Get-Prop $record.Value 'retainedOutcome') {
+                    $item.outcome = $record.Value.retainedOutcome
+                    $item.reviewAt = (ConvertTo-UtcValue $record.Value.reviewAt).ToString('o')
+                    $item.reasons.Add('failure_review')
+                }
                 if ($item.state -ceq 'closed') {
                     $item.closedAt = (ConvertTo-UtcValue $record.Value.closedAt).ToString('o'); $item.outcome = [string]$record.Value.outcome
                 }
@@ -523,7 +585,7 @@ function Get-SweepItem {
             if (-not $marker.valid) { $item.reasons.Add("invalid keep marker: $($marker.path)") }
             if ($marker.nested) { $item.reasons.Add("nested keep marker: $($marker.path)") }
         }
-        return (& $done 'kept' $null)
+        return (& $done 'kept' 'keep_active')
     }
     $open = $record -and -not $recordProblem -and $item.state -ceq 'open'
     if ($OutputId) {
@@ -539,7 +601,8 @@ function Get-SweepItem {
             $since = if ($lastActivity -and $lastActivity -gt $created) { $lastActivity } else { $created }
             $item.interrupted = ($Context.Now - $since) -ge $Context.Idle
         }
-        return (& $done 'in-use' $(if ($item.uses.Count -gt 0) { 'declared_use' } else { 'record_open' }))
+        if ($item.uses.Count -gt 0) { return (& $done 'in-use' 'declared_use') }
+        if (!$item.outputId) { return (& $done 'in-use' 'record_open') }
     }
     if ($Kind -ceq 'work') {
         if ($recordProblem) { return (& $done 'unregistered' "record_invalid: $recordProblem") }
@@ -548,6 +611,13 @@ function Get-SweepItem {
     if ($Kind -ceq 'review') { return (& $done 'review' $null) }
 
     $guards = [Collections.Generic.List[string]]::new()
+    if ($record -and (Get-Prop $record.Value 'closurePending')) { $guards.Add('ledger_acknowledgement_pending') }
+    if ($item.category -and $item.category -cnotin 'Temporary','Intermediate','Incremental') { $guards.Add('protected_category') }
+    if ($item.outcome -in 'failed','cancelled') { $guards.Add('failure_review') }
+    if ($scan.ProtectedEntries.Count) { $guards.Add('protected_entry') }
+    if ($record -and $item.artifactId -and ((Get-Prop $record.Value 'folderIdentity') -cne $item.identity -or
+        (Get-Prop $record.Value 'registeredPath') -ine $Path)) { $guards.Add('registration_mismatch') }
+    if ($Path -match '(?i)[\\/](worktrees|\.governance|sdks?|toolchains?|compilers?)([\\/]|$)') { $guards.Add('protected_location') }
     if ($scan.GitEntries.Count -gt 0) { $guards.Add('git_repository') }
     $tracked = $Context.Tracked[$Project.root]
     if (-not $tracked.Known) { $guards.Add('git_unavailable') }
@@ -564,34 +634,21 @@ function Get-SweepItem {
         if ($hit) { $guards.Add("refused_target: $hit"); break }
     }
     if ($scan.MultiLinks.Count -gt 0 -and -not (Test-AttributePreservingDelete $Context $Path)) { $guards.Add('shared_link') }
-    if ($guards.Count -gt 0) { foreach ($guard in $guards) { $item.reasons.Add($guard) }; return (& $done 'guarded' $null) }
+    foreach ($guard in $guards) { if (!$item.reasons.Contains($guard)) { $item.reasons.Add($guard) } }
+    # Keep the ordinary verdict while sharing this scan with the finish preview.
+    if ($open) { return (& $done 'in-use' 'record_open') }
+    if ($guards.Count) { return (& $done 'guarded' $null) }
 
     if (-not $Recovery -and !$OutputId) {
         $since = if ($Kind -ceq 'adopted') { $Adoption.date } elseif ($item.closedAt) { ConvertTo-UtcValue $item.closedAt } else { $null }
+        $activity = if ($lastActivity -and $lastActivity -gt $since) { $lastActivity } else { $since }
+        if ($activity) { $item.eligibleAt = ($activity + $Context.Idle).ToString('o') }
         if ($since -and ($Context.Now - $since) -lt $Context.Idle) {
             return (& $done 'active' $(if ($Kind -ceq 'adopted') { 'adopted_recently' } else { 'closed_recently' }))
         }
         if ($lastActivity -and ($Context.Now - $lastActivity) -lt $Context.Idle) { return (& $done 'active' 'recent_activity') }
     }
     return (& $done 'expire' $null)
-}
-
-function Resolve-ItemPlacement {
-    # Where a folder stands under the current policy, or $null when no declared root reaches it.
-    param($Context, [string]$Path)
-    foreach ($project in $Context.Policy.Projects) {
-        if ($Context.Adoption.ContainsKey($Path)) {
-            $root = @(@($project.workRoots) + @($project.reviewRoots) | Where-Object { Test-Within $Path $_ }) | Select-Object -First 1
-            if ($root) { return [pscustomobject]@{ Kind = 'adopted'; Project = $project; Root = $root; Adoption = $Context.Adoption[$Path] } }
-        }
-        foreach ($root in $project.workRoots) {
-            if (([IO.Path]::GetDirectoryName($Path)).Equals($root, $script:Ignore)) { return [pscustomobject]@{ Kind = 'work'; Project = $project; Root = $root; Adoption = $null } }
-        }
-        foreach ($root in $project.reviewRoots) {
-            if (Test-Within $Path $root) { return [pscustomobject]@{ Kind = 'review'; Project = $project; Root = $root; Adoption = $null } }
-        }
-    }
-    return $null
 }
 
 function Get-FolderBytes {
@@ -609,18 +666,23 @@ function Get-SweepReport {
     $uncovered = [Collections.Generic.List[object]]::new()
     foreach ($project in $policy.Projects) {
         foreach ($root in $project.workRoots) {
+            if (Find-Hold $root $policy.Holds) { continue }
+            Assert-OutputPath $root
             if (-not [IO.Directory]::Exists($root)) { $missing.Add($root); continue }
             $scanned.Add($root)
             foreach ($entry in [IO.DirectoryInfo]::new($root).EnumerateFileSystemInfos()) {
                 $path = ConvertTo-PlanPath $entry.FullName
                 if (-not ($entry.Attributes -band [IO.FileAttributes]::Directory)) {
-                    $loose.Add([ordered]@{ path = $path; bytes = ([IO.FileInfo]$entry).Length }); continue
+                    $linked = [bool]($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                    $loose.Add([ordered]@{ path = $path; bytes = $(if ($linked) {0L} else {([IO.FileInfo]$entry).Length}); partial=$linked }); continue
                 }
                 $adoption = if ($Context.Adoption.ContainsKey($path)) { $Context.Adoption[$path] } else { $null }
                 $items.Add((Get-SweepItem $Context $path $(if ($adoption) { 'adopted' } else { 'work' }) $project $root $adoption))
             }
         }
         foreach ($root in $project.reviewRoots) {
+            if (Find-Hold $root $policy.Holds) { continue }
+            Assert-OutputPath $root
             if (-not [IO.Directory]::Exists($root)) { $missing.Add($root); continue }
             $scanned.Add($root)
             foreach ($entry in [IO.DirectoryInfo]::new($root).EnumerateDirectories()) {
@@ -638,7 +700,9 @@ function Get-SweepReport {
         }
         $local = Join-Path $project.root '.local'
         $roots = @(@($project.workRoots) + @($project.reviewRoots))
-        if ([IO.Directory]::Exists($local) -and @($roots | Where-Object { Test-Within $local $_ }).Count -eq 0) {
+        if (!(Find-Hold $local $policy.Holds) -and [IO.Directory]::Exists($local) -and
+            !([IO.File]::GetAttributes($local) -band [IO.FileAttributes]::ReparsePoint) -and
+            @($roots | Where-Object { Test-Within $local $_ }).Count -eq 0) {
             $bytes = 0L
             foreach ($entry in [IO.DirectoryInfo]::new($local).EnumerateFileSystemInfos()) {
                 $path = ConvertTo-PlanPath $entry.FullName
@@ -653,6 +717,7 @@ function Get-SweepReport {
         }
     }
 
+    Set-RetentionDetails $Context $items
     $verdicts = @('held', 'kept', 'in-use', 'unregistered', 'review', 'guarded', 'active', 'expire')
     $totals = [ordered]@{}
     foreach ($verdict in $verdicts) {
@@ -667,7 +732,7 @@ function Get-SweepReport {
         }
     }
     $totals['guardedByReason'] = $guardedByReason
-    $totals['reclaimableExpireBytes'] = Get-Sum @($items | Where-Object { $_.verdict -ceq 'expire' }) 'reclaimableBytes'
+    $totals['reclaimableExpireBytes'] = Get-Sum @($items | Where-Object { $_.retentionStatus -ceq 'eligible' }) 'reclaimableBytes'
     $newReview = @($items | Where-Object { $_.kind -ceq 'review' -and $_.verdict -cne 'held' -and ($Context.Now - [IO.Directory]::GetCreationTimeUtc($_.path)) -lt $Context.Idle } | ForEach-Object { $_.path })
 
     $version = [string](Read-VoidAgentVersion -Path (Join-Path $script:InfrastructureRoot 'version.json') `
@@ -679,6 +744,8 @@ function Get-SweepReport {
         items = @($items | ForEach-Object { $_.reasons = @($_.reasons); $_ })
         adoptedEntries = @($Context.AdoptionStatus)
         totals = $totals
+        budgets = @(foreach ($project in $policy.Projects) { Get-ProjectBudget $project $policy.Holds $items $loose })
+        sweepDeletionSuspended = $true
         leaks = [ordered]@{ uncoveredLocal = @($uncovered); newReviewItems = $newReview; looseFiles = @($loose) }
         coverage = [ordered]@{ rootsScanned = @($scanned); rootsMissing = @($missing) }
     }
@@ -703,7 +770,9 @@ function Write-NewJsonFile {
 }
 
 function Complete-ItemRemoval {
-    param($Context, [string]$Path)
+    param([string]$Path, [string]$Identity, $Context)
+    Assert-OutputPath $Path
+    if (!$Identity -or [VoidAgent.CleanupSweepNative]::Identity($Path) -cne $Identity) { throw 'Directory identity changed after claim.' }
     $failure = [VoidAgent.CleanupSweepNative]::DeleteContent($Path)
     if ($failure) { return [pscustomobject]@{ outcome = 'stopped'; reason = "delete_failed: $failure" } }
     # A use file, or a marker that keeps, may have appeared since the recheck. The sweep never deletes either.
@@ -725,57 +794,6 @@ function Complete-ItemRemoval {
     return [pscustomobject]@{ outcome = 'removed'; reason = $null }
 }
 
-function Invoke-ItemRemoval {
-    param($Context, $Item, [string]$SweepId, [string]$OutputId)
-    $path = $Item.path
-    if (-not [IO.Directory]::Exists($path)) { return [pscustomobject]@{ outcome = 'skipped'; reason = 'missing' } }
-    $placement = Resolve-ItemPlacement $Context $path
-    if (-not $placement -or $placement.Kind -ceq 'review') { return [pscustomobject]@{ outcome = 'stopped'; reason = 'root_not_declared' } }
-    $claimPath = Join-Path $path $script:ClaimName
-    if ([IO.File]::Exists($claimPath)) {
-        $fresh = Get-SweepItem $Context $path $placement.Kind $placement.Project $placement.Root $placement.Adoption -Recovery -OutputId $OutputId
-        $claim = Read-CoordinationFile $claimPath
-        if ($null -eq $claim.Value) { return [pscustomobject]@{ outcome = 'stopped'; reason = 'claim_invalid' } }
-        if (-not ([string](Get-Prop $claim.Value 'path')).Equals($path, $script:Ignore)) { return [pscustomobject]@{ outcome = 'stopped'; reason = 'claim_path_mismatch' } }
-        if ([string](Get-Prop $claim.Value 'identity') -cne $fresh.identity) { return [pscustomobject]@{ outcome = 'stopped'; reason = 'claim_identity_mismatch' } }
-        if ([string](Get-Prop $claim.Value 'outputId') -cne [string]$OutputId) {
-            return [pscustomobject]@{ outcome = 'stopped'; reason = 'claim_requires_original_operation' }
-        }
-        if ($OutputId -and $fresh.identity -cne $Item.identity) { throw 'Output directory identity changed.' }
-        if ($fresh.verdict -cne 'expire') { return [pscustomobject]@{ outcome = 'stopped'; reason = "$($fresh.verdict): $(@($fresh.reasons) -join ', ')" } }
-        if ($OutputId -and (Get-VoidAgentFileHash $Context.Policy.Path) -ine $Context.Policy.Hash) {
-            return [pscustomobject]@{ outcome = 'stopped'; reason = 'policy_changed' }
-        }
-        $result = Complete-ItemRemoval $Context $path
-        if ($result.outcome -ceq 'removed') { $result.outcome = 'resumed' }
-        return $result
-    }
-    $fresh = Get-SweepItem $Context $path $placement.Kind $placement.Project $placement.Root $placement.Adoption -OutputId $OutputId
-    if ($OutputId -and $fresh.identity -and $fresh.identity -cne $Item.identity) { throw 'Output directory identity changed.' }
-    if ($fresh.verdict -cne 'expire') {
-        $reason = if ($OutputId -and $fresh.reasons.Count) { "$($fresh.verdict): $($fresh.reasons -join ', ')" } else { $fresh.verdict }
-        return [pscustomobject]@{ outcome = 'skipped'; reason = $reason }
-    }
-    try {
-        $claimData = [ordered]@{
-            schemaVersion = 1; contractId = $script:ContractId2; sweepId = $SweepId; policyHash = $Context.Policy.Hash
-            path = $path; identity = $fresh.identity; createdAt = [DateTime]::UtcNow.ToString('o')
-        }
-        if ($OutputId) { $claimData.outputId = $OutputId }
-        Write-NewJsonFile $claimPath $claimData
-    }
-    catch { return [pscustomobject]@{ outcome = 'skipped'; reason = 'claim_exists' } }
-    $recheck = Get-SweepItem $Context $path $placement.Kind $placement.Project $placement.Root $placement.Adoption -OutputId $OutputId
-    if ($recheck.verdict -cne 'expire' -or $recheck.identity -cne $fresh.identity) {
-        [void][VoidAgent.CleanupSweepNative]::DeleteEntry($claimPath)
-        return [pscustomobject]@{ outcome = 'skipped'; reason = "recheck: $($recheck.verdict)" }
-    }
-    if ($OutputId -and (Get-VoidAgentFileHash $Context.Policy.Path) -ine $Context.Policy.Hash) {
-        return [pscustomobject]@{ outcome = 'stopped'; reason = 'policy_changed' }
-    }
-    return Complete-ItemRemoval $Context $path
-}
-
 function Invoke-VoidAgentCleanupSweep {
     [CmdletBinding()]
     param([string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot)
@@ -784,50 +802,9 @@ function Invoke-VoidAgentCleanupSweep {
     $paths = Get-CleanupPaths $PolicyPath $StoreRoot $DataRoot
     $policy = Read-CleanupPolicy2 $paths.Policy $paths.Data $paths.Store
     if ($policy.Mode -ceq 'delete') { throw 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.' }
-    $started = [DateTime]::UtcNow
-    $sweepId = $started.ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
-    $cleanupDirectory = Join-Path $paths.Data 'cleanup'
-    $lock = $null
-    try {
-        if ($policy.Mode -ceq 'delete') {
-            [void][IO.Directory]::CreateDirectory($cleanupDirectory)
-            try { $lock = [IO.File]::Open((Join-Path $cleanupDirectory 'sweep.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-            catch { return [pscustomobject]@{ status = 'locked'; message = 'Another sweep holds the sweep lock; nothing was deleted.' } }
-        }
-        $context = New-SweepContext $policy $paths
-        $report = Get-SweepReport $context 'sweep'
-        foreach ($item in $report.items) { $item | Add-Member -NotePropertyName sweepOutcome -NotePropertyValue $(if ($lock) { 'kept' } else { 'reported' }) }
-        if ($lock) {
-            foreach ($item in @($report.items | Where-Object { $_.verdict -ceq 'expire' -or $null -ne $_.claim })) {
-                try { $current = Read-CleanupPolicy2 $paths.Policy $paths.Data $paths.Store }
-                catch { $item.sweepOutcome = 'stopped: policy_invalid'; break }
-                if ($current.Mode -cne 'delete') { $item.sweepOutcome = 'stopped: mode_changed'; break }
-                if ($current.Hash -cne $context.Policy.Hash) { $context = New-SweepContext $current $paths }
-                $result = Invoke-ItemRemoval $context $item $sweepId
-                $item.sweepOutcome = $(if ($result.reason) { "$($result.outcome): $($result.reason)" } else { $result.outcome })
-            }
-        }
-    }
-    finally { if ($lock) { $lock.Dispose() } }
-
-    $receipts = Join-Path $cleanupDirectory 'receipts'
-    [void][IO.Directory]::CreateDirectory($receipts)
-    $cutoff = [DateTime]::UtcNow.AddDays(-$policy.Thresholds.receiptDays)
-    foreach ($old in [IO.Directory]::GetFiles($receipts, '*.json')) {
-        if ([IO.File]::GetLastWriteTimeUtc($old) -lt $cutoff) { Remove-Item -LiteralPath $old -Force }
-    }
-    $receipt = [ordered]@{
-        schemaVersion = 2; contractId = $script:ContractId2; sweepId = $sweepId; mode = $policy.Mode
-        policyHash = $policy.Hash; platformVersion = $report.platformVersion
-        startedAt = $started.ToString('o'); finishedAt = [DateTime]::UtcNow.ToString('o')
-        outcomes = @($report.items | ForEach-Object {
-            [ordered]@{ path = $_.path; identity = $_.identity; verdict = $_.verdict; outcome = $_.sweepOutcome; reclaimableBytes = $_.reclaimableBytes }
-        })
-    }
-    $receiptPath = Join-Path $receipts "$sweepId.json"
-    Write-VoidAgentJsonFile -Path $receiptPath -Value $receipt -Depth 10 -WhatIf:$false | Out-Null
-    $report | Add-Member -NotePropertyName sweepId -NotePropertyValue $sweepId
-    $report | Add-Member -NotePropertyName receiptPath -NotePropertyValue $receiptPath
+    $report = Get-SweepReport (New-SweepContext $policy $paths) 'sweep'
+    foreach ($item in $report.items) { $item | Add-Member -NotePropertyName sweepOutcome -NotePropertyValue 'reported' }
+    $report | Add-Member -NotePropertyName receiptPath -NotePropertyValue $null
     return $report
 }
 
@@ -840,7 +817,9 @@ function New-VoidAgentCleanupItem {
         [Parameter(Mandatory = $true)][string]$Task,
         [Parameter(Mandatory = $true)][string]$Purpose,
         [string]$AttemptId, [string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot,
-        [ValidateSet('build','publish')][string]$OutputKind, [string]$FinalPath, [switch]$TemporaryOnly
+        [ValidateSet('build','publish')][string]$OutputKind, [string]$FinalPath, [switch]$TemporaryOnly,
+        [ValidateSet('Temporary','Intermediate','Incremental','Evidence','Recovery','Persistent')][string]$Category,
+        [string]$Campaign, [string]$FixtureKey, [string[]]$Dependencies = @()
     )
     $ErrorActionPreference = 'Stop'
     $paths = Get-CleanupPaths $PolicyPath $StoreRoot $DataRoot
@@ -851,44 +830,56 @@ function New-VoidAgentCleanupItem {
     foreach ($text in @($By, $Task, $Purpose)) { if ([string]::IsNullOrWhiteSpace($text)) { throw 'By, Task and Purpose must not be empty.' } }
     $path = Join-Path $root $Name
     if (Test-Path -LiteralPath $path) { throw "Item '$path' already exists." }
-    if (Find-Hold $path $policy.Holds) { throw "Item '$path' lies under a hold." }
+    if (Find-ItemHold $path $policy.Holds) { throw "Item '$path' conflicts with a hold." }
+    $project = $policy.Projects | Where-Object { $_.workRoots -contains $root }
+    Assert-OutputPath $path
+    if ($Name.EndsWith('.')) { throw 'Use a literal Windows folder name.' }
+    if (!$Category) { $Category = if ($FinalPath) { 'Intermediate' } else { 'Temporary' } }
+    $category = @('Temporary','Intermediate','Incremental','Evidence','Recovery','Persistent') -eq $Category | Select-Object -First 1
+    if (($Category -eq 'Incremental') -ne (![string]::IsNullOrWhiteSpace($FixtureKey))) { throw 'Only Incremental items require a FixtureKey.' }
+    if ($Category -in 'Evidence','Recovery','Persistent' -and $path -match '[\\/]\.local([\\/]|$)') { throw 'Durable material cannot be registered inside .local.' }
+    foreach ($id in $Dependencies) { if ($id -cnotmatch '^[a-f0-9]{32}$') { throw 'Dependencies must be artifact IDs.' } }
+    if ($project.blockAtBudget -and $Category -in 'Temporary','Intermediate','Incremental' -and (Get-ProjectBudget $project $policy.Holds).blockNew) {
+        throw 'Project storage budget exhausted or incomplete. Review the retention report before creating disposable work.'
+    }
     if (($FinalPath -or $TemporaryOnly) -and !$OutputKind) { throw 'FinalPath and TemporaryOnly require OutputKind.' }
     if ($OutputKind) {
-        $project = $policy.Projects | Where-Object { $_.workRoots -contains $root }
         if (!$project.releaseBuildOutputs) { throw 'This project has not selected releaseBuildOutputs.' }
-        Assert-OutputPath $path
-        if ($Name.EndsWith('.')) { throw 'Use a literal Windows folder name.' }
         if ($TemporaryOnly -and ($OutputKind -ne 'build' -or $FinalPath)) { throw 'TemporaryOnly is for a build without a final package.' }
         if (!$TemporaryOnly -and !$FinalPath) { throw 'Supply the durable FinalPath, or explicitly select TemporaryOnly for a build check.' }
+        if ($Category -cne $(if ($TemporaryOnly) { 'Temporary' } else { 'Intermediate' })) { throw 'Output category conflicts with its declared delivery.' }
         if ($FinalPath) {
             $FinalPath = ConvertTo-PlanPath $FinalPath
             Assert-PackageDestination $FinalPath $policy $paths
         }
     }
-    if ($OutputKind) {
-        # Directory.Move claims the requested name atomically, including against non-VAW creators.
-        $pending = Join-Path $root ('vaw-new-' + [guid]::NewGuid().ToString('N'))
-        [void][IO.Directory]::CreateDirectory($pending)
-        try { [IO.Directory]::Move($pending,$path) }
-        finally { if ([IO.Directory]::Exists($pending)) { [IO.Directory]::Delete($pending) } }
-    } else {
-        [void][IO.Directory]::CreateDirectory($path)
-    }
-    $record = [ordered]@{ by = $By; task = $Task; purpose = $Purpose; createdAt = [DateTime]::UtcNow.ToString('o'); state = 'open' }
+    # Directory.Move claims the requested name atomically, including against non-VAW creators.
+    $pending = Join-Path $root ('vaw-new-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($pending)
+    try { [IO.Directory]::Move($pending,$path) }
+    finally { if ([IO.Directory]::Exists($pending)) { [IO.Directory]::Delete($pending) } }
+    $record = [ordered]@{ by = $By; task = $Task; purpose = $Purpose; createdAt = [DateTime]::UtcNow.ToString('o'); state = 'open'
+        artifactId=[guid]::NewGuid().ToString('N'); registeredPath=$path; registeredProject=$project.root; category=$Category; fixtureKey=$FixtureKey
+        folderIdentity=[VoidAgent.CleanupSweepNative]::Identity($path); campaign=$Campaign; dependencies=@($Dependencies)
+        ledgerInstallationId=$project.ledgerInstallationId }
+    if (!$record.folderIdentity) { throw 'Cannot identify the newly created output directory.' }
     if ($AttemptId) { $record['attemptId'] = $AttemptId }
     if ($OutputKind) {
         $record.outputKind = $OutputKind
-        $record.registeredPath = $path
         $record.temporaryOnly = [bool]$TemporaryOnly
-        $record.outputId = [guid]::NewGuid().ToString('N')
-        $record.folderIdentity = [VoidAgent.CleanupSweepNative]::Identity($path)
-        if (!$record.folderIdentity) { throw 'Cannot identify the newly created output directory.' }
+        $record.outputId = $record.artifactId
+        $record.finishAuthority = if ($root -in $project.finishOutputRoots) { 'root' }
+            elseif (!$project.scopedPolicy -and $policy.Mode -ceq 'delete') { 'legacy' } else { 'none' }
         $record.finalPath = $FinalPath
         $record.finalExisted = [bool]($FinalPath -and (Test-Path -LiteralPath $FinalPath))
     }
-    try { Write-NewJsonFile (Join-Path $path $script:RecordName) $record }
+    try {
+        Write-ArtifactLedger $project ([pscustomobject]$record) 'registered' @{retention=$policy.Thresholds}
+        Write-NewJsonFile (Join-Path $path $script:RecordName) $record
+    }
     catch {
-        if (@([IO.Directory]::GetFileSystemEntries($path)).Count -eq 0) { [IO.Directory]::Delete($path) }
+        if ([VoidAgent.CleanupSweepNative]::Identity($path) -ceq $record.folderIdentity -and
+            @([IO.Directory]::GetFileSystemEntries($path)).Count -eq 0) { [IO.Directory]::Delete($path) }
         throw "The record for '$path' could not be written: $($_.Exception.Message)"
     }
     return [pscustomobject]@{ status = 'created'; path = $path; record = $record }
@@ -899,24 +890,40 @@ function Close-VoidAgentCleanupItem {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][ValidateSet('succeeded', 'failed', 'cancelled')][string]$Outcome,
-        [string]$ClosedBy
+        [string]$ClosedBy, [string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot
     )
     $ErrorActionPreference = 'Stop'
     $item = ConvertTo-PlanPath $Path
+    Assert-OutputPath $item
+    if (Test-Path -LiteralPath (Join-Path $item $script:ClaimName)) { throw 'Cannot close a claimed item.' }
     $file = Read-CoordinationFile (Join-Path $item $script:RecordName)
     if (-not $file) { throw "'$item' has no item record." }
     $problem = Get-RecordProblem $file
     if ($problem) { throw "The record of '$item' is invalid: $problem." }
-    if ([string]$file.Value.state -cne 'open') { throw "'$item' is already closed; closing is one-way." }
+    $replay = (Get-Prop $file.Value 'closurePending') -and $file.Value.state -ceq 'closed' -and
+        $file.Value.outcome -ceq $Outcome -and (Get-Prop $file.Value 'ledgerInstallationId')
+    if (!$replay -and [string]$file.Value.state -cne 'open') { throw "'$item' is already closed; closing is one-way." }
+    if ((Get-Prop $file.Value 'retainedOutcome') -and $file.Value.retainedOutcome -cne $Outcome) {
+        throw 'Close the retained item with its original failure or cancellation outcome.'
+    }
     $record = [ordered]@{}
     foreach ($property in $file.Value.PSObject.Properties) {
         $record[$property.Name] = $(if ($property.Value -is [DateTime]) { (ConvertTo-UtcValue $property.Value).ToString('o') } else { $property.Value })
     }
-    $record['state'] = 'closed'
-    $record['closedAt'] = [DateTime]::UtcNow.ToString('o')
-    $record['outcome'] = $Outcome
-    if ($ClosedBy) { $record['closedBy'] = $ClosedBy }
-    Write-VoidAgentJsonFile -Path $file.Path -Value $record -WhatIf:$false | Out-Null
+    $project = Get-ArtifactOwner $file $item $PolicyPath $StoreRoot $DataRoot
+    if (!$replay) {
+        $record['state'] = 'closed'
+        $record['closedAt'] = [DateTime]::UtcNow.ToString('o')
+        $record['outcome'] = $Outcome
+        if ($ClosedBy) { $record['closedBy'] = $ClosedBy }
+        if ($project) { $record['closurePending'] = $true }
+        Write-VoidAgentJsonFile -Path $file.Path -Value $record -WhatIf:$false | Out-Null
+    }
+    if ($project) {
+        Write-ArtifactLedger $project ([pscustomobject]$record) 'closed' @{outcome=$Outcome;occurredAt=$record.closedAt}
+        $record.Remove('closurePending')
+        Write-VoidAgentJsonFile -Path $file.Path -Value $record -WhatIf:$false | Out-Null
+    }
     return [pscustomobject]@{ status = 'closed'; path = $item; record = $record }
 }
 
@@ -926,29 +933,44 @@ function Add-VoidAgentCleanupUse {
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$By,
         [Parameter(Mandatory = $true)][string]$Task,
-        [Parameter(Mandatory = $true)][string]$Purpose
+        [Parameter(Mandatory = $true)][string]$Purpose, [string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot
     )
     $ErrorActionPreference = 'Stop'
     $item = ConvertTo-PlanPath $Path
+    Assert-OutputPath $item
     if (-not [IO.Directory]::Exists($item)) { throw "Item '$item' does not exist." }
+    if ([IO.File]::Exists((Join-Path $item $script:ClaimName))) {
+        return [pscustomobject]@{ status = 'unavailable'; path = $item; message = 'A deletion claim exists; the item is being removed.' }
+    }
     $id = [Guid]::NewGuid().ToString('N')
     $usePath = Join-Path $item "vaw-use-$id.json"
     Write-NewJsonFile $usePath ([ordered]@{ by = $By; task = $Task; purpose = $Purpose; since = [DateTime]::UtcNow.ToString('o') })
-    # Write first, then look: a sweep that claimed the item earlier is seen here, and one that claims later sees this file.
+    # Check again after registration. A later claimant will see this use.
     if ([IO.File]::Exists((Join-Path $item $script:ClaimName))) {
         [IO.File]::Delete($usePath)
         return [pscustomobject]@{ status = 'unavailable'; path = $item; message = 'A deletion claim exists; the item is being removed.' }
     }
+    try {
+        $file = Read-CoordinationFile (Join-Path $item $script:RecordName)
+        $project = Get-ArtifactOwner $file $item $PolicyPath $StoreRoot $DataRoot
+        if ($project) { Write-ArtifactLedger $project $file.Value 'used' @{operationId=$id;uses=@(@{by=$By;task=$Task;purpose=$Purpose})} }
+    } catch { [IO.File]::Delete($usePath); throw }
     return [pscustomobject]@{ status = 'declared'; path = $item; useId = $id; file = $usePath }
 }
 
 function Remove-VoidAgentCleanupUse {
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$UseId)
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$UseId,
+        [string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot)
     $ErrorActionPreference = 'Stop'
     if ($UseId -cnotmatch '^[0-9a-f]{32}$') { throw "Invalid use ID '$UseId'." }
     $usePath = Join-Path (ConvertTo-PlanPath $Path) "vaw-use-$UseId.json"
     if (-not [IO.File]::Exists($usePath)) { throw "Use file '$usePath' does not exist." }
+    $item = ConvertTo-PlanPath $Path
+    Assert-OutputPath $usePath
+    $file = Read-CoordinationFile (Join-Path $item $script:RecordName)
+    $project = Get-ArtifactOwner $file $item $PolicyPath $StoreRoot $DataRoot
+    if ($project) { Write-ArtifactLedger $project $file.Value 'released' @{operationId=$UseId} }
     [IO.File]::Delete($usePath)
     return [pscustomobject]@{ status = 'released'; file = $usePath }
 }

@@ -42,15 +42,22 @@ public sealed partial class DataStore
     // A cold inventory check would reject a legitimate concurrent SQLite WAL.
     public static DataStore OpenDocuments(string directory, InstanceDefinition definition)
     {
-        var spec = definition.Checked();
-        if (spec.Kind == "global" || spec.Scopes.Length == 0)
+        if (definition.Scopes.Length == 0)
             throw new InvalidDataException("No local document namespaces.");
+        return OpenLocal(directory, definition);
+    }
+
+    private static DataStore OpenLocal(string directory, InstanceDefinition definition)
+    {
+        var spec = definition.Checked();
+        if (spec.Kind == "global")
+            throw new InvalidDataException("Local operations cannot target the machine router.");
         var folder = RecoveryFiles.Folder(directory);
         foreach (string suffix in new[] { "", "-shm", "-wal", "-journal" })
         {
             var file = new FileInfo(Path.Combine(folder, "main.sqlite" + suffix));
             if (file.LinkTarget != null || file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new InvalidDataException("Linked document database.");
+                throw new InvalidDataException("Linked local database.");
         }
         return new DataStore(folder, spec.Id, null, static db => new NekoSession(db), spec, false);
     }
@@ -114,6 +121,7 @@ public sealed partial class DataStore
         foreach (var s in spec.Scopes)
             db.Exec("INSERT INTO document_scopes VALUES($p0,$p1,$p2)", tx, s.Id, s.Repository, s.Root);
         InitializeBridge(db, tx, spec);
+        InitializeArtifactLedger(db, tx);
     }
 
     private static void ReplaceRoutes(SqliteConnection db, SqliteTransaction tx, InstanceDefinition spec)

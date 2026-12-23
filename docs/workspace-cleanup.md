@@ -1,21 +1,31 @@
 # Workspace cleanup
 
-`workspace-cleanup/2` implements
-[`void.workspace-cleanup/2`](../contracts/cleanup/workspace-cleanup-contract.md). Work
-output is temporary by default. A task registers its output when it creates it and
-closes it when it ends. Once it has stayed idle, the output leaves unless something
-keeps it. Older content leaves only where the owner adopts it explicitly.
+Use [workspace-cleanup/2](../contracts/cleanup/workspace-cleanup-contract.md)
+to register task output, protect readers and inspect what can be reclaimed.
+**General deletion by sweep is suspended.** The owner can separately authorize
+a producer to remove one successful build or publish item from a dedicated
+root. A report, a closed record or an expired timer grants no such permission.
 
-VAW owns the lifecycle, the guards, and the sweep. The owner's machine-local policy
-names the projects, their roots, the holds, and the adoptions. The core contains no
-project name, SDK location, or backup disk.
+Start with PowerShell 7 in a checkout. From an installed skill, use
+`../project-binding/scripts/workspace-cleanup.ps1` as the entry point.
 
-Every command is `scripts/workspace-cleanup.ps1 <action>` in a checkout, or
-`../project-binding/scripts/workspace-cleanup.ps1 <action>` from an installed skill.
-It prints JSON. `-PolicyPath`, `-StoreRoot`, and `-DataRoot` select a policy other
-than `cleanup-policy.json` under the platform data root.
+```powershell
+$entry = '.\scripts\workspace-cleanup.ps1'
+$selection = @{ PolicyPath = $policyFile }
+& $entry plan @selection
+```
+
+Set `$policyFile` to the owner's machine-local policy. To use the default
+`cleanup-policy.json` under the platform data root, set `$selection = @{}`.
+Keep the same selection, including any `StoreRoot` and `DataRoot` overrides,
+for the entire task. Commands print JSON. Inspect both the exit code and the
+returned status. A held item can produce exit code zero.
 
 ## Policy
+
+The owner controls the [version 2 policy](../schemas/platform/cleanup-policy-2.schema.json).
+This example enables typed build records and previews while granting no root
+permission to remove output.
 
 ```json
 {
@@ -23,299 +33,355 @@ than `cleanup-policy.json` under the platform data root.
   "contractId": "void.workspace-cleanup/2",
   "mode": "report",
   "projects": [
-    { "root": "C:/path/to/project", "workRoots": [".local/runs"], "reviewRoots": [".local"] }
+    {
+      "root": "C:/path/to/project",
+      "workRoots": [".local/runs"],
+      "reviewRoots": [".local"],
+      "releaseBuildOutputs": true,
+      "finishOutputRoots": []
+    }
   ],
-  "holds": [
-    { "path": "C:/path/to/project/.local/consumer", "reason": "Consumer project", "date": "2026-11-20" }
-  ],
+  "holds": [],
   "adopted": [],
   "thresholds": { "idleDays": 7, "keepDays": 30, "receiptDays": 90 }
 }
 ```
 
-The schema is
-[`cleanup-policy-2.schema.json`](../schemas/platform/cleanup-policy-2.schema.json).
+- Reserve each `workRoots` directory for registered output. Inventory older or
+  mixed content under `reviewRoots`. A review root can contain a work root.
+  The report counts the nested work root separately.
+- Specify roots relative to the project. Project roots must be disjoint, as
+  must work roots from one another and review roots from one another. Keep them
+  clear of Git metadata, worktrees, VAW data and the shared store. Cleanup
+  rejects the `Unmanaged` family and fails on an invalid policy.
+- An owner hold protects the absolute path, its descendants and any item
+  containing it. Only the owner changes policy, holds or adoptions.
+- Keep `mode` at `report`. `releaseBuildOutputs` defaults to false.
+  Setting it to true enables `-OutputKind`. For an explicitly authorized pilot,
+  the owner can set `"finishOutputRoots": [".local/runs"]` **before** creating
+  new items. Every entry must exactly match a dedicated work root in the same
+  project. Never grant the entire `.local` directory, a repository, an SDK,
+  a toolchain, a compiler, a worktree or a governance directory.
+- The grant must match at registration and completion. An empty list revokes
+  scoped permission. Adding a root later cannot enroll existing ungranted
+  items. Use a new registration for the next run.
 
-- **`mode`**: `report` or `delete`. It defaults to `report`, so a new policy removes
-  nothing.
-- **`workRoots`**: folders dedicated to new output that follows the protocol below.
-  Use a new, dedicated folder rather than an existing mixed one.
-- **`reviewRoots`**: folders that already hold older or mixed content. They are only
-  reported. A work root may lie inside a review root, and its report skips it.
-- **`holds`**: absolute paths the owner protects. A hold covers its path, everything
-  inside it, and every folder that contains it.
-- **`adopted`**: older folders the owner has reviewed and declared disposable.
+**Legacy compatibility.** A version 2 policy in `delete` mode with
+`releaseBuildOutputs` enabled and `finishOutputRoots` omitted can still remove
+a qualifying legacy typed item with `finish-output` **without `-Apply`**.
+Always use `-Preview` for inspection. A version 1 policy supports only the
+read-only version 1 plan, with `-Name` for owner-selected entries.
 
-No plan is produced when the policy is invalid. A policy is invalid when:
-- two work roots overlap, two review roots overlap, or a review root lies inside a
-  work root;
-- a root is its project root, or is, contains, or lies inside `.git`,
-  `.claude/worktrees`, the data root, or the shared store;
-- an adoption lies neither inside a review root nor directly in a work root;
-- two adoptions overlap, or an adoption contains a work root;
-- a project belongs to the `Unmanaged` family.
+### Optional local ledger
 
-A version 1 policy (`schemaVersion` 1) still gets the read-only version 1 plan, and
-`sweep` refuses it.
+To retain artifact history, the owner sets `ledgerInstallationId` on the
+project entry. Use the standalone installation ID or, for a workspace member,
+the workspace installation ID and the member's own project root. Follow
+[local artifact history](../tools/databases/README.md#local-artifact-history)
+to prepare the existing instance. An older instance may need an explicit
+offline `Update-Instance.ps1` before opting in. Recording events never creates
+or migrates a database.
+
+The writer checks membership and governance identity. The owner's local
+`.governance/databases/main.sqlite` stores `artifact_events`, with the latest
+event per artifact in `artifact_latest`. Registration, use, closure and removal
+events can include paths, task details and evidence references. Keep the
+policy, database, reports and receipts local. The global database receives no
+artifact rows.
+
+Keep the ledger selection stable until the operation ends. If an event write
+fails, inspect the directory, live record and receipt before retrying. A
+filesystem change may already have completed. The ledger records observations.
+Live checks decide whether an item can be removed.
+If a closed record has `closurePending`, restore access and repeat the same
+`close-item` with its original outcome. The retry preserves the first closure
+time and acknowledges the event without duplicating it.
 
 ## A task's output
 
-Before writing output, create the item:
+Before writing, choose an unused name directly under a declared work root.
+The following examples use `$runs` for its absolute path and `$taskId` for
+the current task.
 
 ```powershell
-.\scripts\workspace-cleanup.ps1 new-item -WorkRoot C:\path\to\project\.local\runs `
-  -ItemName release-0.4 -By claude -Task TASK-123 -Purpose 'Release build for the 0.4 SDK'
+$producer = @{ By = 'codex'; Task = $taskId }
+$run = & $entry new-item @selection @producer -WorkRoot $runs `
+  -ItemName $uniqueName -Purpose 'Run a disposable validation' | ConvertFrom-Json
+if ($LASTEXITCODE -or $run.status -ne 'created') { throw 'Registration failed' }
 ```
 
-This creates the folder and its `vaw-item.json` record (`by`, `task`, `purpose`,
-`createdAt`, `state: open`). Add `-AttemptId` when the shared store records the
-item's mounts and builds. Write output only inside the returned path. If the command
-fails, write no output there.
+Write scratch files only under `$run.path` after registration succeeds.
+Keep `vaw-item.json` intact. Its `artifactId` identifies the run independently
+of the folder name. Use `-Campaign` to group related runs, `-AttemptId` for a
+shared-store attempt and `-Dependencies` for an array of upstream artifact IDs.
 
-When the task no longer reads or writes the item, and no process it started still
-does, do two things:
-1. Promote what must last to its durable owner, or keep it with a marker.
-2. Close the item:
+**Protect each reader.** Dependency IDs record lineage. Before reading another
+task's output, or returning to a closed item, declare a live use. Keep it until
+every process using the item has stopped.
 
 ```powershell
-.\scripts\workspace-cleanup.ps1 close-item -Path <item> -Outcome succeeded
+$use = & $entry use @selection -Path $item -By claude -Task $consumerTask `
+  -Purpose 'Compare with the previous build' | ConvertFrom-Json
+if ($LASTEXITCODE -or $use.status -ne 'declared') { throw 'Item unavailable' }
+# After the consumer and its child processes have finished
+& $entry release @selection -Path $item -UseId $use.useId
 ```
 
-Closing is one-way and removes nothing. A task that needs a closed item again
-declares a use.
+`unavailable` means a deletion claim exists. Do not read or write the item.
+`release` ends only that use. Never remove another party's use file. An idle
+open record can be marked `interrupted`. It stays protected until its producer
+or the owner closes it. The owner can use `-ClosedBy owner` after review.
 
-A keep marker is a file `vaw-keep.json` inside the item:
+**Close ordinary work.** Save enduring results with their durable owner first.
+When the producer and its processes have stopped, run
+`close-item -Path <item> -Outcome succeeded|failed|cancelled` with the same
+selection. Closing is one-way and removes nothing. For immediate release of a
+typed item, follow the next section while the record is still open.
 
-```json
-{ "reason": "Keep for the consumer test", "by": "claude", "until": "2026-12-15" }
-```
-
-- **Duration:** without `until`, a marker lasts `keepDays` from its last write. An
-  agent's marker never lasts longer than that.
-- **Longer than `keepDays`:** a later date or `permanent` is the owner's decision.
-- **Invalid marker:** it keeps for `keepDays` and is reported.
-- **Nested marker:** a marker below the item's top keeps the whole item.
-
-A task that relies on another task's item declares a use first and releases it at
-the end:
-
-```powershell
-.\scripts\workspace-cleanup.ps1 use -Path <item> -By codex -Task TASK-124 -Purpose 'Reads the SDK'
-.\scripts\workspace-cleanup.ps1 release -Path <item> -UseId <useId>
-```
-
-`use` writes its own `vaw-use-<id>.json`, then looks for a deletion claim. The status
-`unavailable` (exit code 1) means a sweep is removing the item: do not use it.
-
-An open item whose last activity is older than `idleDays` is reported as
-interrupted. It stays in use until its responsible closes it, or the owner closes it
-on the responsible's behalf with `close-item -ClosedBy owner`.
+For a temporary exception, put `vaw-keep.json` inside the item with `reason`,
+`by` and an optional `until` date. Even a nested marker keeps the entire item.
+Without a date, or with an invalid marker, protection lasts `keepDays` from
+the marker's last write. This also caps an agent's keep. Only the owner may
+grant a longer date or `permanent`. Only the writer or the owner may shorten it.
 
 ## Build and publish intermediates
 
-Starting with VAW 0.13, a project can select `workspace-cleanup/2` and set `releaseBuildOutputs: true`
-on its project entry in a version 2 cleanup policy. The default is false.
-Use a dedicated work root for new, reproducible intermediates. Choose a durable
-location outside disposable roots for each package. The commands operate from
-the primary checkout, a CI checkout or another process that knows the task
-record. No surviving implementation worktree is required.
+Create a fresh record for each reproducible run. Choose one delivery intent.
 
-In this PowerShell 7 example the parent project owns the solution, the run
-directory and the versioned package destination. The example uses a policy
-already approved by its owner. Use a separate policy for a dedicated build root
-when other roots should stay in report mode.
+| Intent | Additional `new-item` arguments | Category |
+|---|---|---|
+| Compile check with no deliverable | `-OutputKind build -TemporaryOnly` | `Temporary` |
+| Build with a durable result | `-OutputKind build -FinalPath <destination>` | `Intermediate` |
+| Publish a file or complete directory | `-OutputKind publish -FinalPath <destination>` | `Intermediate` |
+
+For example, register a publish run using the selection and producer above.
 
 ```powershell
-$entry = 'path/to/project-binding/scripts/workspace-cleanup.ps1'
-$policy = @{PolicyPath=$policyFile}
-$owner = @{WorkRoot=$runs; By='codex'; Task=$taskId; Purpose='Package the Windows application'}
-$run = & $entry new-item @policy @owner -ItemName $uniqueName -OutputKind publish -FinalPath $deliverable | ConvertFrom-Json
-if ($LASTEXITCODE) { throw $run.message }
-
-dotnet publish $project -c Release --artifacts-path (Join-Path $run.path 'artifacts') -o $deliverable
-$outcome = if ($LASTEXITCODE -eq 0) { 'succeeded' } else { 'failed' }
-# Finish after all packaging, validation, local consumers and required uploads have returned.
-& $entry finish-output @policy -Path $run.path -OutputId $run.record.outputId -Outcome $outcome
+$run = & $entry new-item @selection @producer -WorkRoot $runs `
+  -ItemName $publishRunName -Purpose 'Validate a publish package' `
+  -OutputKind publish -FinalPath $deliverable | ConvertFrom-Json
+if ($LASTEXITCODE -or $run.status -ne 'created') { throw 'Registration failed' }
 ```
 
-For a compile check, use `-OutputKind build -TemporaryOnly` and direct
-`dotnet build --artifacts-path` to a subdirectory of the returned item. For a
-build with a deliverable, use `-OutputKind build -FinalPath <file-or-directory>`.
-Put the archive, or the entire runnable publish directory including its runtime
-files, at that destination. Use the project's normal packager or uploader.
-If the destination already existed before this run, obtain the expected SHA-256
-from this run's staged package or trusted manifest and pass it to
-`finish-output -ExpectedSha256`. `package-info -Path <staged-package>` returns
-the comparable digest for a file or a complete directory.
+Direct temporary build and staging paths into `$run.path`. Put the final
+package at `$deliverable` outside disposable roots, adopted trees and VAW
+storage. Finish validation, handoff and required uploads. Wait for all
+consumers to release their uses.
 
-A successful finish in delete mode verifies the package, records its digest,
-file count and size under `cleanup/receipts/output-<id>.json`, and releases this
-one registered item under the usual holds, use files and filesystem guards.
-The receipt records package verification. A `released` result confirms removal.
-After `held`, resolve the reported use or guard and retry with the same ID.
-`already_absent` identifies a previous verification and an absent directory.
-A failed or cancelled producer returns `retained` with its diagnostics available.
-Report mode returns `report_only` for a successful finish. Old output and ordinary
-`new-item` records keep their existing lifecycle.
+Save a separate, nonempty evidence file outside `.local`, work roots, adopted
+trees, VAW storage and the final package. Include the revision, configuration,
+reproduction steps and actual outcome. The producer is responsible for the
+quality of that evidence. VAW verifies the file's identity by digest.
+
+**Preview a successful run.** Supply the original producer, task, path and
+output ID. For a delivery, use the expected SHA-256 from this run's trusted
+manifest or its verified staging copy, even for a new destination. For a
+directory, `package-info` hashes the complete tree, including empty folders.
+For a `-TemporaryOnly` build omit the staging check and `ExpectedSha256`.
+
+```powershell
+$proof = & $entry package-info @selection -Path $stagedPackage | ConvertFrom-Json
+if ($LASTEXITCODE -or !$proof.sha256) { throw 'No verified staging digest' }
+$finish = @{
+  Path = $run.path
+  OutputId = $run.record.outputId
+  Outcome = 'succeeded'
+  EvidencePath = $evidenceFile
+  ExpectedSha256 = $proof.sha256
+}
+$preview = & $entry finish-output @selection @producer @finish -Preview | ConvertFrom-Json
+if ($LASTEXITCODE -or $preview.status -ne 'report_only') { throw 'Inspect output state' }
+$preview | Select-Object authorized, eligible, reasons
+```
+
+Preview checks live guards without claiming the item or writing proof. Scoped
+calls also simulate by default. Inspect `reasons` even when `authorized` is
+true. A preview reserves nothing. When the producer has a matching owner grant
+and the preview confirms eligibility, apply only to this item.
+
+```powershell
+if ($preview.authorized -and $preview.eligible) {
+    & $entry finish-output @selection @producer @finish -Apply
+}
+```
+
+Never combine `-Preview` and `-Apply`. The operation checks policy, producer,
+directory identity, live readers, holds, keeps, Git, links, delivery and evidence
+again. A qualifying run can finish immediately, without waiting for `idleDays`.
+
+| Result | Next action |
+|---|---|
+| `released` | The item was removed. Retain the durable package and evidence. |
+| `held` | Review reasons, uses and any receipt. A removal failure may leave a partial tree. |
+| `locked` | Another operation owns the lock. Wait and preview again. |
+| `already_absent` | A receipt exists and the path is absent. Check the receipt for completed removal. |
+| `error` | Stop. Investigate authority, identity or verification failures before retrying. |
+
+**Failure or cancellation.** Preserve the smallest reproducible case, any
+required exact binaries and durable instructions. A scoped finish with
+`-Apply` and a failed or cancelled outcome returns `retained`, records that
+outcome and leaves the item open. When done, use `close-item` with the same
+outcome. Review in seven days from the recorded failure or cancellation,
+or from closure if no earlier outcome was recorded. The date triggers no
+automatic action. Register a fresh item for the next attempt.
 
 ## Artifact retention plan for test fixtures
 
-Use a dedicated work root for disposable fixture outputs. Register each run's
-disposable output as a cleanup item before writing files. The task owner
-confirms that evidence is saved and validation and handoff are complete before
-closing the item.
-Store the evidence report and the logs or captures needed to support its
-conclusions in a durable location outside the disposable work root. Record
-the tested commit or source snapshot, build configuration, reproduction steps,
-and result.
+| Category | How to use it |
+|---|---|
+| `Temporary` | Default for disposable scratch. A typed compile check can use scoped finish. |
+| `Intermediate` | Regenerable output leading to a durable deliverable. Only typed output can finish immediately. |
+| `Incremental` | Supply `-Category Incremental -FixtureKey <stable-key>` with a fresh item name per round. Keep the fixture source, recipe and evidence history elsewhere. |
+| `Evidence`, `Recovery`, `Persistent` | Protected categories. Registration under `.local` is rejected. Use a durable root and preserve its ownership. |
 
-| Fixture | Purpose | Retention |
-|---|---|---|
-| Unnamed (atomic) | A quick check with a single objective. Use the run ID to identify its evidence and outputs. | After validation, save the evidence. The registered output, including the executable and DLLs, becomes eligible for cleanup under the project policy when its last consumer finishes. |
-| Named (incremental) | A fixture developed or validated across several rounds, such as Lumen Lab. Use a stable fixture name and a separate run ID for each round. | Keep the fixture project, build recipe, and evidence history for the next round. Keep only the latest useful build by default. Earlier builds become eligible for cleanup once comparison and reproduction no longer depend on them. |
-
-Promote an atomic fixture to a named fixture when the work needs multiple
-rounds. Link the existing run and evidence to the new fixture name. Record what
-the next round needs and what will close the fixture. At closure, save the final
-evidence. The remaining disposable executable and DLLs are eligible for cleanup
-after their last use under the project policy.
-
-Keep the smallest runnable package when the exact binary is required to
-reproduce a failure, compare builds, or complete an active handoff. Record the
-reason, package hashes, and the condition or date for reviewing that retention.
-Use the existing keep and use records for holds and active consumers.
-
-Start rollout in report mode. Confirm that a finished atomic run becomes
-eligible only after its evidence is saved and all consumers have finished.
-For a named fixture, confirm that a superseded build becomes eligible while
-the evidence and the build needed by the next round stay available. Enable
-deletion only in approved dedicated work roots after those checks. Inventory
-older mixed directories under review roots and adopt individual disposable
-outputs under the existing owner policy. Report the reason an item is eligible,
-held, or in use, along with the bytes that removal can reclaim.
+For a one-off validation, identify the evidence by run ID. When work spans
+rounds, use a stable fixture key and link the earlier evidence. The latest
+successful closed build per project and key stays protected, including ties.
+A failed rebuild cannot displace it. Older successful copies follow the
+ordinary idle period. Declare a use for an active comparison or a keep for a
+future comparison. Only incremental items accept `-FixtureKey`.
 
 ## Reports
 
-`plan` prints a report and writes nothing. `-OutFile` persists it on request. Each
-item has a path, a folder identity, a verdict, its reasons, its record fields, its
-last activity, and its file and byte counts.
+In the Control Center, open **Installations** → **Artifact report**. The
+[report viewer](../apps/Vaw.Setup/README.md#inspect-artifact-retention)
+shows all projects in the selected policy. Filter by project, task, campaign
+or agent, then select an item to inspect its readers and retention reasons.
+
+`plan` returns JSON without changing state. Explicit `plan -OutFile <path>`
+exports a new local file in an existing directory. Check `coverage` for missing
+roots before interpreting totals. `leaks` reports uncovered `.local` bytes,
+recent review items and loose files in work roots.
 
 | Verdict | Meaning |
 |---|---|
-| `held` | A hold covers the item, a folder above it, or a path inside it. The item is not entered. |
-| `kept` | A keep marker keeps it. |
-| `in-use` | Its record is open, or a task declared a use. `interrupted` flags an idle open item. |
-| `unregistered` | A work-root folder without a valid record. |
-| `review` | Content of a review root that is not adopted. |
-| `guarded` | A guard applies; see the reasons. |
-| `active` | It closed, was adopted, or changed less than `idleDays` ago. |
-| `expire` | A `delete`-mode sweep would remove it. |
+| `held` | An owner hold intersects the item. |
+| `kept` | An active keep marker protects the item. |
+| `in-use` | A producer is open or a consumer has declared a use. |
+| `unregistered` | A work-root folder lacks a valid record. |
+| `review` | Mixed or older content awaits owner review. |
+| `guarded` | A protection applies. Inspect `reasons`. |
+| `active` | The idle period is still running. |
+| `expire` | The item passed the ordinary age and protection checks for reporting. |
 
-These guard reasons can appear:
-- `git_repository`: a `.git` entry inside the item, listed with its dirty and ahead
-  state;
-- `git_tracked`: a file tracked by the project's Git;
-- `git_unavailable`: Git could not list the project's files;
-- `reparse_point`;
-- `unreadable`;
-- `path_unresolved` and `outside_root`;
-- `refused_target`;
-- `shared_link`: a file with more than one link, on a volume that cannot delete a
-  link without changing its attributes.
+Read `retentionStatus` alongside the verdict. It distinguishes `protected`,
+`retained` and `eligible` from `pending` claims and `removal_failed` attempts.
+`eligibleAt` uses the later of closure or adoption and last activity, plus
+`idleDays`. `reviewAt` marks a review, including time-limited keeps. A null
+date gives no deadline. Inspect `uses` and `reasons` for the current blockers.
 
-`unfinished_deletion` marks an item that still carries a deletion claim.
+Open typed items can show `finishEligible` and `finishReasons`. Eligibility
+can be null when the plan lacks producer inputs such as the evidence path.
+Run a targeted `-Preview` with the full inputs before deciding. Guards
+include Git repositories and tracked files,
+unavailable Git state, unresolved paths, directory replacement, unreadable
+content, junctions and other reparse points, and unsafe hard links. Preserve
+these protections.
 
-`totals` gives counts and bytes per verdict, guard reasons, and
-`reclaimableExpireBytes`. `leaks` lists three things: bytes under each project's
-`.local` that no root covers, review items created within `idleDays`, and loose
-files in work roots. Each of them usually means output written outside a work root.
-`adoptedEntries` gives each adoption's status:
+`totals` groups counts and logical bytes by verdict and includes guard counts
+and `reclaimableExpireBytes`. `logicalBytes` counts file lengths.
+`reclaimableBytes` counts a multiply linked file once only when the item
+contains all its links. Actual free space can differ.
 
-| Status | Meaning |
-|---|---|
-| `applies` | The folder has the recorded identity. |
-| `mismatch` | Another folder occupies the path, such as one recreated after removal. |
-| `has_record` | The folder now carries an item record. |
-| `done` | The folder no longer exists. |
+### Project budgets
+
+Set optional `budgetBytes` on a project to measure logical bytes across its
+work roots. Inspect `budgets` for `limitBytes`, `logicalBytes`, `level`,
+`partial` and `blockNew`. Levels reach `warning` at 80%, `critical` at 95% and
+`exceeded` at 100%. A partial scan can give `unknown`. Without a limit the
+level is `unlimited`.
+
+`blockAtBudget` defaults to false and requires a limit when enabled. It blocks
+new disposable registrations if the budget is exhausted or the scan is
+incomplete. Writers already running can continue. Admission reserves no space
+for future writes and never removes an item.
 
 ## Sweep
 
-`sweep` builds the same report and writes a receipt to `cleanup/receipts/<sweepId>.json`
-under the data root. Each run removes receipts older than `receiptDays`.
+In `report` mode, `sweep` returns `sweepDeletionSuspended: true`,
+`sweepOutcome: reported` per item and a null `receiptPath`. It takes no
+removal lock, writes no receipt, prunes nothing and never resumes a claim.
+In `delete` mode the general sweep refuses to run during stabilization.
+Use `plan` to inspect candidates under either mode.
 
-**In `report` mode** it removes nothing, and it does not continue an unfinished
-deletion.
+### Interrupted release and receipt maintenance
 
-**In `delete` mode** it first takes `cleanup/sweep.lock`. A second sweep that cannot
-take the lock prints `locked`, exits with 1, and deletes nothing. Before each item it
-rereads the policy, so a change to `mode`, the roots, the holds, or the adoptions
-applies from the next item on. For each `expire` item, it:
-1. Creates `vaw-delete-claim.json` with the sweep, policy hash, path, and folder
-   identity.
-2. Rechecks the item, and drops the claim if anything changed.
-3. Deletes the content except the item's `vaw-` files.
-4. Checks for a new use file or an active marker.
-5. Removes an expired marker, the record, the claim, and the folder.
+`finish-output` saves verification at `cleanup/receipts/output-<id>.json`
+under the selected data root before removal. It records `pending` first,
+then `removed` with `completedAt` on success or `removal_failed` if removal
+stops. A verification timestamp alone cannot prove completion.
 
-Deletion never follows a reparse point and never changes an attribute. A link to a
-shared-store blob therefore disappears while the blob stays read-only.
+Preserve any claim and receipt. For an interrupted typed operation, preview
+and retry the same finish with its original inputs under current authority.
+The directory, delivery, evidence and receipt must still match. Never recreate
+a folder, edit a claim or remove a reader to force a retry. Recovery completes
+the operation and cannot restore files already removed.
 
-**Each item gets an outcome**, `sweepOutcome`, in the report and the receipt:
+If a confirmed `removed` receipt still has `ledgerPending` and the original
+path remains absent, the producer can repeat the same `finish-output -Apply`
+after restoring ledger access. This retries the pending event for that
+installation. Check the receipt again after `already_absent`.
 
-| Outcome | Meaning |
-|---|---|
-| `removed` | The sweep removed the item. |
-| `resumed` | The sweep finished an interrupted deletion. |
-| `skipped` | The item no longer qualified when the sweep reached it. |
-| `stopped` | Something blocked the deletion, with the reason. |
-
-A claim is resumed only when its path and identity still match the folder and
-nothing blocks the item. A use file is never deleted.
-
-The owner can run the sweep by hand or install a daily scheduled task that runs
-`pwsh -NoProfile -File <installation>\scripts\workspace-cleanup.ps1 sweep`. Keep the
-policy in `report` mode until the reports match expectations.
+Run `prune-receipts` to preview candidate IDs. Only the owner or an explicitly
+delegated operator may run `prune-receipts -Apply` separately. Completion and
+last modification must both be older than `receiptDays`. Eligible receipts
+include recognized completed historical report sweeps and verified `removed`
+outputs whose original path is still absent. Preserve pending, failed,
+ambiguous and unknown receipts, including unsynchronized ledger events,
+regardless of age.
 
 ## Adopting legacy content
 
-1. **Declare review roots.** Declare the existing folders as review roots, for
-   example a project's whole `.local`, and run `plan`.
-2. **Hold what stays.** Add holds for what must stay: SDKs not yet promoted,
-   consumer projects, and unique code.
-3. **Note the identity.** For each folder to remove, take its identity from the
-   report, or from `identity -Path <folder>` for a folder below a review item.
-4. **Add the adoption.** Add an `adopted` entry with that path, identity, a reason,
-   and the date.
-5. **Let the sweep remove it.** No sooner than `idleDays` after that date, a
-   `delete`-mode sweep removes the folder under the same guards. The entry is then
-   consumed: the report shows `done` and later `mismatch` for any folder recreated
-   there. Remove it from the policy at any time.
+1. Inventory mixed directories under `reviewRoots`. Hold what must stay.
+2. The owner can review an exact disposable subfolder under a review root
+   or an unregistered direct child of a work root. Obtain its identity from
+   `plan` or `identity -Path <folder>`.
+3. Record its absolute path, identity, reason and date in `adopted`. Keep
+   adoptions disjoint and exclude anything containing a work root.
+4. Inspect `adoptedEntries`. `applies` means the identity matches, `mismatch`
+   means another folder occupies that path, `has_record` indicates an item
+   record and `done` means the folder is absent. Retire obsolete entries.
 
-To keep part of an older folder, adopt only its disposable subfolders and leave the
-rest under review.
+Adoption changes reporting only. It cannot grant scoped finish, trigger
+deletion or transfer to a replacement at the same path.
 
 ## Cost
 
-A scheduled sweep spends no agent tokens. Its time grows with the files it reads:
-- **Review roots:** a review root of a few hundred thousand files takes minutes,
-  because the scan opens each file once to read its identity and link count.
-- **Work roots:** a week of output takes seconds.
-- **When the backlog is gone:** once the owner has adopted and removed the legacy
-  content, drop the review roots from the policy to keep each run short.
-
-On the agent side, a task pays for two small commands, `new-item` and `close-item`,
-plus `use` and `release` when it relies on another task's output.
+Inventory time depends on file count, storage speed, link checks and Git
+queries. Reported budgets reuse the inventory. A hard budget also scans work
+roots when admitting a new disposable item. Package verification reads file contents
+and can repeat during guarded completion. Use a targeted preview for one
+producer. Reserve broad review roots for inventories that still need them.
+A local script runs without an agent. Sending its full output to an agent
+adds context cost, so summarize totals and relevant blockers.
 
 ## Limits
 
-- **Windows only.** Deletion that preserves attributes needs Windows 10 version 1809
-  or later on NTFS.
-- **Local volumes only.** Use files and claims rely on a new file being visible at
-  once to every process on the machine, so work roots on network shares are not
-  supported.
-- **Procedure, not enforcement.** A process that writes or reads without a record or
-  a use file is neither seen nor protected.
-- **The shared store is out of scope.** Its entries, blobs, and leftovers are not
-  removed.
-- **Pending decisions stay pending.** Interrupted items, old use files, and stopped
-  deletions wait for their writer or the owner. Nothing resolves them automatically.
+- Use local Windows volumes. Attribute-preserving removal of hard links
+  requires Windows 10 version 1809 or newer on NTFS.
+- Coordination depends on participating writers and readers. Undeclared
+  readers have no use-file protection. Producer fields do not authenticate
+  the caller.
+- Project source, owner data, worktrees, branches, remotes, the shared store,
+  SDKs and compilers remain outside automatic cleanup. No action here
+  authorizes changes to those assets.
+
+## Isolated retention review
+
+The Block 8 rehearsal used the working tree based on `722b1bc` on Windows
+with PowerShell 7.6.9, NTFS, Git and the Release desktop build. Use synthetic
+directories and registrations. Keep the generated instances and their
+reports off the remote.
+
+| Check | Result and boundary |
+|---|---|
+| [Read-only plans](../tests/WorkspaceCleanupV2.Tests.ps1) and [legacy policies](../tests/WorkspaceCleanup.Tests.ps1) | Before and after snapshots matched. A delete sweep was refused even with a competing lock. |
+| [Typed output](../tests/BuildOutput.Tests.ps1) | Built and published a disposable .NET program and exercised both installed adapter fixtures. The final package survived. |
+| [Retention and recovery](../tests/ArtifactRetention.Tests.ps1) | The fixture held a file open to interrupt removal. The claim and an aged receipt survived reporting and explicit pruning. Changed proof, a replacement directory, a junction, tracked files, revoked authority and an active reader prevented release. Recovery succeeded with the matching inputs. |
+| [Local history](../tests/InstanceScripts.Tests.ps1) and [event replay](../tests/fixtures/ArtifactLedger.ps1) | A member wrote to its workspace database. A missing writer left closure pending. Restoring it preserved the close time. Repeating the terminal acknowledgement produced one removal event. Global and sibling writes were rejected. |
+| [Artifact report](../apps/Vaw.Setup.Tests/artifact-report-smoke.ps1) | The offscreen WPF test exercised grouping, compact layout, review dates, budget alerts and JSON fallback. Manual visual acceptance remains separate. |
+
+The rehearsal measured behavior on disposable data. It provided no production
+space estimate or token measurement. The next decision is whether to select
+one live root. No rehearsal result grants a live project permission to release
+outputs, change a policy or prune receipts.

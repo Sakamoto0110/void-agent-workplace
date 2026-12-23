@@ -49,6 +49,52 @@ try {
         throw 'Generated stores or journals visible to Git.'
     }
     'PASS private provisioning, cold reader protection, recovery and explicit destructive lifecycle'
+
+    # Two independent owners, including a workspace with a member that has
+    # no documentation namespace. Generate every registration inside this fixture.
+    $team = Join-Path $base 'team'
+    $member = Join-Path $team 'member'
+    $solo = Join-Path $base 'solo'
+    $catalog = @{schemaVersion=1; activations=@{}}
+    foreach ($folder in $team,$member,$solo) {
+        $id = [IO.Path]::GetFileName($folder)
+        $kind = if ($folder -eq $team) { 'workspace' } else { 'project' }
+        $gov = Join-Path $folder '.governance'
+        [void][IO.Directory]::CreateDirectory("$gov/state")
+        $identity = @{schemaVersion=1; id=$id; profileId=$id; infrastructureRoot=$runtime}
+        $state = @{schemaVersion=1; id=$id; type=$kind; infrastructureRoot=$runtime}
+        if ($kind -eq 'project') {
+            $state.projectPath=$folder
+            [IO.File]::WriteAllText("$gov/profile.json",($identity | ConvertTo-Json))
+        } else { $state.workplacePath=$folder }
+        $proof = @{id=$id; governanceId=[guid]::NewGuid().ToString('N')}
+        $activation = "$gov/state/activation.json"
+        [IO.File]::WriteAllText($activation, ($state | ConvertTo-Json))
+        [IO.File]::WriteAllText("$gov/state/governance-origin.json", ($proof | ConvertTo-Json))
+        $catalog.activations[$id] = @{governanceId=$proof.governanceId; type=$kind; activationPath=$activation}
+    }
+    $catalog.activations.member.workspaceId='team'
+    [void][IO.Directory]::CreateDirectory("$runtime/registry")
+    [IO.File]::WriteAllText("$runtime/registry/activations.json", ($catalog | ConvertTo-Json -Depth 6))
+    $params.InstallationId = 'team'
+    $null = & "$tools/New-Instance.ps1" @params
+    $event = [ordered]@{artifactId=[guid]::NewGuid().ToString('N'); event='registered'
+        path=(Join-Path $member 'generated/item'); category='Intermediate'; folderIdentity='fixture'
+        by='producer'; task='compile'; purpose='test'; operationId='run'; dependencies=@('sample')}
+    $persist = Join-Path $tools 'Write-ArtifactEvent.ps1'
+    $first = & $persist @params -ProjectRoot $member -ArtifactEvent $event
+    $event = @{ } + $event
+    $again = & $persist @params -ProjectRoot $member -ArtifactEvent $event
+    if (!$first.result.inserted -or $again.result.inserted -or $first.result.eventId -cne $again.result.eventId -or
+        (Test-Path "$member/.governance/databases")) { throw 'Unexpected local event replay or routing.' }
+    Denied { & $persist @params -ProjectRoot $solo -ArtifactEvent $event }
+    $params.InstallationId = 'global'
+    Denied { & $persist @params -ProjectRoot $member -ArtifactEvent $event }
+    $params.InstallationId = 'solo'
+    Denied { & $persist @params -ProjectRoot $solo -ArtifactEvent $event }
+    if (Test-Path "$solo/.governance/databases") { throw 'Artifact writer created an instance.' }
+    'PASS local workspace artifact route, replay, missing owner, global and sibling isolation'
+    & "$PSScriptRoot/fixtures/ArtifactLedger.ps1" -RuntimeRoot $runtime -Workspace $team -Member $member
 } finally {
     $root = Get-Item -LiteralPath $base -Force
     if ($root.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and

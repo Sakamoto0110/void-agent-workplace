@@ -14,11 +14,19 @@ try
 {
     var request = JsonSerializer.Deserialize<Request>(Console.In.ReadToEnd(), json)
         ?? throw new InvalidDataException("Expected a resolved instance plan on stdin.");
-    var (action, directory, definition, backup, confirmation, preview, review, query) = request;
+    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact) = request;
     if ((action is "index" or "find") != (review != null) || (action == "find") != (query != null))
         throw new InvalidDataException("Document operations require a review. Only find accepts a query.");
     object result;
-    if (review != null)
+    if (action == "artifact")
+    {
+        if (project == null || artifact == null || preview || confirmation != null || backup != null)
+            throw new InvalidDataException("Expected an artifact event and registered project.");
+        result = DataStore.RecordArtifact(directory, definition, project, artifact.Value);
+    }
+    else if (project != null || artifact != null)
+        throw new InvalidDataException("Unexpected artifact arguments.");
+    else if (review != null)
     {
         if (preview || confirmation != null || backup != null)
             throw new InvalidDataException("Unexpected document arguments.");
@@ -47,4 +55,4 @@ catch (Exception error)
 
 internal sealed record Request(string Action, string Directory, InstanceDefinition Definition,
     string? Backup = null, string? Confirmation = null, bool Preview = false,
-    string? Review = null, string? Query = null);
+    string? Review = null, string? Query = null, ArtifactProject? Project = null, JsonElement? Artifact = null);

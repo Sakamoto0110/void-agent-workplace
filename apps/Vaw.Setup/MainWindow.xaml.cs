@@ -1136,7 +1136,9 @@ public partial class MainWindow : Window
         await RunAsync(async () =>
         {
             var result = await Client.RequestAsync("artifacts", new { id = item.Id, path = item.Root, policy });
-            Dialogs.Report(this, item.Id + " · artifact report", result.Format());
+            var report = await Task.Run(() => ArtifactReport.Read(result));
+            if (report is null) Dialogs.Report(this, "Artifact report · JSON", result.Format());
+            else new ArtifactReportWindow(report) { Owner = this }.ShowDialog();
         }, loading: true);
     }
 

@@ -2,7 +2,7 @@
 
 [Product roadmap](ROADMAP.md) · [Planning contract](../contracts/documentation/planning-and-closure.md)
 
-Follow the [seven blocks and review pauses](ROADMAP.md#review-pauses).
+Follow the [blocks and review pauses](ROADMAP.md#review-pauses).
 Task IDs are stable references. The [context review](context-reinjection.md#evidence-and-limits)
 records the Block 5 checks on retained context. Keep the inspection build opt-in.
 Use disposable copies for qualification. The owner authorized the separate
@@ -465,5 +465,97 @@ their canonical sources and keep history opt-in.
 document counts, exclusions, duplicate projections and missing references.
 Prove a member edit only updates authorized results. Verify a rollback
 without writing to a live project.
+
+**Child report:** none
+
+## Explain retention decisions
+
+**Work ID:** VAW-T19
+
+**Parent:** [Artifact retention](ROADMAP.md#artifact-retention)
+
+**Status:** completed
+
+**Evidence:** The [retention review](workspace-cleanup.md#isolated-retention-review)
+confirmed that plans, report sweeps and explicit finish previews left the
+fixture intact. Only the old terminal receipt qualified for pruning.
+
+Make plan, report sweep and completion preview read-only. Show protection,
+time retention, eligibility, consumers, review dates, logical bytes and
+reclaimable bytes. Separate receipt maintenance from inspection.
+
+**Acceptance:** A before/after comparison shows no writes. Pending and
+ambiguous receipts survive explicit pruning even after the default 90 days.
+
+**Child report:** none
+
+## Release verified intermediates
+
+**Work ID:** VAW-T20
+
+**Parent:** [Artifact retention](ROADMAP.md#artifact-retention)
+
+**Status:** completed
+
+**Evidence:** The [typed output rehearsal](workspace-cleanup.md#isolated-retention-review)
+kept the delivery and separate evidence. Consumers, mismatched project
+or directory identities and changed proofs blocked release. Failure and
+cancellation remained protected before and after closure.
+
+Classify new outputs before generation. Require an explicit project and
+dedicated-root grant, producer confirmation, success, saved evidence and
+temporary-only intent or a verified delivery digest. Recheck ownership,
+identity, Git, links, consumers, keeps, holds and proofs under the claim.
+
+**Acceptance:** A new eligible item can be released and safely resumed.
+Changing policy cannot enroll existing outputs. Failed and cancelled work
+is reviewed after seven days. Open work never expires. Preserve the seven-day
+idle and 30-day agent keep defaults. Keep the global sweep suspended.
+
+**Child report:** none
+
+## Account for project storage
+
+**Work ID:** VAW-T21
+
+**Parent:** [Artifact retention](ROADMAP.md#artifact-retention)
+
+**Status:** completed
+
+**Evidence:** The [storage rehearsal](workspace-cleanup.md#isolated-retention-review)
+covered budget thresholds, blocked admission, local history and acknowledgement
+replay. The offscreen WPF report grouped output without a write operation.
+
+Show project budgets and usage by campaign, task and agent. Record identity,
+classification, dependencies, consumer activity and release history in the
+owning local database. Keep existing policies usable without a database.
+
+**Acceptance:** Progressive warnings and an optional admission limit never
+remove data. Workspace members remain distinguishable and no artifact details
+enter global storage. Review the report through Control Center.
+
+**Child report:** none
+
+## Rehearse retention and recovery
+
+**Work ID:** VAW-T22
+
+**Parent:** [Artifact retention](ROADMAP.md#artifact-retention)
+
+**Status:** completed
+
+**Evidence:** The [isolated retention review](workspace-cleanup.md#isolated-retention-review)
+passed 157 retention, 74 build output and 162 cleanup assertions plus the
+local database and offscreen UI checks. The [single-root pilot](ROADMAP.md#artifact-retention)
+subsequently passed under separate authorization. Wider adoption remains
+a separate owner decision.
+
+Use synthetic roots and local instances. Exercise success, cancellation,
+failure, a concurrent reader, a junction, replacement, changed policy, Git
+protection, digest mismatch and interruption with an old receipt.
+
+**Acceptance:** Verify recovery against the original identity and evidence.
+Report limits before a separately authorized pilot on one dedicated root.
+Leave active policies, adapters, user data and the global hold unchanged.
 
 **Child report:** none

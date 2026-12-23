@@ -56,6 +56,7 @@ public sealed partial class DataStore
         {
             StorageSchema.Verify(db, null, 2);
             VerifyBridge(db, spec);
+            VerifyArtifactLedger(db, spec);
             if (db.Value("SELECT 1 FROM events WHERE installation<>$p0 LIMIT 1", null, spec.Id) != null)
                 throw new InvalidDataException("Foreign event in local instance.");
             if (db.Value("SELECT name FROM sqlite_schema WHERE name='doc_inventory'") != null)
@@ -95,7 +96,7 @@ public sealed partial class DataStore
 
     // Only the lifecycle service calls this on its private candidate. No
     // automatic rebuild, ownership adoption or dropping damaged source tables.
-    internal static void UpgradeManaged(string directory, InstanceDefinition definition)
+    internal static void UpgradeManaged(string directory, InstanceDefinition definition, bool updating)
     {
         var spec = definition.Checked();
         string folder = RecoveryFiles.Folder(directory);
@@ -123,8 +124,10 @@ public sealed partial class DataStore
                 BindManaged(db, tx, spec);
             }
             else if (spec.Kind == "global") ReplaceRoutes(db, tx, spec);
-            db.Exec("CREATE INDEX IF NOT EXISTS managed_events_time ON events(installation,processed_at); REINDEX;", tx);
-            if (db.Value("SELECT name FROM sqlite_schema WHERE name='doc_search'", tx) != null)
+            else if (updating && !HasArtifactLedger(db, tx)) InitializeArtifactLedger(db, tx);
+            if (!updating || legacy || spec.Kind == "global")
+                db.Exec("CREATE INDEX IF NOT EXISTS managed_events_time ON events(installation,processed_at); REINDEX;", tx);
+            if ((!updating || legacy) && db.Value("SELECT name FROM sqlite_schema WHERE name='doc_search'", tx) != null)
                 db.Exec("""
                     DELETE FROM doc_search;
                     INSERT INTO doc_search(rowid,heading,body,symbol) SELECT id,heading,body,symbol FROM doc_passage;

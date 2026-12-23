@@ -226,7 +226,7 @@ function Resolve-Installation {
         return $match[0]
     }
     if ((Get-Command Resolve-VoidAgentScope -ErrorAction SilentlyContinue) -and
-        ($request.operation -in 'review-configuration','update','policy','inventory','deployment-view' -or $request.verb -eq 'check')) {
+        ($request.operation -in 'review-configuration','update','policy','inventory','artifacts','deployment-view' -or $request.verb -eq 'check')) {
         return Resolve-VoidAgentScope -InfrastructureRoot $runtime -Id $request.id -Path $request.path
     }
     $target = Get-VoidAgentLocalActivation -InfrastructureRoot $runtime -Id $request.id

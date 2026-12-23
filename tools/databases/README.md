@@ -19,7 +19,7 @@ The private registry and Bridge mapping retain paths on this machine.
 | Owner | Main store | Permitted records |
 | --- | --- | --- |
 | Machine | `databases/main.sqlite` | Registration and governance IDs, membership, high-severity infrastructure codes, Bridge lifecycle event IDs, times and actions |
-| Workspace or standalone project | `.governance/databases/main.sqlite` | Message queue and history, local settings, catalogs, validation records, documents, retrieval index and local diagnostics |
+| Workspace or standalone project | `.governance/databases/main.sqlite` | Message queue and history, local settings, catalogs, validation records, documents, retrieval index, artifact history and local diagnostics |
 
 Instance schema 3 binds one owner to zero or more documentation namespaces.
 Each namespace has an ID, repository and absolute checkout root. Five
@@ -67,7 +67,7 @@ connections cleanly. Never remove sidecars to pass a check.
 | Script | Operation |
 | --- | --- |
 | `Test-Instance.ps1` | Check schema, bindings, integrity, foreign keys, ordered slots and projection consistency. |
-| `Update-Instance.ps1` | Upgrade a verified local v1 or v2 instance on a copy, or refresh the global registry projection. Refuse an ownerless laboratory image. |
+| `Update-Instance.ps1` | Upgrade a verified local v1 or v2 instance, add the artifact ledger to an older local v3 instance on a copy, or refresh the global registry projection. Refuse an ownerless laboratory image. |
 | `Repair-Instance.ps1` | Rebuild indexes and the FTS projection from intact passages in a v3 candidate. Corrupt primary data requires a backup or a separate destructive decision. |
 | `Backup-Instance.ps1` | Capture the cold primary and all slots into a new private directory with a digest manifest. |
 | `Restore-Instance.ps1` | Verify the backup, current binding and target. Require explicit confirmation to replace an existing instance. |
@@ -120,6 +120,30 @@ After a completed release, verification or rollback needs the original
 operation and a fresh `-MaintenanceId`. Any subsequent writes block a
 blind rollback. A return to RC1 also requires its compatible binaries.
 Do not point an integrated client at a legacy backup.
+
+## Local artifact history
+
+New local instances include the `artifact_events` ledger. An existing v3
+instance without this extension still passes normal checks. Before opting in
+to artifact history, build the current management tool and run
+`Update-Instance.ps1` for the top-level owner during offline maintenance.
+Recording an event never creates or migrates an instance.
+
+The [cleanup workflow](../../docs/workspace-cleanup.md) calls
+[`Write-ArtifactEvent.ps1`](Write-ArtifactEvent.ps1) with the installation
+ID, the registered project root, and an event. A member uses its workspace
+installation ID and its own root. The script checks membership and the
+governance identity under the normal online reader lease. The machine router
+rejects these events.
+
+Each row binds an artifact ID to its project, governance ID, category, path
+and folder identity. The local `details` JSON retains producer, task, purpose
+and any operation, dependency, usage, retention or recovery metadata supplied
+by cleanup. The `artifact_latest` view shows the most recently recorded event
+per artifact. Replaying the same event preserves the original sequence number.
+Use a stable operation ID or timestamp to distinguish separate occurrences.
+The ledger records observations and outcomes. Only the live cleanup checks
+can authorize a removal.
 
 ## Reviewed documentation
 

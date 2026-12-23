@@ -15,9 +15,8 @@ internal sealed class VawClient(string runtime, string powershell)
     {
         var request = properties is null ? new JsonObject() : JsonSerializer.SerializeToNode(properties)!.AsObject();
         request["operation"] = operation;
-        // Refresh is a pure read. Polling the deployment journal must not create
-        // new activity entries or rewrite local settings.
-        if (operation == "deployment-view") return await ExecuteAsync(request);
+        // Read-only inspection must not append a local activity event.
+        if (operation is "deployment-view" or "artifacts") return await ExecuteAsync(request);
         string label = operation switch
         {
             "lifecycle" => request.Str("verb"),

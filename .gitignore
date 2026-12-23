@@ -13,6 +13,10 @@ TestResults/
 /database-reviews/
 /apps/Vaw.Instances/bin/
 /apps/Vaw.Instances/obj/
+/apps/Vaw.Data/bin/
+/apps/Vaw.Data/obj/
+/tests/DataLab/bin/
+/tests/DataLab/obj/
 **/.vaw-data-*/
 /.governance/databases/
 *.sqlite

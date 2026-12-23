@@ -308,11 +308,12 @@ The `workspace-cleanup` capability decides what may leave a machine, under
 root with `workspace-cleanup.ps1 new-item`, which writes a small record, and closes it
 with `close-item` when the task ends. Another task that relies on the item declares a
 use with `use` and releases it with `release`. `plan` reports each item's verdict and
-reasons and writes nothing. `sweep` writes a receipt and, only when the owner's policy
-sets `mode` to `delete`, removes closed items that stayed idle and folders the owner
-adopted. One sweep runs at a time, and each deletion leaves a claim until it ends.
-Holds, keep markers, declared uses, Git content, reparse points, and shared links
-block removal. Older content sits in review roots and leaves only by adoption.
+reasons and writes nothing. A report-mode `sweep` is also read-only. General
+deletion remains suspended. An owner can separately allow a task to release
+verified intermediates under a dedicated project root with `finish-output`.
+Claims and receipts support recovery under the same filesystem guards. Explicit
+maintenance preserves unresolved receipts. Optional history stays in the owning
+local database. Storage budgets never initiate deletion.
 
 Version 1 policies still get the read-only plan of `void.workspace-cleanup/1`, which
 reports attempts, store leftovers, unused blobs, registered build trees, and named

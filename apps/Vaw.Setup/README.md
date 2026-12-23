@@ -179,6 +179,19 @@ preview-only. An inspection-only runtime cannot perform either operation.
 Git inventory and artifact cleanup-policy plans are read-only.
 Worktrees and branches are displayed in report mode.
 
+### Inspect artifact retention
+
+Open **Installations** → **Artifact report** and choose an existing cleanup
+policy. The report covers all projects in that policy. Projects with budget
+alerts appear first. Select a project, task, campaign or agent to compare its
+items by logical size. Select an item to see its active consumers, dependencies,
+retention reasons and any scheduled eligibility or review date.
+
+Reclaimable size estimates the space released if the item were removed,
+including items currently protected. A successful finish preview grants no
+permission to delete. **JSON** shows the complete plan, including missing roots
+and unregistered content. Older plans open directly as JSON.
+
 ### Uninstall a workspace
 
 Open **Installations**, select the workspace and review its project list. Confirm

@@ -79,7 +79,7 @@ namespace VoidAgent {
 
 function Get-Prop {
     param($Object, [string]$Name, $Default = $null)
-    if ($null -ne $Object -and $Object.PSObject.Properties.Name -contains $Name) { return $Object.$Name }
+    if ($null -ne $Object -and $null -ne $Object.PSObject.Properties[$Name]) { return $Object.$Name }
     return $Default
 }
 
@@ -1047,11 +1047,12 @@ function Get-VoidAgentCleanupPlan {
 }
 
 . (Join-Path $PSScriptRoot 'WorkRoots.ps1')
+. (Join-Path $PSScriptRoot 'Retention.ps1')
 . (Join-Path $PSScriptRoot 'BuildOutputs.ps1')
 
 Export-ModuleMember -Function @(
     'Get-VoidAgentCleanupPlan', 'Get-VoidAgentCleanupPolicyVersion', 'Get-VoidAgentCleanupReport',
     'Invoke-VoidAgentCleanupSweep', 'New-VoidAgentCleanupItem', 'Close-VoidAgentCleanupItem',
-    'Complete-VoidAgentBuildOutput', 'Get-VoidAgentPackageProof',
+    'Complete-VoidAgentBuildOutput', 'Get-VoidAgentPackageProof', 'Invoke-VoidAgentReceiptMaintenance',
     'Add-VoidAgentCleanupUse', 'Remove-VoidAgentCleanupUse', 'Get-VoidAgentCleanupIdentity'
 )

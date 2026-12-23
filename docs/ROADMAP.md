@@ -54,6 +54,7 @@ review. An incomplete result stays open with its evidence.
 | 4 · Search and inspection | [T06 indexing](TODO.md#index-authorized-project-documents), [T08 exact and full-text search](TODO.md#find-technical-terms-and-decisions), [T07 application views](TODO.md#browse-and-export-from-the-main-application) | Inspect a VAW result in the application. Review wrong revisions, missed identifiers, bilingual queries and access changes before adding RAG. |
 | 5 · Context and handoffs | [T09 retrieval](TODO.md#retrieve-context-on-demand), [T10 policy review](TODO.md#review-the-documentation-policy) and [T11 handoffs](TODO.md#measure-agent-handoffs) | A person completes a VAW task and both agents resume it in existing conversations. Compare correctness, tokens, time and unresolved claims. Decide whether the policy is ready for other projects. |
 | 7 · Documentation migration | [T15 inventory](TODO.md#reconcile-the-vaw-inventory), [T16 first index](TODO.md#initialize-the-vaw-index), [T17 document changes](TODO.md#verify-the-document-workflow), [T18 workspace rehearsal](TODO.md#rehearse-workspace-migration) | Verify coverage, stale results, retrieval and handoffs against the current VAW sources. Review one existing workspace on a copy before adoption. |
+| 8 · Artifact retention | [T19 reporting](TODO.md#explain-retention-decisions), [T20 completion](TODO.md#release-verified-intermediates), [T21 accounting](TODO.md#account-for-project-storage), [T22 qualification](TODO.md#rehearse-retention-and-recovery) | Review the synthetic interruption, recovery, isolation and storage results before authorizing a single dedicated root. The global deletion hold stays in force. |
 
 Use an isolated VAW copy first. For installation tests, create a disposable
 four-repository workspace and a standalone project with a repository of the
@@ -320,3 +321,50 @@ on an isolated workspace with existing documentation. Report stale routes,
 duplicates, missing coverage and measured cost. Keep live installations intact.
 
 **Child report:** VAW-CR-R07-01
+
+## Artifact retention
+
+**Work ID:** VAW-R08
+
+**Parent:** none
+
+**Status:** completed
+
+An intensive qualification can produce several generations of large temporary
+builds within one idle period. Record intent when a task creates output.
+Let the producer release verified scratch after the last consumer finishes,
+under explicit owner authority for that project and dedicated root. Keep the
+general deletion sweep suspended. Review [retention decisions](workspace-cleanup.md)
+without writing to the inspected roots, database or receipt store.
+
+Keep evidence, recovery material, SDKs, pinned tools, unknown content, user
+data and Git worktrees outside automatic removal. Retain a reproducible
+failure and its instructions for review. Keep the latest useful incremental
+fixture and any comparisons still needed. A budget can stop a new allocation.
+It can never authorize deletion.
+
+The [isolated rehearsal](workspace-cleanup.md#isolated-retention-review)
+precedes live use. Each pilot requires the owner's approval for
+a single project and dedicated root. Start with fresh registrations
+and report before applying. Revoke the root grant to stop further releases.
+Revocation cannot restore discarded files.
+
+**Acceptance:** The owner can explain what consumes space by project, campaign,
+task and agent, what could be reclaimed and when. Local history identifies
+consumers, dependencies and interrupted releases. A verified temporary output
+can leave immediately without enabling a general sweep. A real pilot requires
+separate approval after the isolated review.
+
+**Child report:** VAW-CR-R08-01
+
+**Evidence:** VAW-T19 through VAW-T22 passed the
+[isolated retention review](workspace-cleanup.md#isolated-retention-review)
+on the working tree based on `722b1bc`. Read-only reports, scoped completion,
+local storage accounting and interrupted release were exercised on synthetic
+roots. A separately authorized single-root pilot then used the source
+runtime with a temporary policy. A declared reader blocked the preview.
+After release, the producer removed only its verified compile output.
+The failed attempt retained its record and review date. The temporary
+grant was withdrawn and the installed policy digest remained unchanged.
+Pilot evidence stays with the local owner. The pilot covered neither a
+database upgrade nor general rollout.

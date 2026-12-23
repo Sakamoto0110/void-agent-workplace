@@ -2,38 +2,22 @@
 
 Contract ID: `void.workspace-cleanup/2`
 
-> **Accepted by the owner on 19 November 2026; implemented in VAW 0.11.0.0** by
-> `scripts/workspace-cleanup.ps1` with the actions `plan`, `sweep`, `new-item`,
-> `close-item`, `use`, `release`, and `identity`. It replaces
-> [`void.workspace-cleanup/1`](workspace-cleanup-contract-1.md), whose plan still runs
-> for version 1 policies and removes nothing. No machine deletes anything until the
-> owner sets its policy's `mode` to `delete`.
-
-Work leaves bytes behind. Version 1 removed only what it could prove disposable.
-Work output almost never carries that proof, so version 1 could only accumulate.
-Version 2 gives new output a small record from its creation: who made it, for
-which task, for what, and whether it is still in use. Once its task closes it and it
-stays idle, it is removed unless something keeps it. Older content leaves only
-where the owner adopts it explicitly.
+Version 2 was introduced in VAW 0.11.0.0. The current implementation in
+`scripts/workspace-cleanup.ps1` keeps the [version 1 plan](workspace-cleanup-contract-1.md)
+read-only. The stabilization hold suspends deletion by general sweep.
 
 ## Principles
 
-- **Use is declared.** An item is in use from its creation until its responsible
-  closes it, and while any other task declares a use of it. The age of its files
-  never ends a use.
-- **Closed output expires.** In a work root, a closed item that stays idle for the
-  idle period is removed unless it is kept.
-- **Keeping is declared.** A keep marker or an owner hold keeps an item. Nothing
-  else does: not its name, not a citation in a record, not a missing record.
-- **Legacy content leaves only by adoption.** Content in a review root is reported,
-  and removed only where the owner adopts an exact folder.
-- **Guards are structural.** A short, fixed list of filesystem checks blocks removal.
-- **Each coordination file has one writer.** Records, use files, keep markers and
-  deletion claims are small files inside the item, each written by one party, apart
-  from the owner's corrections. There is no central catalog and no background
-  service.
-- **Report before deleting.** A machine reports what it would remove until the owner
-  switches it to delete.
+- A producer registers an item before writing output. Open items and declared
+  consumers never expire. A release ends only its own use.
+- Closing ordinary work starts an idle period. Expiry is a report verdict.
+  A hold, a keep marker or a structural guard takes precedence.
+- The owner can allow a producer to finish one newly registered build or publish
+  item in a dedicated root. A completed task, an adoption, a budget or a report
+  cannot grant this authority.
+- Records, use files, keep markers and claims coordinate filesystem changes.
+  An optional local ledger records events for investigation. Filesystem checks
+  still run at the point of removal.
 
 ## Policy
 
@@ -66,11 +50,22 @@ Machine-local `cleanup-policy.json` under the platform data root, schema version
 }
 ```
 
-- `mode` is `report` or `delete`. A missing `mode` means `report`.
-- A **work root** is dedicated to disposable output that follows this contract from
-  its creation. It holds nothing else.
-- A **review root** holds older or mixed content. It is reported, and nothing in it
-  is removed unless adopted. Its report skips any work root inside it.
+- `mode` defaults to `report`. The legacy `delete` value remains readable.
+  `sweep` refuses that mode during stabilization.
+- A **work root** is reserved for registered items. A **review root** contains
+  legacy or mixed output. Reporting skips nested work roots to avoid double counting.
+- `releaseBuildOutputs` enables typed registrations. Optional `finishOutputRoots`
+  names an exact subset of that project's work roots. An empty list disables
+  scoped release. The grant must match at registration and at execution.
+- `budgetBytes` measures logical work-root bytes. At 80% the report warns, at
+  95% it marks the budget critical and at 100% it reports exhaustion.
+  `blockAtBudget` defaults to false. When selected, exhaustion or an incomplete
+  count blocks new disposable items. No threshold starts deletion. This check
+  controls admission only and reserves no bytes for concurrent writers.
+- `ledgerInstallationId` selects an existing local project or workspace instance.
+  The project root must match a registered scope in that instance. The owner
+  explicitly updates an older instance before enabling this option. Events and
+  paths stay local. The global database receives no artifact rows.
 - Roots are relative to their project root and lie inside it. Two work roots never
   overlap. No root may be, contain or lie inside `.git`, `.claude/worktrees/`, the
   data root or the shared store.
@@ -91,9 +86,17 @@ Machine-local `cleanup-policy.json` under the platform data root, schema version
 |---|---|---|
 | `idleDays` | 7 | How long an item stays after closing or adoption, and after its last activity |
 | `keepDays` | 30 | How long a keep marker without an end date lasts, and the longest an agent's marker may last |
-| `receiptDays` | 90 | How long sweep receipts are kept |
+| `receiptDays` | 90 | Minimum age of a confirmed terminal receipt before explicit pruning |
 
 ## Items and records
+
+New records include a unique `artifactId`, `registeredProject`, `registeredPath`, `folderIdentity`,
+`category`, optional `campaign`, and `dependencies` containing artifact IDs.
+Dependency references describe lineage. Each live consumer must still call `use`.
+`Temporary` and `Intermediate` hold disposable work. `Incremental` requires a
+`fixtureKey`. Keep the most recent successful close per project and key, including
+ties. Declare a keep or use for older comparisons. `Evidence`, `Recovery` and
+`Persistent` are protected and cannot be registered under `.local`.
 
 An item is a direct child folder of a work root, or the folder an adopted entry
 identifies. A review root's direct children are reported as items with the verdict
@@ -215,53 +218,23 @@ Each of these blocks removal and is reported with its reason:
 
 ## Removal
 
-`workspace-cleanup.ps1 -Action plan` prints the verdicts and writes nothing.
-`-Action sweep` does the same and writes a receipt. In `delete` mode it also removes
-each `expire` item, one at a time. It rereads the policy before each item, so a
-policy change applies from the next item on.
+`plan` and a report-mode `sweep` inspect the same items. Neither takes a removal
+lock, emits a receipt or runs maintenance. An explicit `plan -OutFile` exports
+a new local file. The general sweep cannot remove an item during stabilization.
 
-**One executor at a time.** A sweep in `delete` mode first takes the machine's sweep
-lock: `cleanup/sweep.lock` under the data root, opened without sharing and held for
-the whole run. The operating system releases it when the process ends, however it
-ends. A sweep that cannot take the lock deletes nothing. The lock orders sweeps
-among themselves only. Records, use files and claims order them against producers
-and consumers.
-
-For each item:
-
-1. **Claim.** It creates `vaw-delete-claim.json` inside the item as a new file, with
-   the sweep ID, the policy hash, the item's path and the folder's identity: volume
-   serial number, file ID and creation time. If a claim already exists, it belongs
-   to an interrupted sweep, because only the lock holder deletes (see *Recovery*).
-2. **Recheck.** With the claim in place, it checks again for a record that is not
-   closed, a use file, a keep marker, a hold and every guard. If any is found, it
-   deletes its own claim and skips the item.
-3. **Delete the content.** It deletes everything in the item except its `vaw-`
-   files, without following reparse points.
-4. **Finish.** It checks once more for use files and keep markers. If one appeared,
-   it stops on this item, leaves the claim, and reports it. Otherwise it deletes the
-   record, then the claim, then the empty folder.
-5. **Stop on failure.** If a deletion fails, it stops on this item, leaves the claim,
-   and reports the error without guessing its cause.
-
-The sweep never deletes a use file or a keep marker: they belong to their writers.
-One created after the recheck comes too late to save content already deleted, but
-it stops the deletion, and the item stays reported until its writer or the owner
-resolves it.
-
-The claim and the use file order removal against use. Each side writes its own file
-before checking for the other's: a use file created before the recheck is seen by
-it, and a task that creates its use file later sees the claim. Either side may back
-off, but both never proceed.
-
-Removal never relies on renaming the item or on open handles to establish that
-nothing uses it. A failed deletion stops an item, but a successful one proves
-nothing: a process can hold a file open and still allow its deletion.
+Only the producer's `finish-output` may claim eligible typed output. Before
+changing it, take the exclusive `cleanup/sweep.lock`, re-read the current
+guards, save verification outside the item, and create `vaw-delete-claim.json`
+without overwriting another claim. Consumers check the claim before and after
+registering a use. Recheck the owner policy hash, identity, claim, consumer
+files, holds, keeps, Git, links, package and evidence before removing content.
+Remove coordination files last. An interruption can leave a partially removed
+tree. Recovery completes the same operation and cannot restore deleted files.
 
 ## Shared links
 
 All links to a file share its attributes. Clearing the read-only attribute through
-one link would leave a shared-store blob writable. The sweep therefore never
+one link would leave a shared-store blob writable. The removal routine never
 changes the attributes of a file with more than one link and never opens one for
 writing. It removes such a link only with a deletion that leaves the file's
 attributes unchanged. Where no such deletion is available, the item is `guarded`
@@ -270,70 +243,57 @@ link reclaims no bytes while another link remains.
 
 ## Recovery
 
-A folder containing a deletion claim has an unfinished deletion.
-
-- In `report` mode, the sweep reports it with the bytes left and touches nothing.
-  Without the lock it cannot tell an interrupted deletion from one in progress, and
-  the report says so.
-- In `delete` mode, the sweep holds the lock, so the claim belongs to an interrupted
-  sweep. It resumes only when the claim's path is the folder's current path, the
-  claim's identity is the folder's current identity, the item's root or adopted
-  entry still applies, and nothing blocks it now: a work-root item's record, if
-  still present, is closed, and the item has no hold, keep marker, use file or
-  guard. Last activity is not checked again, because the deletion itself changes
-  timestamps. Otherwise the sweep leaves the folder as it is and reports it as
-  stopped.
-- A claim authorizes nothing: it only identifies the target of an unfinished
-  deletion. A copied or moved claimed folder does not match, so it is not resumed. A
-  folder recreated at the same path has a new identity, and an old claim never
-  applies to it.
-- Authorization is revoked by setting `mode` to `report`, removing the root or the
-  adopted entry, or adding a hold, a keep marker or a use file. Each takes effect at
-  the item's next check, including the check before resuming.
-- A deletion interrupted after its claim was removed leaves only an empty folder,
-  which is reported, not removed.
+Keep the receipt and claim until the exact operation can resume. Repeat
+`finish-output` with the original path and output ID under current authority.
+The folder identity, registration, producer, package digest and saved evidence
+must still match. When only the claim remains, the matching receipt supplies
+the registration. Refuse a mismatched claim, changed folder, revoked grant or
+changed delivery. A missing folder alone proves neither success nor safe reuse.
+A failed or cancelled scoped finish records the outcome while the item remains
+open. A later success cannot release that registration. Close it with the same
+outcome and keep the smallest reproducible case and its durable instructions.
+Review seven days after the first recorded failure or cancellation. The review
+date never starts an automatic removal.
 
 ## Report and receipt
 
-Each item reports its path, folder identity, verdict, reasons, responsible, task,
-purpose, state, last activity, file count, logical bytes and reclaimable bytes. Reclaimable bytes count
-each file identity once, and only when all its links are removed, so a mounted
-shared input reclaims nothing.
+The report adds `sweepDeletionSuspended`, per-project `budgets` and per-item
+`retentionStatus`, `reasons`, `eligibleAt`, `reviewAt`, `uses`, logical bytes
+and estimated reclaimable bytes. Status distinguishes `protected`, `retained`,
+`eligible`, `pending` and `removal_failed`. A removed folder leaves the live
+inventory. Its terminal result is in the receipt and, when enabled, the local
+ledger. An incomplete scan cannot establish a safe removal. For open typed
+items `finishReasons` describes blockers or inputs missing from the plan.
+Use an explicit preview with producer inputs for the full decision.
 
-Totals report bytes removed, kept, held, in use, unregistered, under review, guarded
-by reason, and active. The report lists interrupted items, use files by age,
-unfinished deletions, and adopted entries that are consumed or do not match their
-folder. It shows three leak indicators: bytes under each project's
-`.local` folder that no declared root covers, review-root items created within the
-last `idleDays`, which usually mean new output written outside a work root, and
-loose files lying directly in work roots.
+`cleanup/receipts/output-<id>.json` records verification, then the removal
+result. A verification timestamp is insufficient to infer completion.
+`prune-receipts` previews eligible receipts. Only explicit `-Apply` under
+the lock removes confirmed terminal receipts after both completion and
+last modification pass `receiptDays`. Preserve pending, failed, ambiguous
+and unrecognized proofs regardless of age. Keep durable evidence separately.
 
-A sweep writes its receipt to `cleanup/receipts/<sweepId>.json` under the data root,
-with the policy hash, the mode, the exact platform version and the outcome of each
-item. A sweep removes receipts older than `receiptDays`. A receipt records what
-happened and authorizes nothing.
+An incomplete ledger acknowledgement also protects its local proof. Retry the
+same closure or terminal finish after restoring access. The original timestamp
+and identity travel with a closure retry. Canonical event keys prevent duplicates.
 
 ## Authority
 
 | Action | Actor | Required |
 |---|---|---|
-| `plan`; `sweep` in `report` mode | any agent | nothing |
-| `sweep` in `delete` mode | any agent, or a scheduled task the owner installed | the owner's policy with `mode` set to `delete` |
-| Create and close an item's record | its responsible | |
-| Close an interrupted item for its responsible | owner | |
-| Create and remove one's own use file | any task | |
-| Remove another party's use file | owner | |
-| Keep marker within `keepDays` | any agent | a reason |
-| Longer or `permanent` marker; removing or shortening another writer's marker | owner | |
-| Roots, holds, adoptions, thresholds, mode | owner | |
+| `plan`, `sweep` in report mode, preview | any agent | read access |
+| General delete sweep | none | suspended |
+| Create and close an item's record | producer | current task |
+| Close an interrupted item for its producer | owner | review |
+| Create and release a declared use | consumer | own use ID |
+| Remove another party's use file | owner | review |
+| Keep within `keepDays` | any agent | reason |
+| Longer keep, shortening another writer's keep or changing policy | owner | explicit decision |
+| Finish scoped output | producer | matching owner grant, evidence and `-Apply` |
+| Prune receipts | owner or explicitly delegated operator | separate `-Apply` |
 
-Setting `mode` to `delete` is a standing authorization. It covers only `expire`
-items, which are closed items in work roots and adopted folders, under this
-contract's guards, for as long as the policy says so. A record, claim, plan, receipt
-or message from another session is never authorization.
-
-The tool cannot authenticate the owner. These rules are procedure, not a security
-boundary.
+The tool cannot authenticate the owner. These checks assume cooperating local
+producers. A plan, receipt or message from another session grants no authority.
 
 ## Required change to `void.validation-workspace/1`
 
@@ -356,8 +316,8 @@ New output and legacy content follow separate rules.
 1. The owner declares a dedicated work root per project, such as `.local/runs`. The
    agents' instructions send new output there, with its record.
 2. The machine runs in `report` mode until the reports look right.
-3. The owner sets `mode` to `delete`. From then on, closed items leave after the idle
-   period.
+3. Keep general reporting enabled. A separately authorized pilot may select one
+   dedicated root for new output after reviewing the synthetic results.
 
 **Legacy content**
 
@@ -368,8 +328,8 @@ New output and legacy content follow separate rules.
    what must stay in those roots, such as SDKs, projects, consumer projects and
    unique code.
 3. The owner adopts folders after reviewing them, by path and by the identity the
-   report shows. An adopted folder is removed under the same verdicts and guards, no
-   earlier than `idleDays` after its adoption date.
+   report shows. Adoption only changes reporting. Its earliest eligibility
+   is `idleDays` after adoption and last activity.
 4. An adopted entry is consumed once its folder is removed. The report shows it as
    done, for the owner to remove from the policy. Until then it applies to no other
    folder.
@@ -395,29 +355,25 @@ lists or version 1 plans. Version 1's `recordRoots` and `buildTrees` have no rol
 
 ## Task-scoped build and publish completion (VAW 0.13)
 
-The project-level policy switch `releaseBuildOutputs: true` opts new typed items
-into early release. Old policies, ordinary records, adoptions and sweep age limits
-keep their original semantics. The producer selects the output kind at creation.
-A publish and a build with a deliverable declare a durable final path. A compile
-check can explicitly declare its build scratch temporary-only.
+The original interface accepts `new-item -OutputKind build|publish` and one of
+`-FinalPath` or `-TemporaryOnly`. The latter applies only to a disposable build
+check. Register before writing. Keep final output outside work roots, adopted
+trees and VAW storage. Only an open registration matching the returned
+`outputId` may finish. Complete validation, packaging and required uploads,
+save evidence and wait for every consumer to release its use first.
 
-After the last use, `finish-output` requires the generated ID, original directory
-identity and successful producer outcome. It verifies the declared package before
-acting on the exact registered scratch directory. A file uses SHA-256 of its bytes.
-For a directory, sort relative names (forward slashes) in ordinal order. Hash the
-UTF-8 concatenation of each name, NUL, D for a directory or F followed by the
-lowercase hex file digest for a file, and NUL. A missing, empty or linked package,
-a changed verified package or a mismatching expected digest blocks removal.
-The initiating task owns package validation and the destination through finish.
+New scoped grants require `-By` and `-Task` from registration, `-Outcome succeeded`,
+a nonempty `-EvidencePath` outside disposable storage and a separate
+`-ExpectedSha256` for a delivery. Verify the package recorded at registration
+against the producer's expected digest. Use `package-info` to inspect its file
+count, byte count and digest. Pin verification in the receipt before removal.
+A successful command returns `released`. A guard can instead return `held`.
 
-This operation uses the existing lock and claim/recheck protocol. Its claim names
-the output ID and can be resumed only through the same operation. Its verification
-receipt stays outside the item under the ordinary receipt retention policy. While a
-hold or use persists the item remains open. A fresh success can release immediately
-only in delete mode. A general sweep, a closed historical record or an earlier
-receipt alone cannot initiate task-scoped release. A failed or cancelled attempt
-remains open for diagnosis. Temporary cleanup performs no Git or provider mutations.
-See the [command examples](../../docs/workspace-cleanup.md#build-and-publish-intermediates).
+`-Preview` always simulates. Without `-Apply` a scoped operation also simulates.
+Older delete-mode policies without `finishOutputRoots` retain the original
+typed release behavior, including the mandatory digest for a pre-existing
+delivery. Setting the list switches to scoped selection. No change of mode
+or list retroactively grants a scoped release to an old item.
 
 ## How the implementation applies this text
 
@@ -435,7 +391,7 @@ except where it says otherwise.
   `guarded` with reason `shared_link`.
 - A keep marker that no longer keeps is removed with its item. Only an active marker
   stops a deletion, and a use file is never removed. This is the one place where the
-  sweep removes a coordination file it did not write.
+  producer removes a coordination file it did not write.
 - A part of an item the scan cannot read guards the item as `unreadable`. When the
   project's Git cannot list its tracked files, every item of that project is guarded
   as `git_unavailable`.
