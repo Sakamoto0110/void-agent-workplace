@@ -52,6 +52,43 @@ function Get-SetupUpdateChoices($Receipt, $Foundation, $Review) {
     $selection.ToArray()
 }
 
+function Get-SetupWorkspaceAdapterReview($Target, $Review) {
+    if ($request.apply) { throw 'Workspace adapter changes require an exact plan in the source CLI. Setup can only check them.' }
+    if (!$Target.installedSelection -or $Target.ownerId -or $Target.packageOwner -cne $Target.id) {
+        throw 'This workspace has no shared adapter selection. Review its project registrations.'
+    }
+    $command = Join-Path $runtime 'vaw.ps1'
+    if (!(Get-Command -Name $command -CommandType ExternalScript).Parameters.ContainsKey('AdaptersOnly')) {
+        throw 'Select a VAW source runtime that supports workspace adapter checks.'
+    }
+    # Use the same read-only lifecycle check as the CLI. No update token or apply
+    # request is ever produced for a workspace, even when an update is available.
+    $check = Invoke-Vaw 'scripts/lifecycle.ps1' @{Verb='update'; Id=$Target.id; AdaptersOnly=$true; Check=$true}
+    if ($check.status -ceq 'error') { throw $check.message }
+    if ($check.status -cnotin 'up_to_date','blocked','update_available' -or
+        $check.id -cne $Target.id -or $check.root -ine $Target.root) {
+        throw 'The adapter check did not match the selected workspace. Refresh Installations.'
+    }
+    $Review.workspaceCheck = $check.status
+    $Review.checkCommand = "& '$($command.Replace("'","''"))' update -Id '$($Target.id)' -AdaptersOnly -Check"
+    $Review.status = switch ($check.status) {
+        'up_to_date' { 'current' }
+        'update_available' { 'review' }
+        'blocked' { 'blocked' }
+    }
+    $Review.reason = @(
+        'The workspace updates Codex and Claude adapters together for all members. Setup is read-only for this operation.'
+        if ($check.from.sourceCommit -and $check.to.sourceCommit) {
+            "Installed revision  $($check.from.sourceCommit)"
+            "Source revision  $($check.to.sourceCommit)"
+        }
+        foreach ($issue in $check.blockers) { "Blocked  ·  $issue" }
+        foreach ($warning in $check.warnings) { "Warning  ·  $warning" }
+        if ($check.status -ceq 'update_available') { 'Use PowerShell 7 to check again and review the exact plan before applying.' }
+    ) -join "`n"
+    return $Review
+}
+
 function Invoke-SetupUpdate {
     if (!$request.path -or $request.apply -isnot [bool]) { throw 'Specify the installation path and an explicit apply flag.' }
     if ($request.apply -and (!$request.Contains('additions') -or $request.token -cnotmatch '^[A-F0-9]{64}$')) {
@@ -66,7 +103,8 @@ function Invoke-SetupUpdate {
         $target = Resolve-Installation
         if ($target.type -cne 'project' -or $target.ownerId -or $target.packageOwner -cne $target.id -or $target.installedSelection) {
             if ($target.selectionPath) { $review.fromVersion = (Read-SetupCatalogJson $target.selectionPath).platformVersion }
-            throw 'Workspace packages must be updated together. Generation switching is suspended during stabilization.'
+            if ($target.type -ceq 'workspace') { return Get-SetupWorkspaceAdapterReview $target $review }
+            throw 'Review shared adapters on the workspace in Installations. Setup cannot update individual members.'
         }
         $state = Get-VawProjectState $target.root
         Assert-PlainGenerationPath (Join-Path $state 'project-setup.json')

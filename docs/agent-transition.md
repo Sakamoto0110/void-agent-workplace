@@ -120,24 +120,67 @@ Multiple checkouts can use distinct IDs.
 
 ## Update an installation
 
-Update a workspace installation to the platform version in the source checkout
-without uninstalling it. Run from the VAW source checkout:
+General workspace generation changes and their rollback remain suspended.
+`update -Check` reports a requested switch as blocked even when it detects
+a newer commit. The separate adapter route supports a clean Windows source
+checkout at the selected platform version, with the same workplace, profile
+revisions, capabilities and skills. Use **Installations → Check adapters**
+for a read-only workspace review, or check directly from PowerShell 7.
+
+### Refresh all workspace adapters
+
+Use the registered workspace ID, which may differ from its workplace definition
+ID. Keep the workspace idle for the switch. Close or let active writers finish
+without interrupting someone else's work. Run each step separately in the
+source checkout. Keep both generation directories and the private plan.
+
+1. Check the source revision, active selection and every native junction.
+   Expect one Codex and one Claude package per member. Exit 10 means an
+   update is available, 0 means current and 11 means blocked.
+
+   ```powershell
+   ./vaw.ps1 update -Id <id> -AdaptersOnly -Check
+   ```
+
+2. Use the returned check ID to build the inactive candidate. Review the
+   source and target commits, package count, discovery results, warnings,
+   and both destinations of every link. Exit 7 requires a fresh check.
+
+   ```powershell
+   ./vaw.ps1 update -Id <id> -AdaptersOnly -CheckId <checkId>
+   ```
+
+3. With approval for this workspace and the reviewed plan, pass its full
+   SHA-256. The source runtime must still be clean at the reviewed commit.
+   Check the reported selection and link count, then check again for
+   `up_to_date`. Refresh clients that cached old skills.
+
+   ```powershell
+   ./vaw.ps1 update -Id <id> -AdaptersOnly -Apply -PlanId <planId>
+   ./vaw.ps1 update -Id <id> -AdaptersOnly -Check
+   ```
+
+### Recovery and rollback
+
+After an interrupted apply or rollback, leave all writers stopped. The scoped
+check identifies the pending plan. Use that same plan to return the entire
+workspace to the side selected **before the interrupted operation**.
 
 ```powershell
-./vaw.ps1 update -Check -Id <id>                 # read-only; prints changes and a checkId
-./vaw.ps1 update -Id <id> -CheckId <checkId>     # prepare and qualify a new generation
-./vaw.ps1 update -Apply -Id <id>                 # switch; restores the previous selection on failure
-./vaw.ps1 rollback -Id <id>                      # return to the generation the last apply replaced
+./vaw.ps1 update -Id <id> -AdaptersOnly -Recover -PlanId <planId>
 ```
 
-Preparation builds every selected package in a new generation under
-`.local/deployments` and changes nothing that agents run. A preparation without a
-current check code asks for confirmation interactively and is refused
-non-interactively unless `-Unchecked` is passed. Apply pins the new workplace
-revision in the registries, replaces the selection atomically, moves the native
-skill links of the installation to the new packages and verifies the binding.
-Apply and rollback refuse a generation that declares a retired capability.
-Use a compatible generation for recovery and preserve earlier package archives.
+To undo the last successful application, use its exact plan separately.
+
+```powershell
+./vaw.ps1 update -Id <id> -AdaptersOnly -Rollback -PlanId <planId>
+```
+
+A foreign junction, an ordinary skills directory, a different selection or
+changed controls require investigation. Preserve the journal and both
+inventories. Never force a rebind or delete a journal to clear the pause.
+See the [installation contract](../contracts/binding/installation-lifecycle.md#update)
+for the transaction boundary and the limits of recovery.
 
 The low-level `./vaw.ps1 installation prepare-update -DestinationRoot <dir>`
 remains for workspace activators that run their own qualification recipe. It

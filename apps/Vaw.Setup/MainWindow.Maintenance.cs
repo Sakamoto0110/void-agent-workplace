@@ -11,10 +11,13 @@ public partial class MainWindow
     private bool CanPreviewRemoval(Installation? item) => fresh && !inspectionOnly &&
         item is { IsMember: false, State: "resolved" or "broken" or "deleted" or "deleting" };
 
-    private bool HasUpdate(Installation? item) => fresh && !inspectionOnly &&
+    private static bool HasWorkspaceAdapters(Installation? item) =>
+        item is { Type: "workspace", IsMember: false, Setup: "selected_packages" };
+
+    private bool CanReviewUpdate(Installation? item) => fresh && !inspectionOnly &&
         item is { State: "resolved" or "broken" } &&
         Version.TryParse(item.Version, out var installed) && Version.TryParse(runtimeVersion, out var source) &&
-        source > installed;
+        (source > installed || (source == installed && HasWorkspaceAdapters(item)));
 
     private void UpdateMaintenanceActions(Installation? item)
     {
@@ -23,9 +26,16 @@ public partial class MainWindow
         RemovalScope.Text = item?.Type == "workspace"
             ? "Removal includes registered member projects. Review which folders will be kept or deleted before confirming."
             : "Review the affected paths before confirming either action.";
-        bool update = HasUpdate(item);
+        bool update = CanReviewUpdate(item);
+        bool workspace = HasWorkspaceAdapters(item);
         InstallationUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
-        UpdateVersions.Text = update ? $"VAW {item!.Version}   →   {runtimeVersion}" : "";
+        UpdateHeading.Text = workspace ? "Workspace adapters" : "Version update";
+        InstallUpdateButton.Content = workspace ? "Check adapters" : "Review update";
+        InstallUpdateButton.ToolTip = workspace
+            ? "Compare installed and source revisions for all members. This check makes no changes."
+            : "Compare the installed capabilities with this runtime before choosing what to add.";
+        UpdateVersions.Text = !update ? "" : workspace && item!.Version == runtimeVersion
+            ? $"VAW {runtimeVersion}   ·   All members" : $"VAW {item!.Version}   →   {runtimeVersion}";
     }
 
     private static string UninstallImpact(bool permanent) => permanent
@@ -100,7 +110,7 @@ public partial class MainWindow
 
     private async void ReviewUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } item || !HasUpdate(item)) return;
+        if (Selected is not { } item || !CanReviewUpdate(item)) return;
         await RunAsync(async () =>
         {
             string[]? choices = null;
@@ -113,7 +123,7 @@ public partial class MainWindow
                 if (plan.Str("status") is not ("blocked" or "current" or "review"))
                     throw new InvalidOperationException("The runtime returned an invalid update plan.");
                 var dialog = new UpdateReview(this, item, runtimeVersion, plan);
-                if (dialog.ShowDialog() != true || !dialog.CanApply || !HasUpdate(item) || Selected != item) return;
+                if (dialog.ShowDialog() != true || !dialog.CanApply || !CanReviewUpdate(item) || Selected != item) return;
                 choices = dialog.Choices;
                 if (dialog.NeedsReview) continue;
                 Status.Text = WorkingStatus;

@@ -220,8 +220,34 @@ try {
     }
     'PASS Workspace member effects, incomplete plan refusal and single workspace confirmation'
     $type.GetField('runtimeVersion',$flags).SetValue($owner,'0.16.0.0')
+    $item['setup']='selected_packages'
+    $workspace=$install.GetMethod('From').Invoke($null,[object[]]@(,$item))
+    $refresh.Invoke($owner,@($workspace))
+    if($owner.FindName('InstallationUpdate').Visibility -ne 'Visible' -or
+        $owner.FindName('InstallUpdateButton').Content -ne 'Check adapters'){
+        throw 'A same-version workspace has no adapter check.'
+    }
+    $plan=[Text.Json.Nodes.JsonNode]::Parse(@'
+{"fromVersion":"0.16.0.0","toVersion":"0.16.0.0","status":"review","workspaceCheck":"update_available",
+"checkCommand":"& 'C:\\Demo\\vaw.ps1' update -Id 'example' -AdaptersOnly -Check","reason":"All members",
+"token":"must-not-apply","canApply":true}
+'@)
+    foreach($status in 'update_available','blocked','up_to_date'){
+        $plan['workspaceCheck']=$status
+        $plan['status']=@{update_available='review';blocked='blocked';up_to_date='current'}[$status]
+        $dialog=New-Review $workspace
+        $command=$dialog.FindName('Changes').Children[1]
+        if((Get-ReviewValue CanApply) -or $dialog.FindName('Continue').Visibility -ne 'Collapsed' -or
+            $dialog.FindName('NoticeTitle').Text -notlike "*$($status.Split('_')[-1])" -or
+            !$command.IsReadOnly -or $command.Text -notlike '*-AdaptersOnly -Check'){
+            throw "Invalid workspace adapter review for $status."
+        }
+        Render-Dialog $dialog "adapters-$status"
+        $dialog.Close()
+    }
+    'PASS Same-version workspace checks are read-only and show the scoped command'
     $refresh.Invoke($owner,@($row))
-    if($owner.FindName('InstallationUpdate').Visibility -ne 'Collapsed'){throw 'Same-version upgrade offered.'}
+    if($owner.FindName('InstallationUpdate').Visibility -ne 'Collapsed' -or $owner.FindName('InstallUpdateButton').Content -ne 'Review update'){throw 'Same-version upgrade offered or workspace action retained.'}
     $type.GetField('fresh',$flags).SetValue($owner,$false)
     $refresh.Invoke($owner,@($row))
     if($owner.FindName('RemovalActions').Visibility -ne 'Collapsed'){throw 'Cached registration allows removal.'}

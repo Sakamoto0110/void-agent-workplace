@@ -152,6 +152,9 @@ function Invoke-VoidAgentResume {
     $target = Resolve-VoidAgentInstallationTarget -InfrastructureRoot $InfrastructureRoot -Id $Id -Path $Path
     # Restoring discovery links is already a mutation, before the registry update.
     Assert-VawWritableGeneration $target.infrastructureRoot
+    if ((Get-VoidAgentActivationRestrictions -Path $target.root -RuntimeRoot $target.infrastructureRoot)['adapterTransition']) {
+        throw 'Recover the interrupted workspace adapter transition before restoring native links.'
+    }
     $exposure = Restore-VoidAgentExposure $target
     Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $InfrastructureRoot -Id $target.id -Action enable -Confirm:$false | Out-Null
     Invoke-VoidAgentActivationLifecycle -InfrastructureRoot $InfrastructureRoot -Id $target.id -Action resume -Confirm:$false | Out-Null
@@ -218,8 +221,13 @@ function Get-VoidAgentUpdateCheck {
     }
     $bytes = [Text.Encoding]::UTF8.GetBytes(($fingerprint | ConvertTo-Json -Compress))
     $checkId = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($bytes)).Replace('-', '').ToLowerInvariant()).Substring(0, 16)
-    $status = if ($blockers.Count) { 'blocked' } elseif ($changes.Count) { 'update_available' } else { 'up_to_date' }
+    $held = !$blockers.Count -and $changes.Count -gt 0
+    if ($held) {
+        $blockers.Add('General generation switching is suspended. For a same-revision adapter refresh, use the source runtime with update -AdaptersOnly -Check -Id ' + $context.target.id)
+    }
+    $status = if ($blockers.Count) { 'blocked' } else { 'up_to_date' }
     return [ordered]@{ status = $status; id = $context.target.id; root = $context.target.root; checkId = $checkId
+        transitionHeld = $held
         from = [ordered]@{ platformVersion = $active['platformVersion']; generation = $active['artifactEdition']; sourceCommit = $active['sourceCommit'] }
         to = [ordered]@{ platformVersion = $sourceVersion; sourceCommit = $head; workplaceRevision = $definition.revision; profileRevision = $definition.profileRevision }
         changes = @($changes); blockers = @($blockers); warnings = @($warnings)

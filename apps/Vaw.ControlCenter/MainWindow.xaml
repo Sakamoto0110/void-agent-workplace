@@ -312,7 +312,7 @@
                                   VerticalAlignment="Center" Margin="12,0,0,0" Click="ReviewUpdate_Click"
                                   ToolTip="Compare the installed capabilities with this runtime before choosing what to add."/>
                           <StackPanel>
-                            <TextBlock Text="Version update" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="UpdateHeading" Text="Version update" FontSize="16" FontWeight="SemiBold"/>
                             <TextBlock x:Name="UpdateVersions" Foreground="{StaticResource Accent}" Margin="0,4,0,0"/>
                           </StackPanel>
                         </DockPanel>

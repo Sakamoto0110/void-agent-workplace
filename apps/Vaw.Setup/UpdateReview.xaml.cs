@@ -57,6 +57,23 @@ internal partial class UpdateReview : Window
             check.Unchecked += (_, _) => UpdateTotals();
         }
         UpdateTotals();
+        if (item.Type == "workspace" && plan.Str("workspaceCheck") is { Length: > 0 } workspaceStatus)
+        {
+            Title = "Workspace adapter check";
+            if (from == to) Versions.Text = $"VAW {from}";
+            NoticeTitle.Text = workspaceStatus switch
+            {
+                "up_to_date" => "Adapters up to date",
+                "update_available" => "Adapter update available",
+                _ => "Adapter update blocked"
+            };
+            if (workspaceStatus == "update_available") NoticeTitle.Foreground = (Brush)FindResource("Accent");
+            var command = Dialogs.Readout(plan.Str("checkCommand"));
+            Changes.Children.Add(new Label { Content = "Read-only check in PowerShell 7", Target = command,
+                Foreground = (Brush)FindResource("Muted") });
+            Changes.Children.Add(command);
+            Totals.Text = "Workspace check only";
+        }
     }
 
     private void UpdateTotals()

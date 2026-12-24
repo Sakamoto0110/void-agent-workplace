@@ -52,6 +52,10 @@ param(
     [switch]$Check,
     [string]$CheckId,
     [switch]$Unchecked,
+    [switch]$AdaptersOnly,
+    [string]$PlanId,
+    [switch]$Recover,
+    [switch]$Rollback,
     [switch]$Apply,
     [switch]$IncludeGovernance,
     [string]$To,
@@ -82,7 +86,8 @@ try {
         pause = @('Id', 'All', 'RepositoryPath', 'WorkspacePath')
         resume = @('Id', 'RepositoryPath', 'WorkspacePath')
         check = @('Id', 'InfrastructureRoot', 'RepositoryPath', 'WorkspacePath', 'BindingsPath', 'ProfilesPath', 'WorkplacesPath', 'ActivationPath')
-        update = @('Id', 'Check', 'CheckId', 'Unchecked', 'Apply', 'DestinationRoot', 'ProfilesPath', 'WorkplacesPath', 'BindingsPath', 'RepositoryPath', 'WorkspacePath')
+        update = @('Id', 'Check', 'CheckId', 'Unchecked', 'Apply', 'DestinationRoot', 'ProfilesPath', 'WorkplacesPath', 'BindingsPath', 'RepositoryPath', 'WorkspacePath',
+                   'AdaptersOnly', 'PlanId', 'Recover', 'Rollback')
         rollback = @('Id', 'RepositoryPath', 'WorkspacePath')
         uninstall = @('Id', 'IncludeGovernance', 'Apply', 'RepositoryPath', 'WorkspacePath')
         relocate = @('Id', 'To', 'Apply', 'Undo', 'RepositoryPath', 'WorkspacePath')

@@ -236,8 +236,15 @@ check is an older adapter version. Setup validates new packages in separate
 folders before switching the setup receipt. The previous packages stay in
 place and the new edition retains the previous receipt. A missing project
 identity, legacy storage, a protected installation or another failed check
-prevents the update. Workspace generations remain under the stabilization
-hold. Setup cannot update a single member independently.
+prevents the update.
+
+For a workspace with a shared adapter selection, **Installations → Check adapters**
+compares the installed and source revisions even when the VAW versions match.
+This read-only review shows any blockers and a PowerShell 7 command for the
+selected workspace. Use the source CLI's `update -AdaptersOnly` flow to review
+and apply an exact plan for both agents across all members. General generation
+switching remains suspended. Setup cannot apply workspace updates or update
+a single member independently.
 
 In **Installations**, **Review configuration** reads the current package selections
 and restrictions for the project or workspace members. A selected item can still

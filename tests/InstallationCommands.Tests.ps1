@@ -101,15 +101,16 @@ try {
 
     # 1. update -Check is read-only and reports the change; the check code is stable.
     Set-Definition '2' $version
-    $check = Vaw @('update', '-Check', '-Id', 'trio') 10
-    Assert ($check.status -ceq 'update_available' -and @($check.changes | Where-Object { $_.item -ceq 'workplaceRevision' -and $_.to -ceq '2' }).Count -eq 1) 'The check did not report the workplace revision change.'
-    Assert ($check.checkId -cmatch '^[0-9a-f]{16}$' -and (Vaw @('update', '-Check', '-Id', 'trio') 10).checkId -ceq $check.checkId) 'The check code is not stable.'
+    $check = Vaw @('update', '-Check', '-Id', 'trio') 11
+    Assert ($check.status -ceq 'blocked' -and $check.transitionHeld -and $check.blockers[0] -match 'suspended' -and
+        @($check.changes | Where-Object { $_.item -ceq 'workplaceRevision' -and $_.to -ceq '2' }).Count -eq 1) 'The check must show both the revision change and the hold.'
+    Assert ($check.checkId -cmatch '^[0-9a-f]{16}$' -and (Vaw @('update', '-Check', '-Id', 'trio') 11).checkId -ceq $check.checkId) 'The check code is not stable.'
     Assert ((Hash $activationPath) -ceq $originalActivation -and (Get-HeldFixtureSnapshot $selectionRoot) -ceq $generationBefore) 'update -Check wrote something.'
 
     # A checked, unchecked or stale request cannot bypass the preparation hold.
     Assert-Held @('update', '-Id', 'trio') 'prepare-update'
     $edited = Read-Json $definitionPath; $edited.displayName = 'Synthetic trio (edited)'; Write-Json $edited $definitionPath
-    $changed = Vaw @('update', '-Check', '-Id', 'trio') 10
+    $changed = Vaw @('update', '-Check', '-Id', 'trio') 11
     Assert ($changed.checkId -cne $check.checkId) 'An edited definition did not invalidate the check.'
     Assert-Held @('update', '-Id', 'trio', '-CheckId', $check.checkId) 'prepare-update'
     Assert-Held @('update', '-Id', 'trio', '-CheckId', $changed.checkId) 'prepare-update'
@@ -130,7 +131,7 @@ try {
     Assert ((Get-HeldFixtureSnapshot $registryRoot) -ceq $registryBefore) 'A held command changed the registry.'
     Vaw @('pause', '-Id', 'trio') | Out-Null
     $paused = Get-HeldFixtureSnapshot $registryRoot
-    $fresh = Vaw @('update', '-Check', '-Id', 'trio') 10
+    $fresh = Vaw @('update', '-Check', '-Id', 'trio') 11
     Assert (@($fresh.warnings | Where-Object { $_ -match 'paused' }).Count -eq 1) 'The check did not warn about the pause.'
     Assert-Held @('update', '-Id', 'trio', '-CheckId', $fresh.checkId) 'prepare-update'
     Assert-Held @('update', '-Apply', '-Id', 'trio') 'Invoke-VoidAgentUpdateApply'

@@ -28,11 +28,19 @@ function Get-VoidAgentActivationRestrictions {
     $index = Read-ActivationIndex $indexPath
     $result = @{paused=(Test-VawMaintenanceHold $infrastructure); skillsEnabled=$true; removed=$false; deleting=$false}
     $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path, (Get-Location).ProviderPath))
-    foreach ($entry in $index.activations.Values) {
-        if (!$entry['paused'] -and !$entry['skillsDisabled'] -and !$entry['deletionId'] -and !$entry['deleted']) { continue }
+    foreach ($key in $index.activations.Keys) {
+        $entry = $index.activations[$key]
+        $journal = if ($entry.type -ceq 'workspace') { Join-Path $infrastructure "installations/adapter-updates/$key/state.json" }
+        $hasJournal = $journal -and (Test-Path -LiteralPath $journal -ErrorAction Stop)
+        if (!$hasJournal -and !$entry['paused'] -and !$entry['skillsDisabled'] -and !$entry['deletionId'] -and !$entry['deleted']) { continue }
         $root = Get-LifecycleTargetRoot $entry.activationPath
         if (!$target.Equals($root, $pathComparison) -and
             !($entry.type -ceq 'workspace' -and (Test-LifecycleDescendant $target $root))) { continue }
+        if ($hasJournal -and (Get-AdapterJournal $journal).status -cin 'applying','rolling_back') {
+            $result.adapterTransition=$true
+            $result.paused=$true
+            $result.skillsEnabled=$false
+        }
         # A completed workspace removal does not retire an independent project
         # just because its checkout is inside the same directory.
         if ($entry.type -ceq 'workspace' -and $entry['deleted'] -and !$entry['deletionId'] -and
@@ -106,6 +114,9 @@ function Invoke-VoidAgentActivationLifecycle {
     $selected = $index.activations[$id]
     if (!$selected) { throw "No activation is registered as '$id'." }
     $root = Get-LifecycleTargetRoot $selected.activationPath
+    if (!$Preview -and (Get-VoidAgentActivationRestrictions -Path $root -RuntimeRoot $infrastructure)['adapterTransition']) {
+        throw 'Recover the interrupted workspace adapter transition before changing this installation.'
+    }
     $governance = Get-ActivationPath (Join-Path $root '.governance')
     $removing = $Action -in 'delete','purge'
     if (!$removing -and ($selected['deleted'] -or $selected['deletionId'])) {
@@ -161,6 +172,9 @@ function Invoke-VoidAgentActivationLifecycle {
     $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         Assert-VawWritableGeneration $infrastructure -RestrictOnly:$restrictOnly
+        if ((Get-VoidAgentActivationRestrictions -Path $root -RuntimeRoot $infrastructure)['adapterTransition']) {
+            throw 'Recover the interrupted workspace adapter transition before changing this installation.'
+        }
         $index = Read-ActivationIndex $indexPath
         $current = $index.activations[$id]
         if (!$current -or ($current | ConvertTo-Json -Depth 25 -Compress) -cne $snapshot -or

@@ -24,7 +24,13 @@ The development checkout, selected runtime and installed adapter packages have i
 | Consumer `.governance/state/` | Activation locator, private receipt, locks and default standalone adapter packages | Restore together with the corresponding registry and definitions |
 | `.local/` | Regenerable cache and disposable tests only | No durable input, registration or freeze belongs here |
 
-Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Preserve the originals under `policies/frozen-capabilities/` across installation transitions. Worktree closure is permanently retired. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, unattended removal, relocation, package switching and rollback. Read-only planning remains available.
+Git exclusion only controls publication. It does not establish access rights, retention or recoverability. Preserve the originals under `policies/frozen-capabilities/` across installation transitions. Worktree closure is permanently retired. Only the owner can separately release the deployment hold after validation. This release also suspends destructive sweeps, unattended removal, relocation, general package switching and general rollback. Read-only planning remains available.
+
+The [workspace adapter procedure](agent-transition.md#refresh-all-workspace-adapters)
+has a separate check, exact plan and recovery journal. It permits a source
+commit refresh with unchanged platform, workplace revision, membership,
+profiles and capability selection. The ordinary update and rollback guards
+remain in force. The Setup workspace review only inspects this route.
 
 VAW Setup allows an operator to confirm a fresh uninstall plan for the selected
 registration. Permanent uninstall additionally requires the exact phrase and

@@ -4,10 +4,10 @@ Installation commands for agents (VAW-OPS-R008). Called by vaw.ps1:
   vaw.ps1 pause [-All] [-Id <id>]          refuse changing operations; -All also hides skills (resume stays)
   vaw.ps1 resume [-Id <id>]
   vaw.ps1 check [-RepositoryPath|-WorkspacePath]      full read-only verification
-  vaw.ps1 update -Check [-Id <id>]         read-only: what would change, and a check code
-  vaw.ps1 update [-CheckId <code>|-Unchecked] [-DestinationRoot <dir>]   prepare and qualify a new generation
-  vaw.ps1 update -Apply [-DestinationRoot <dir>]   switch to the prepared generation; restores on failure
-  vaw.ps1 rollback [-Id <id>]
+  vaw.ps1 update -Check [-Id <id>]         general generation switching and rollback remain held
+  vaw.ps1 update -AdaptersOnly -Id <id> -Check
+  vaw.ps1 update -AdaptersOnly -Id <id> -CheckId <code>
+  vaw.ps1 update -AdaptersOnly -Id <id> -PlanId <digest> <-Apply|-Recover|-Rollback>
   vaw.ps1 uninstall [-IncludeGovernance] [-Apply] [-Id <id>]   preview unless -Apply
   vaw.ps1 relocate -To <folder> [-Apply] [-Id <id>]   move the folder; preview unless -Apply (needs pause -All)
   vaw.ps1 relocate -Undo [-Id <id>]       move it back
@@ -23,6 +23,10 @@ param(
     [switch]$Check,
     [ValidatePattern('^[0-9a-f]{16}$')][string]$CheckId,
     [switch]$Unchecked,
+    [switch]$AdaptersOnly,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$PlanId,
+    [switch]$Recover,
+    [switch]$Rollback,
     [switch]$Apply,
     [switch]$IncludeGovernance,
     [string]$DestinationRoot,
@@ -93,6 +97,21 @@ try {
             Send $result $(if ($result.status -eq 'cancelled') { 2 } else { 0 })
         }
         'update' {
+            if ($AdaptersOnly) {
+                if ($installed -or !$Id -or $Id -cnotmatch '^[a-z0-9][a-z0-9._-]{0,79}$' -or
+                    @($PSBoundParameters.Keys | Where-Object { $_ -notin 'Verb','Id','AdaptersOnly','Check','CheckId','Apply','PlanId','Rollback','Recover' }).Count) {
+                    throw 'Use the source runtime with -AdaptersOnly and an explicit workspace -Id. Overrides are not supported.'
+                }
+                $modes = @($Check, [bool]$CheckId, $Apply, $Rollback, $Recover) | Where-Object { $_ }
+                if (@($modes).Count -ne 1 -or [bool]$PlanId -ne [bool]($Apply -or $Rollback -or $Recover)) {
+                    throw 'Choose -Check, -CheckId <check>, or one of -Apply, -Rollback, -Recover with the exact -PlanId.'
+                }
+                $mode = if ($Check) { 'Check' } elseif ($CheckId) { 'Prepare' } elseif ($Apply) { 'Apply' } elseif ($Rollback) { 'Rollback' } else { 'Recover' }
+                $result = Invoke-VoidAgentWorkspaceAdapterUpdate -Id $Id -Mode $mode -CheckId $CheckId -PlanId $PlanId
+                $code = @{update_available=10; blocked=11; check_stale=7}[$result.status]
+                Send $result ([int]$code)
+            }
+            if ($PlanId -or $Recover -or $Rollback) { throw 'Use -AdaptersOnly for a scoped adapter plan.' }
             $checkArguments = @{} + $scope
             foreach ($name in 'ProfilesPath', 'WorkplacesPath') { if ($PSBoundParameters.ContainsKey($name)) { $checkArguments[$name] = $PSBoundParameters[$name] } }
             if ($Apply) {
@@ -107,7 +126,7 @@ try {
                 $code = @{ up_to_date = 0; update_available = 10; blocked = 11 }[$report.status]
                 Send $report $code
             }
-            if ($report.status -ceq 'blocked') { Send $report 11 }
+            if ($report.status -ceq 'blocked' -and !$report.transitionHeld) { Send $report 11 }
             if ($report.status -ceq 'up_to_date') { Send $report 0 }
             Assert-VawTransitionAllowed 'prepare-update'
             if ($installed) { throw "Prepare an update from the VAW source checkout ($infrastructure)." }

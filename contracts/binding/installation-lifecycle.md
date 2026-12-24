@@ -44,49 +44,61 @@ boundary. A client may keep instructions it cached before the pause.
 
 ## Update
 
-An update moves a workspace installation to the platform version and the
-definitions now in the source checkout, without uninstalling it.
+General generation switching and general rollback remain suspended. The
+ordinary `update -Check` still compares the platform, source commit, profile
+and workplace revisions. It reports a blocked switch with its changes and
+reason (exit 11). The preparation guard also applies to `-Unchecked`.
+Standalone Setup updates retain their independent review.
 
-`vaw.ps1 update -Check` is read-only. It compares the active selection with the
-source version, the workplace definition and the profile revision. It reports
-`up_to_date`, `update_available` (exit `10`) or `blocked` (exit `11`), with
-`changes`, `blockers`, `warnings` and a `checkId`. The `checkId` is a digest of
-the source head, the source tree's dirty state, the source version, the active
-selection, and the profile and workplace definitions. Any change to these
-inputs produces a new code. An update is blocked when the workplace definition
-pins a different platform version than the source.
+### Workspace adapter plan
 
-`vaw.ps1 update` prepares a new generation under
-`.local/deployments/<id>-<version>-<head>` beside the active one. It changes
-nothing that agents run. It rebuilds every selected package, qualifies them
-against a rehearsal copy of the active registry that pins the new workplace
-revision, and verifies the package inventory. It records `update.json` in the
-generation. Pass the `checkId` from `update -Check` as `-CheckId`. Without a
-current code, an interactive session asks for confirmation. A non-interactive
-call is refused with `not_checked` or `check_stale` (exit `7`) unless
-`-Unchecked` is passed. An unchecked preparation is recorded as such.
+The source-only `update -AdaptersOnly` route implements
+`vaw.workspace-adapters/1` for a registered Windows workspace with both
+adapters on every member. Each member needs a verified project identity,
+locator and native junctions. The platform, profile and workplace revisions
+stay fixed. Preserve the catalog, member policies, skill and capability sets,
+selection metadata, original generation, binding registries, selector and
+maintenance window. A passive mirror can carry another pin. Warn about that
+difference and keep the active registry as the binding authority.
 
-`vaw.ps1 update -Apply` switches to the newest prepared generation of the
-installation. It refuses when the active selection changed since preparation
-or the prepared inventory no longer matches. Under an update lock it does the
-following:
+- `-Check` validates ownership, policy, Git membership, current package
+  inventory and exposures. A clean source and an eligible commit change
+  yield `update_available` and a check ID (exit 10). A current installation
+  yields `up_to_date`. An incompatible or interrupted one is blocked.
+- `-CheckId` requires the reviewed inputs. Preparation uses the approved
+  definitions from the selected packages, matching them to live definitions.
+  It builds in a fresh private directory under `installations/deployments`,
+  checks the complete adapter matrix and runs each package's discovery
+  command. The private plan binds both activation images, all link targets,
+  the input fingerprints and the source revision. Its full SHA-256 is
+  the plan ID. A digest identifies a plan. The owner authorizes the operation.
+- `-Apply -PlanId` requires that exact plan, the unchanged preimage and the
+  reviewed source. `-Rollback -PlanId` requires the last applied plan and
+  its matching postimage. Neither operation accepts a destination override,
+  a different registry or unchecked preparation.
+- The runtime obtains exclusive update, registration, activation and setup
+  locks and respects the deployment writer lock when present. It holds read
+  handles on the package files and control inputs. A pending journal under
+  `installations/adapter-updates/<id>` pauses cooperating operations within
+  that workspace before the first link change. It detaches the old junctions,
+  atomically replaces the workspace activation and exposes the destination
+  junctions. It verifies every target and its native manifest, command and
+  runtime locator before marking the switch complete.
+- A handled failure attempts to restore the original selection and all
+  junctions. `-Recover -PlanId` resumes restoration of a pending operation,
+  including an interrupted rollback. Only missing links and either reviewed
+  target are admissible during recovery. Unexpected state fails closed.
+  Keep the plan, journal and both generations private and intact.
 
-1. Copies the selection, the registries and the maintenance window to a
-   recovery directory.
-2. Marks the window paused.
-3. Pins the new workplace revision in the primary registries.
-4. Replaces the selection atomically.
-5. Moves the native skill links that point to a package of the same profile and
-   agent.
-6. Verifies the workplace binding with the new packages' own resolver.
+The group of filesystem changes is recoverable. Individual links can be
+absent during the switch. Older clients may cache instructions or lack the
+scoped journal check. Require a quiet workspace throughout the operation.
+The route does not stop running processes, pause other workspaces, edit
+policies or grant permission to deploy, remove output or retire branches.
 
-On success the window is marked completed and the transition is recorded under
-`.local/updates/<id>.json`. On any failure every control is restored from the
-recovery copy and the command exits `1`.
-
-`vaw.ps1 rollback` returns to the selection, registries, window and skill links
-that the last apply replaced. It refuses when the controls changed since that
-apply, and refuses a second rollback.
+Follow the [operator procedure](../../docs/agent-transition.md#refresh-all-workspace-adapters).
+Run `tests/WorkspaceAdapters.Tests.ps1` on Windows for a synthetic two-agent
+matrix with process interruption, rollback and recovery checks.
 
 Updates are prepared from the source checkout. A workspace's own qualification
 recipe, such as staged evidence scripts, is outside this contract. The low-level

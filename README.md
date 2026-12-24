@@ -182,8 +182,11 @@ the commands in that file from any working directory and name the repository
 explicitly when working outside it. Installed binding and skill commands use the
 same registry automatically. Activate again after relocating an installation.
 
-Use `vaw.ps1 update -Check` to review an existing installation. Keep deployed
-generations pinned while the [stabilization hold](docs/stabilization-017.md) is active.
+General generation switching remains under the [stabilization hold](docs/stabilization-017.md).
+For a same-revision workspace refresh, use **Installations → Check adapters**
+or `./vaw.ps1 update -Id <id> -AdaptersOnly -Check` in the source checkout.
+Follow the [adapter procedure](docs/agent-transition.md#refresh-all-workspace-adapters)
+to prepare, review, apply or recover the complete set of member adapters.
 
 ## Workplace binding
 

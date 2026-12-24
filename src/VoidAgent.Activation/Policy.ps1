@@ -69,6 +69,9 @@ function Set-VoidAgentOwnerPolicy {
         if ($target.status -cne 'resolved' -or !$target.root.Equals($Path, $pathComparison)) {
             throw 'The installation identity changed. Refresh before editing policy.'
         }
+        if ((Get-VoidAgentActivationRestrictions -RuntimeRoot $root -Path $Path)['adapterTransition']) {
+            throw 'Recover the interrupted workspace adapter transition before editing policy.'
+        }
         $current = Get-VoidAgentOwnerPolicy -RuntimeRoot $root -Path $Path
         if ($current.token -cne $ExpectedToken) { throw 'Policy changed. Reload before saving.' }
         $index = Read-ActivationIndex $indexPath
