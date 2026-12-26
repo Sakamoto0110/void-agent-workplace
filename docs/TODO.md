@@ -570,7 +570,12 @@ Leave active policies, adapters, user data and the global hold unchanged.
 
 **Parent:** [Build artifact lifecycle](ROADMAP.md#build-artifact-lifecycle)
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** Revision `4ad4b26` introduced the seed schema, the two new skills,
+the retired catalog record and historical report access. Platform checks
+passed with 24 capabilities. Discovery passed 139 assertions. The activation
+suite passed 63 assertions, including preserved restrictions.
 
 Disable the legacy policy. Implement the separate
 [build-artifacts/1 contract](../contracts/cleanup/build-artifacts.md) and
@@ -593,7 +598,20 @@ Preserve failed and cancelled attempts for explicit review. Provide no sweep.
 
 **Parent:** [Build artifact lifecycle](ROADMAP.md#build-artifact-lifecycle)
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** The isolated tests for this change passed 168 retention,
+121 build and publish, and 185 historical report assertions. The workspace
+transition suite passed 1,522 checks with a prior cleanup selection and
+1,501 without it. Each run covered eight adapters and four interruptions
+across application and rollback. The standalone preview also retained an
+explicit opt-out. The local history test used a synthetic instance.
+
+The Control Center build at `4ad4b26` used a registered temporary directory.
+The offscreen report test passed before the producer released the directory.
+The original recipe, snapshot, validation result and receipt survived release.
+The test verified the sequence. Replaying arbitrary commands was out of scope.
+No live output release was required.
 
 Use isolated roots to check both agents' discovery, seed capture, rejected
 inputs, temporary-only builds, verified delivery and held outcomes. Exercise

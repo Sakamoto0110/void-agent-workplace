@@ -379,7 +379,12 @@ database upgrade nor general rollout.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** VAW-T23 and VAW-T24 qualified `build-artifacts/1` for both agents.
+A project keeps its previous selection and restrictions. Availability grants no
+release authority. See [qualification results](TODO.md#qualify-seeded-output-release).
+Keep installation decisions and adoption evidence local to their owners.
 
 Keep the recipe and the validation result even when a build's intermediate
 files can leave immediately. Capture the producer's declared command,
@@ -401,4 +406,4 @@ Failed and cancelled work waits for explicit review without a seven-day
 deadline. Verify both adapters, historical access and interrupted release
 on isolated copies. Track live adoption separately.
 
-**Child report:** none
+**Child report:** VAW-CR-R09-01
