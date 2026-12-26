@@ -10,7 +10,11 @@ $result = Test-VoidAgentPlatform `
     -ProfileIds @('sample') `
     -AgentIds @('codex', 'claude')
 if (-not $result.Valid) { throw "Platform validation failed: $($result.Errors -join ' | ')" }
-if ($result.CapabilityCount -ne 25) { throw 'Expected twenty-five platform capabilities including held deployment.' }
+if ($result.CapabilityCount -ne 24) { throw 'Expected twenty-four active catalog entries including deployment/1.' }
+$catalog = (Get-Content (Join-Path $root 'capabilities/registry.json') -Raw | ConvertFrom-Json).capabilities
+if ('workspace-deployment' -in $catalog.id -or @($catalog | Where-Object { $_.id -ceq 'deployment' -and $_.version -ceq '1' }).Count -ne 1) {
+    throw 'Only the current deployment capability belongs in the catalog.'
+}
 if ($result.AgentCount -ne 2) { throw 'Expected two native agent adapters.' }
 if ($result.ProfileSkillCount -ne 1) { throw 'Synthetic profile must contain one logical project skill.' }
 Import-Module (Join-Path $root 'src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force

@@ -23,10 +23,7 @@ try {
         if ($ProfilesPath -or $WorkplacesPath) { throw 'Installed deployment uses its pinned profiles and workplace definition.' }
         $packagePath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
         $manifest = Get-Content -LiteralPath (Join-Path $packagePath 'void-package.json') -Raw | ConvertFrom-Json
-        if (!$manifest.PSObject.Properties['workplace'] -or
-            @($manifest.capabilities | Where-Object { $_.id -ceq 'workspace-deployment' -and $_.version -ceq '1' }).Count -ne 1) {
-            throw 'This installed workplace package does not select workspace-deployment/1.'
-        }
+        if (!$manifest.PSObject.Properties['workplace']) { throw 'Historical deployment inspection requires a workplace package.' }
         $options.InstalledPackage = @{path=$packagePath;manifest=$manifest}
     }
     $options.ProfilesPath = if ($ProfilesPath) { $ProfilesPath } else { Join-Path $runtime 'profiles' }

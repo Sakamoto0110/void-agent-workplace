@@ -83,6 +83,9 @@ function Test-VoidAgentPlatform {
         $registry = (Read-VoidAgentJsonFile -Path $capabilityRegistryPath).Value
         foreach ($capability in @($registry.capabilities)) {
             $id = [string]$capability.id
+            if ($id -ceq 'workspace-deployment') {
+                Add-VoidAgentValidationError -Errors $errors -Message "Retired capability '$id' cannot re-enter the active catalog."
+            }
             if ($capabilityById.ContainsKey($id)) {
                 Add-VoidAgentValidationError -Errors $errors `
                     -Message "Capability registry contains duplicate ID '$id'."
@@ -286,6 +289,7 @@ function Test-VoidAgentPlatform {
         }
         foreach ($selection in @($composition.capabilities)) {
             $capabilityId = [string]$selection.id
+            if ($capabilityId -ceq 'workspace-deployment' -and $selection.version -ceq '1') { continue }
             if (-not $capabilityById.ContainsKey($capabilityId)) {
                 Add-VoidAgentValidationError -Errors $errors `
                     -Message "Profile '$profileId' selects unknown capability '$capabilityId'."

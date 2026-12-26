@@ -12,14 +12,6 @@
       "writeContracts": ["void.worktree-release/1"]
     },
     {
-      "id": "void-workspace-deployment",
-      "path": "skills/void-workspace-deployment",
-      "declaredName": "void-workspace-deployment",
-      "capabilities": [{ "id": "workspace-deployment", "version": "1" }],
-      "readContracts": ["void.workspace-deployment/1"],
-      "writeContracts": ["void.workspace-deployment/1"]
-    },
-    {
       "id": "void-baseline-propagation",
       "path": "skills/void-baseline-propagation",
       "declaredName": "void-baseline-propagation",

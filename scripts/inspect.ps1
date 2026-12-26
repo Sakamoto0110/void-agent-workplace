@@ -428,7 +428,7 @@ try {
             } catch { $checks.composition = @{ state = 'broken'; status = 'composition_invalid'; message = $_.Exception.Message } }
         }
         $supported = @($catalog.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })
-        $unmatched = @($declared | Where-Object { $_ -cnotin $supported })
+        $unmatched = @($declared | Where-Object { $_ -cnotin $supported -and $_ -cne 'workspace-deployment/1' })
         $capabilities = @(foreach ($item in $catalog.capabilities) {
             if ($checks.Contains('composition')) { break }
             $key = "$($item.id)/$($item.version)"

@@ -229,7 +229,19 @@ function Test-VoidAgentCapabilityFreeze {
     return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability") -ErrorAction Stop)
 }
 
+# Historical compositions are pinned inputs. Project only the known retired
+# version out of the effective selection, without changing the pinned bytes.
+function Get-VoidAgentEffectiveCapabilities($Capabilities) {
+    $legacy = @($Capabilities | Where-Object { $_.id -ceq 'workspace-deployment' })
+    if ($legacy.Count -gt 1) { throw "Duplicate capability 'workspace-deployment'." }
+    foreach ($entry in $Capabilities) {
+        if ($entry.id -ceq 'workspace-deployment' -and $entry.version -ceq '1') { continue }
+        $entry
+    }
+}
+
 Export-ModuleMember -Function @(
+    'Get-VoidAgentEffectiveCapabilities',
     'Get-VoidAgentDataRoot',
     'Get-VoidAgentFileHash',
     'Read-VoidAgentJsonFile',

@@ -1,6 +1,10 @@
 # Workspace deployment
 
-This is the frozen legacy route. The owner decision for [deployment/1](deployment.md) cannot enable its mutations. The following text describes historical behavior and preserves the meaning of existing receipts.
+This capability is retired from the catalog and both agent adapters.
+Use `deploy status` and `deploy cleanup-plan` through project binding to
+inspect historical records. The owner decision for [deployment/1](deployment.md)
+cannot enable legacy mutations. The following text describes historical
+behavior and preserves the meaning of existing receipts.
 
 Contract ID `void.workspace-deployment/1`. A selected workplace policy owns
 admission and the combined release. It identifies one primary member by profile

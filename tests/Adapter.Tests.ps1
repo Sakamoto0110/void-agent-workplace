@@ -40,7 +40,7 @@ try {
     Assert-Equal 2 $verification.AgentCount 'Agent count mismatch.'
     $registered = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../capabilities/registry.json') -Raw | ConvertFrom-Json).capabilities
     Assert-Equal $registered.Count $verification.CapabilityCount 'Capability count mismatch.'
-    Assert-Equal 26 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
+    Assert-Equal 24 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
     Assert-Equal $platformVersion $verification.PlatformVersion 'Platform version mismatch.'
 

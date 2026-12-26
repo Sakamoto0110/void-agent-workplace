@@ -121,6 +121,7 @@ function Get-VoidAgentWorkplaceProfileAlignment {
             RemoteName = [string]$declared.remoteName
             Record = $null
             Capabilities = $null
+            LegacyDeployment = $false
             Repository = $null
             RemoteIdentity = $null
         }
@@ -141,7 +142,9 @@ function Get-VoidAgentWorkplaceProfileAlignment {
                 $findings.Add((New-VoidAgentWorkplaceFinding -Code 'composition_mismatch' -ProfileId $profileId `
                     -Message "The composition of profile '$profileId' does not match its identity and revision."))
             }
-            $member.Capabilities = @(@($composition.capabilities | ForEach-Object { "$($_.id)/$($_.version)" }) | Sort-Object -CaseSensitive)
+            $effective = @(Get-VoidAgentEffectiveCapabilities $composition.capabilities)
+            $member.LegacyDeployment = $effective.Count -lt $composition.capabilities.Count
+            $member.Capabilities = @($effective | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object -CaseSensitive)
         }
         catch {
             $findings.Add((New-VoidAgentWorkplaceFinding -Code 'profile_unavailable' -ProfileId $profileId `
@@ -354,7 +357,11 @@ function Get-VoidAgentWorkplacePackageFindings {
             $findings.Add((New-VoidAgentWorkplaceFinding -Code 'package_platform_mismatch' -ProfileId $profileId `
                 -Message "Package '$root' has platform '$($package.platformVersion)', but the workplace pins '$($Definition.platformVersion)'."))
         }
-        $packaged = @(@($package.capabilities | ForEach-Object { "$($_.id)/$($_.version)" }) | Sort-Object -CaseSensitive)
+        # Only a profile with the original selection can own a historical package.
+        $declared = if ($member[0].LegacyDeployment) {
+            Get-VoidAgentEffectiveCapabilities $package.capabilities
+        } else { $package.capabilities }
+        $packaged = @($declared | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object -CaseSensitive)
         if (($packaged -join ', ') -cne (@($member[0].Capabilities) -join ', ')) {
             $findings.Add((New-VoidAgentWorkplaceFinding -Code 'package_capabilities_mismatch' -ProfileId $profileId `
                 -Message "Package '$root' capabilities differ from profile '$profileId'."))

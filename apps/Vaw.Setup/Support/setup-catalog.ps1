@@ -13,9 +13,7 @@ function Get-SetupCapabilityState($Definition, $Plan, $Restrictions, [bool]$Requ
     $id = $Definition.id
     $member = @($Plan.capabilities | Where-Object { $_.id -ceq $id -and $_.version -ceq $Definition.version }) | Select-Object -First 1
     if (Test-VoidAgentCapabilityFreeze -Capability $id -RuntimeRoot $runtime) {
-        $reason = if ($id -ceq 'workspace-deployment') {
-            'The legacy workspace deployment remains under a separate owner hold. Use deployment/1 for inspection.'
-        } elseif ($id -ceq 'deployment') {
+        $reason = if ($id -ceq 'deployment') {
             'The owner hold freezes deployment mutations. Read-only status and reports are available.'
         } else { 'The VAW runtime has frozen this capability.' }
         return @{state='frozen'; reason=$reason}

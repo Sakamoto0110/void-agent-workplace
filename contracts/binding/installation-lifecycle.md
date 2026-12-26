@@ -56,10 +56,17 @@ The source-only `update -AdaptersOnly` route implements
 `vaw.workspace-adapters/1` for a registered Windows workspace with both
 adapters on every member. Each member needs a verified project identity,
 locator and native junctions. The platform, profile and workplace revisions
-stay fixed. Preserve the catalog, member policies, skill and capability sets,
-selection metadata, original generation, binding registries, selector and
-maintenance window. A passive mirror can carry another pin. Warn about that
+stay fixed. Preserve member policies, selection metadata, original generation,
+binding registries, selector and maintenance window. A passive mirror can carry another pin. Warn about that
 difference and keep the active registry as the binding authority.
+
+Keep the capabilities, skills and contracts identical except for the complete
+retirement of `workspace-deployment/1`, `void-workspace-deployment` and
+`void.workspace-deployment/1`. The review and exact plan list every affected
+package in `retirements`. Reject partial or unexpected changes. Historical
+profile definitions remain byte-for-byte pinned. Their retired entry has no
+effect on new selections and grants no access to `deployment/1`. Rolling back
+restores the original packages with the legacy mutation hold still in force.
 
 - `-Check` validates ownership, policy, Git membership, current package
   inventory and exposures. A clean source and an eligible commit change

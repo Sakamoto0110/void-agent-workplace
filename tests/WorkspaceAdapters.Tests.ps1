@@ -43,6 +43,40 @@ function Assert-Selection([string]$Generation, [string]$ActivationHash) {
     foreach ($path in $pins.Keys) { Assert ((Hash $path) -ceq $pins[$path]) "Transition touched a protected input at $path." }
 }
 
+function Assert-Retirement([string]$Package, [bool]$Historical) {
+    $manifest = Read-Json (Join-Path $Package 'void-package.json')
+    $retired = @($manifest.capabilities | Where-Object id -CEQ 'workspace-deployment')
+    Assert ($retired.Count -eq [int]$Historical -and (!$Historical -or $retired[0].version -ceq '1')) "Wrong legacy capability in $Package."
+    Assert (@($manifest.skills -ceq 'void-workspace-deployment').Count -eq [int]$Historical) "Wrong legacy skill in $Package."
+    Assert (@($manifest.contracts -ceq 'void.workspace-deployment/1').Count -eq [int]$Historical) "Wrong legacy contract in $Package."
+    Assert ((Test-Path -LiteralPath (Join-Path $Package 'void-workspace-deployment')) -eq $Historical) "Wrong legacy skill directory in $Package."
+    $profile = Join-Path $Package "project-binding/scripts/runtime/profiles/$($manifest.profileId)/composition.json"
+    Assert ((Hash $profile) -ceq (Hash (Join-Path $profiles "$($manifest.profileId)/composition.json"))) 'The pinned profile was rewritten.'
+}
+
+# Validate selection changes independently of the eight-package fixture.
+& {
+    . (Join-Path $source 'src/VoidAgent.Activation/AdapterTransition.ps1')
+    $entry = @{capabilities=@(@{id='workspace-deployment';version='1'})
+        skills=@('void-workspace-deployment'); contracts=@('void.workspace-deployment/1')}
+    $one = Get-AdapterRetirement $entry 'alpha/codex'
+    foreach ($review in @(@{retirements=@()},@{retirements=@($one)})) {
+        $plan = $review | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+        Assert-AdapterRetirements $review $plan
+        $plan.retirements = if ($review.retirements.Count) { $null } else { @($one) }
+        $rejected=$false
+        try { Assert-AdapterRetirements $review $plan } catch { $rejected=$_.Exception.Message -like '*retirements changed*' }
+        Assert $rejected 'A different retirement list was accepted.'
+    }
+    foreach ($field in 'capabilities','skills','contracts','version') {
+        $invalid = $entry | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+        if ($field -eq 'version') { $invalid.capabilities[0].version='2' } else { $invalid[$field]=@() }
+        $rejected=$false
+        try { Get-AdapterRetirement $invalid 'alpha/codex' } catch { $rejected=$_.Exception.Message -like 'Incomplete or unsupported*' }
+        Assert $rejected "Invalid legacy selection accepted for $field."
+    }
+}
+
 # Only the disposable Git checkout gets these synchronization points. The test parent kills
 # the child after a durable write, so neither catch nor finally can restore the preimage.
 function Add-TestBarriers([string]$Path) {
@@ -127,6 +161,10 @@ try {
     $members = @('alpha','beta','gamma','delta')
     foreach ($member in $members) {
         New-MemberProfile $member
+        $compositionPath = Join-Path $profiles "$member/composition.json"
+        $composition = Read-Json $compositionPath
+        $composition.capabilities += [ordered]@{id='workspace-deployment';version='1'}
+        Write-Json $composition $compositionPath
         $repo = New-MemberRepository $folder "Repo-$member" $member
         $identity = Join-Path $repo '.governance'
         New-Item -ItemType Directory -Path $identity | Out-Null
@@ -159,6 +197,18 @@ try {
     [IO.File]::WriteAllText($extraDefinition, 'consumer-only')
     $files = [ordered]@{}
     $links = foreach ($package in $bound.packages) {
+        # Only the synthetic preimage exposes the retired skill. Current materialization
+        # omits it even when the original private composition still names it.
+        Assert-Retirement $package.destination $false
+        $path = Join-Path $package.destination 'void-package.json'
+        $legacy = Read-Json $path
+        $legacy.capabilities += [ordered]@{id='workspace-deployment';version='1'}
+        $legacy.skills = @(($legacy.skills + 'void-workspace-deployment') | Sort-Object)
+        $legacy.contracts = @(($legacy.contracts + 'void.workspace-deployment/1') | Sort-Object)
+        Write-Json $legacy $path
+        $skill = Join-Path $package.destination 'void-workspace-deployment'
+        New-Item -ItemType Directory -Path $skill | Out-Null
+        Set-Content -LiteralPath (Join-Path $skill 'SKILL.md') -Value '---','name: void-workspace-deployment','description: Historical fixture.','---'
         $native = if ($package.agent -ceq 'codex') { '.agents' } else { '.claude' }
         $path = Join-Path $folder "Repo-$($package.profileId)/$native/skills"
         New-Item -ItemType Directory -Path (Split-Path -Parent $path) | Out-Null
@@ -209,6 +259,8 @@ try {
     $before = Get-HeldFixtureSnapshot $layout
     $check = Invoke-Adapters @('-Check') 10
     Assert ($check.status -ceq 'update_available' -and $check.checkId -cmatch '^[0-9a-f]{16}$') 'Missing checked adapter plan.'
+    $expectedKeys = @($members | ForEach-Object { "$_/codex"; "$_/claude" })
+    Assert ($check.retirements.Count -eq 8 -and !(Compare-Object $expectedKeys $check.retirements.key -CaseSensitive)) 'Review omitted a legacy adapter retirement.'
     Assert (@($check.warnings -match 'passive registry').Count -eq 1) 'The passive mirror mismatch was hidden.'
     & (Join-Path $source 'apps/Vaw.Setup.Tests/workspace-adapter-check.ps1') -RuntimeRoot $vaw -WorkspacePath $folder -Id sample
     Assert ((Get-HeldFixtureSnapshot $layout) -ceq $before) 'Check altered the active selection or wrote a candidate.'
@@ -233,7 +285,7 @@ try {
 
     $prepared = Invoke-Adapters @('-CheckId',$check.checkId)
     Assert ($prepared.status -ceq 'prepared' -and $prepared.packages -eq 8 -and $prepared.planId -cmatch '^[0-9a-f]{64}$') 'Preparation did not qualify all eight packages.'
-    $expectedKeys = @($members | ForEach-Object { "$_/codex"; "$_/claude" })
+    Assert ($prepared.retirements.Count -eq 8 -and !(Compare-Object $check.retirements.key $prepared.retirements.key -CaseSensitive)) 'Preparation changed the reviewed retirements.'
     Assert ($prepared.discovery.Count -eq 8 -and $prepared.links.Count -eq 8 -and
         !(Compare-Object $expectedKeys $prepared.discovery.key -CaseSensitive) -and
         !(Compare-Object $expectedKeys $prepared.links.key -CaseSensitive) -and
@@ -241,6 +293,16 @@ try {
     Assert ((Hash $prepared.planPath) -ceq $prepared.planId) 'The plan ID does not match the exact review.'
     Write-Output 'PASS Read-only checks, member policy, stale check refusal and all eight discovery probes.'
     $candidate = $prepared.generation
+    foreach ($row in $prepared.links) {
+        Assert-Retirement $row.before $true
+        Assert-Retirement $row.after $false
+        $old = Read-Json (Join-Path $row.before 'void-package.json')
+        $new = Read-Json (Join-Path $row.after 'void-package.json')
+        $old.capabilities = @($old.capabilities | Where-Object id -CNE 'workspace-deployment')
+        $old.skills = @($old.skills -cne 'void-workspace-deployment')
+        $old.contracts = @($old.contracts -cne 'void.workspace-deployment/1')
+        Assert (($old | ConvertTo-Json -Depth 12 -Compress) -ceq ($new | ConvertTo-Json -Depth 12 -Compress)) "Unrelated manifest change for $($row.key)."
+    }
     Assert (!(Get-ChildItem -LiteralPath $candidate -Filter private-notes.txt -Recurse -Force)) 'A private file escaped the admitted definition set.'
     $planId = $prepared.planId
     $otherPlan = '0' * 64
@@ -349,11 +411,14 @@ try {
     $active = Read-Json $activation
     Assert ($result.status -ceq 'applied' -and $active.sourceCommit -ceq $head -and $active.privateSettings.preserve -ceq 'fixture') 'Apply changed unrelated settings or selected another source.'
     Assert-Selection $candidate $newHash
-    Assert ((Invoke-Adapters @('-Check')).status -ceq 'up_to_date') 'Applied selection remains out of date.'
+    foreach ($link in $links) { Assert-Retirement $link.path $false }
+    $current = Invoke-Adapters @('-Check')
+    Assert ($current.status -ceq 'up_to_date' -and $current.retirements.Count -eq 0) 'Applied selection remains out of date.'
     Assert-Recoverable '-Rollback' $candidate $original $newHash
     $result = Invoke-Adapters $rollback
     Assert ($result.status -ceq 'rolled_back') 'Rollback did not complete.'
     Assert-Selection $original $originalHash
+    foreach ($link in $links) { Assert-Retirement $link.path $true }
     Assert ((Get-HeldFixtureSnapshot $original) -ceq $originalTree) 'The original generation changed.'
     Write-Output "PASS: $script:assertions workspace adapter assertions, eight packages and junctions, four interrupted transitions."
 } finally {

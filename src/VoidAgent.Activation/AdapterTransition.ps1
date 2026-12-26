@@ -150,10 +150,32 @@ function Assert-AdapterLinks($Rows,[string]$Side) {
 }
 
 
+# The only permitted change to an adapter selection is removal of this
+# exact, complete historical declaration. Never infer a replacement grant.
+function Get-AdapterRetirement($Manifest,[string]$Key) {
+    $caps=@($Manifest.capabilities | Where-Object id -CEQ 'workspace-deployment')
+    $skills=@($Manifest.skills -ceq 'void-workspace-deployment')
+    $contracts=@($Manifest.contracts -ceq 'void.workspace-deployment/1')
+    if (!$caps.Count -and !$skills.Count -and !$contracts.Count) { return }
+    if ($caps.Count -ne 1 -or $caps[0].version -cne '1' -or $skills.Count -ne 1 -or $contracts.Count -ne 1) {
+        throw "Incomplete or unsupported legacy deployment selection for '$Key'."
+    }
+    [ordered]@{key=$Key; capability='workspace-deployment/1'; skill=$skills[0]; contract=$contracts[0]}
+}
+
+function Assert-AdapterRetirements($Snapshot,$Plan) {
+    # Preserve empty arrays and singletons. Piping an empty list to JSON emits no bytes.
+    if (!$Plan.Contains('retirements') -or
+        (ConvertTo-Json -InputObject $Snapshot.retirements -Compress) -cne (ConvertTo-Json -InputObject $Plan.retirements -Compress)) {
+        throw 'The reviewed adapter retirements changed.'
+    }
+}
+
 function Get-AdapterSnapshot($Target, $Selection, $Leases, [switch]$Recovering) {
     $root=$Target.infrastructureRoot
     $controls=[ordered]@{}
     $warnings=[Collections.Generic.List[string]]::new()
+    $retirements=[Collections.Generic.List[object]]::new()
     $registry=Join-Path $root 'registry/activations.json'
     $controls[$registry] = Get-AdapterFilePin $registry $Leases
     $index = Read-ActivationIndex $registry
@@ -256,17 +278,19 @@ function Get-AdapterSnapshot($Target, $Selection, $Leases, [switch]$Recovering) 
             if (!$package) { throw "Missing package for '$key'." }
             $manifest=Read-ActivationMap (Join-Path $package 'void-package.json')
             if ($manifest.workplace.id -cne $binding.workplaceId) { throw 'Wrong workplace in adapter package.' }
+            $retired=Get-AdapterRetirement $manifest $key
+            if ($retired) { $retirements.Add($retired) }
             Assert-VoidAgentPackagePolicy -RuntimeRoot $root -Path $repo -Agents $agent -Capabilities $manifest.capabilities.id -Replace
             $folder=if ($agent -ceq 'codex') { '.agents' } else { '.claude' }
             [ordered]@{ key=$key; repository=$repo; path=(Join-Path $repo "$folder/skills"); before=$package }
         }
     })
     if ($rows.Count -ne $packages.get_Count()) { throw 'Incomplete workspace adapter matrix.' }
-    return [ordered]@{ inputs=$controls; rows=$rows; definitions=$definitions; warnings=$warnings.ToArray()
+    return [ordered]@{ inputs=$controls; rows=$rows; definitions=$definitions; warnings=$warnings.ToArray(); retirements=$retirements.ToArray()
         registration=(Get-AdapterDigest (Get-AdapterBytes $scope)) }
 }
 
-function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases) {
+function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases,[switch]$HistoricalRollback) {
     $byKey=Test-AdapterInventory $Target $Next $Leases
     if ($byKey.get_Count() -ne $Snapshot.rows.Count) { throw 'Unexpected candidate package count.' }
     foreach ($row in $Snapshot.rows) {
@@ -274,6 +298,16 @@ function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases) {
         if (!$candidate) { throw "Missing replacement for '$($row.key)'." }
         $old=Read-ActivationMap (Join-Path $row.before 'void-package.json')
         $new=Read-ActivationMap (Join-Path $candidate 'void-package.json')
+        if (!$HistoricalRollback) {
+            if ((Get-AdapterRetirement $new $row.key) -or [IO.Path]::Exists((Join-Path $candidate 'void-workspace-deployment'))) {
+                throw "Candidate '$($row.key)' still exposes the retired workspace deployment adapter."
+            }
+            if (Get-AdapterRetirement $old $row.key) {
+                $old.capabilities=@($old.capabilities | Where-Object id -CNE 'workspace-deployment')
+                $old.skills=@($old.skills -cne 'void-workspace-deployment')
+                $old.contracts=@($old.contracts -cne 'void.workspace-deployment/1')
+            }
+        }
         foreach ($property in 'capabilities','skills','contracts','workplace') {
             if (($old[$property] | ConvertTo-Json -Depth 64 -Compress) -cne ($new[$property] | ConvertTo-Json -Depth 64 -Compress)) {
                 throw "Adapter-only replacement cannot change '$property' for '$($row.key)'."
@@ -351,6 +385,7 @@ function New-AdapterPlan($Context,$Snapshot,$Selection,[byte[]]$Before,$Review,$
     $plan=[ordered]@{
         contract='vaw.workspace-adapters/1'; id=$target.id; root=$target.root; source=$next.sourceCommit
         checkId=$Review.checkId; generation=$generation; inputs=$Snapshot.inputs; rows=$Snapshot.rows; discovery=$proof
+        retirements=$Snapshot.retirements
         previousJournal=(Get-AdapterJournal $Context.journal).hash; registration=$Snapshot.registration
         before=[Convert]::ToBase64String($Before); after=[Convert]::ToBase64String((Get-AdapterBytes $next))
     }
@@ -360,7 +395,8 @@ function New-AdapterPlan($Context,$Snapshot,$Selection,[byte[]]$Before,$Review,$
     $path=Join-Path $Context.directory "$planId.json"
     Write-AdapterRecord $path $bytes ''
     return [ordered]@{ status='prepared'; id=$target.id; checkId=$Review.checkId; planId=$planId; planPath=$path
-        generation=$generation; packages=$proof.Count; discovery=$proof; links=$plan.rows; from=$Review.from; to=$Review.to; warnings=$Review.warnings }
+        generation=$generation; packages=$proof.Count; discovery=$proof; links=$plan.rows; from=$Review.from; to=$Review.to; warnings=$Review.warnings
+        retirements=$plan.retirements }
 }
 
 # Never expose old and new junctions together. A crash can leave missing links,
@@ -465,7 +501,10 @@ function Invoke-AdapterPlan($Context,$Journal,[string]$Mode,$Leases) {
         }
     } else {
         $snapshot=Get-AdapterSnapshot $target $selection.before $Leases
-        Test-AdapterCandidate $target $snapshot $selection.after $Leases
+        # Plans issued before retirement could only preserve identical selections.
+        $historical=$Mode -eq 'Rollback' -and !$plan.Contains('retirements')
+        if (!$historical) { Assert-AdapterRetirements $snapshot $plan }
+        Test-AdapterCandidate $target $snapshot $selection.after $Leases -HistoricalRollback:$historical
     }
     if ((Get-AdapterDigest (Get-AdapterBytes $snapshot.inputs)) -cne (Get-AdapterDigest (Get-AdapterBytes $plan.inputs))) {
         throw 'The registry, policy, definitions, identities or writer controls changed. Review the installation again.'
@@ -552,8 +591,10 @@ function Invoke-VoidAgentWorkspaceAdapterUpdate {
         Assert-AdapterLinks $snapshot.rows before
         $review.warnings=$snapshot.warnings
         $review.packages=$snapshot.rows.Count
+        $review['retirements']=$snapshot.retirements
         $review['links']=$snapshot.rows
         $stamp=[ordered]@{id=$Id;source=$head;activation=(Get-AdapterDigest $before);inputs=$snapshot.inputs;links=$snapshot.rows;journal=$journal.hash}
+        $stamp['retirements']=$snapshot.retirements
         $review['checkId']=(Get-AdapterDigest (Get-AdapterBytes $stamp)).Substring(0,16)
         $review.status=if ($active.sourceCommit -ceq $head) { 'up_to_date' } else { 'update_available' }
         if ($Mode -eq 'Check') { return $review }

@@ -85,7 +85,7 @@ try {
             $data = ReadJson $path
             $data.profileId = $name
             if ($doc -eq 'composition.json') {
-                foreach ($cap in 'workspace-deployment','baseline-management','baseline-propagation') {
+                foreach ($cap in 'baseline-management','baseline-propagation') {
                     $data.capabilities += @{id=$cap;version='1'}
                 }
             }
@@ -173,6 +173,12 @@ try {
                 WorkplaceId='fixture'; WorkplacesPath=$definitions; BindingsPath=$bindings
             }
             Install-VoidAgentProfileAdapter @install | Out-Null
+            $manifest = ReadJson (Join-Path $destination 'void-package.json')
+            Assert ('workspace-deployment' -notin $manifest.capabilities.id -and
+                'void-workspace-deployment' -notin $manifest.skills -and
+                'void.workspace-deployment/1' -notin $manifest.contracts -and
+                !(Test-Path -LiteralPath (Join-Path $destination 'void-workspace-deployment'))) (
+                "Unexpected legacy selection in $name/$agent.")
             # Keep the runtime locator independent of the user's installation.
             $locator = Join-Path $destination 'project-binding/runtime.json'
             $fixtureRuntime = ReadJson $locator
@@ -211,6 +217,19 @@ try {
         $heldStatus.data.worktreeClosureFrozen -and !$heldStatus.data.missing.Count) 'The status route did not report both protections.'
     $empty = Run $caller $entry $argsPlan
     Assert ($empty.exit -eq 0 -and $empty.data.status -ceq 'not_started' -and !(Test-Path -LiteralPath $deployRoot)) 'An empty plan created deployment state.'
+
+    # Inspection still needs the active workplace package and its pinned inventory.
+    $invalidPath = Join-Path $fixture 'invalid-activation.json'
+    $invalid = ReadJson $activationPath
+    $invalid.packages = @($invalid.packages | Where-Object { $_ -ne $packages['engine/codex'] })
+    WriteJson $invalidPath $invalid
+    $unselected = Run $caller $entry @('deploy','status','-ActivationPath',$invalidPath)
+    Assert ($unselected.exit -eq 1 -and $unselected.data.message -match 'active installation') 'An unselected package could inspect the installation.'
+    $invalid = ReadJson $activationPath
+    $invalid.packageInventorySha256 = '0' * 64
+    WriteJson $invalidPath $invalid
+    $unverified = Run $caller $entryClaude @('deploy','cleanup-plan','-ActivationPath',$invalidPath,'-DeploymentId','combined-release')
+    Assert ($unverified.exit -eq 1 -and $unverified.data.message -match 'Deployment evidence changed') 'Inspection ignored the inventory pin.'
 
     # The legacy hold precedes caller, repository override and request validation.
     $legacyPath = Join-Path $fixture 'legacy.json'
@@ -255,6 +274,12 @@ try {
         $record.projects[$name] = @{topic=$true; branch=$topic; head=$member.head; pr=1; mergeCommit=$member.head}
     }
     $record.status = $record.phase = 'completed'
+    $record.workspaceId = 'other'
+    WriteJson $stateFile $record
+    $unrelated = Run $caller $entry $argsPlan
+    Assert ($unrelated.exit -eq 0 -and $unrelated.data.reason -ceq 'policy_or_workspace_changed' -and
+        !$unrelated.data.projects.Count) 'A record from a different workspace opened closing review.'
+    $record.workspaceId = 'fixture'
     WriteJson $stateFile $record
     $beforePlan = (Pin $stateFile).sha256
     $before = Get-HeldFixtureSnapshot $fixture

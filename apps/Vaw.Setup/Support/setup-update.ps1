@@ -78,6 +78,9 @@ function Get-SetupWorkspaceAdapterReview($Target, $Review) {
     }
     $Review.reason = @(
         'The workspace updates Codex and Claude adapters together for all members. Setup is read-only for this operation.'
+        if ($check.retirements) {
+            "Retires workspace-deployment/1 and void-workspace-deployment in $($check.retirements.Count) packages. The previous generation stays available for rollback."
+        }
         if ($check.from.sourceCommit -and $check.to.sourceCommit) {
             "Installed revision  $($check.from.sourceCommit)"
             "Source revision  $($check.to.sourceCommit)"

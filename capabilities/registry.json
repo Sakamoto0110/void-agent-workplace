@@ -83,16 +83,6 @@
       "remoteRequirement": "none"
     },
     {
-      "id": "workspace-deployment",
-      "version": "1",
-      "contractIds": ["void.workspace-deployment/1"],
-      "contractPaths": ["contracts/deployment/workspace-deployment.md"],
-      "schemaPaths": ["schemas/platform/workspace-deployment-policy.schema.json", "schemas/platform/workspace-deployment-request.schema.json"],
-      "agentSkillRequired": true,
-      "requiresGit": true,
-      "remoteRequirement": "hosted"
-    },
-    {
       "id": "baseline-propagation",
       "version": "1",
       "contractIds": ["void.baseline-propagation/1"],

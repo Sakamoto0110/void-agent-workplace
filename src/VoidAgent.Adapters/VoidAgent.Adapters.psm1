@@ -85,6 +85,7 @@ function Read-VoidAgentAdapterPlan {
         if ([string]$agentManifest.agentId -cne $Adapter) { throw 'Agent manifest identity mismatch.' }
     }
     $agentRoot = Split-Path -Parent $manifestPath
+    $composition.capabilities = @(Get-VoidAgentEffectiveCapabilities $composition.capabilities)
     $selectionKeys = @{}
     $capabilityRegistry = (Read-VoidAgentJsonFile -Path (Join-Path $root 'capabilities/registry.json')).Value
     $capabilityById = @{}
@@ -216,7 +217,7 @@ function Get-VoidAgentCapabilityAvailability {
     $remote = if ($RemoteIdentity -clike 'remote:*') { 'hosted' }
         elseif ($RemoteIdentity -clike 'file:*') { 'configured' } else { 'none' }
     $ranks = @{none=0; configured=1; hosted=2}
-    foreach ($selected in $composition.capabilities) {
+    foreach ($selected in Get-VoidAgentEffectiveCapabilities $composition.capabilities) {
         $entry = @($registry.capabilities | Where-Object { $_.id -ceq $selected.id -and $_.version -ceq $selected.version })
         if ($entry.Count -ne 1) { throw "Unsupported capability '$($selected.id)/$($selected.version)'." }
         $capability = $entry[0]

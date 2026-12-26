@@ -170,11 +170,10 @@ try {
         $remotePreview.remoteIdentity -like 'file:*') 'Preview did not select the accepted configured remote profile.'
     $localPreview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Local')
     Assert ($localPreview.bindingKind -eq 'local' -and $localPreview.profileId -eq 'local-project' -and !$localPreview.remoteIdentity) 'An explicit local plan selected the configured remote profile.'
-    $deployment = $remotePreview.capabilities | Where-Object id -CEQ 'workspace-deployment'
-    Assert (!$deployment.available -and !$deployment.selected -and 'versioning' -cin $remotePreview.capabilityIds -and
-        'worktree-closure' -cnotin $remotePreview.capabilityIds) 'The default capability selection did not honor the profile and hosting requirements.'
+    Assert ('workspace-deployment' -cnotin $remotePreview.capabilities.id -and 'versioning' -cin $remotePreview.capabilityIds -and
+        'worktree-closure' -cnotin $remotePreview.capabilityIds) 'The default capability selection exposed a retired capability.'
     $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','workspace-deployment') 1
-    Assert ($unavailable.message -match 'hosted_remote_required') 'An explicitly unavailable capability was accepted.'
+    Assert ($unavailable.message -match 'not_in_profile') 'An explicitly retired capability was accepted.'
     $collisionRoot = Join-Path $remote '.governance/state/packages/claude/project-binding'
     New-Item -ItemType Directory -Path $collisionRoot -Force | Out-Null
     $collision = Join-Path $collisionRoot 'unrelated.txt'

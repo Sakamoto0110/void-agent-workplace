@@ -175,6 +175,15 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
         print(output.strip(), flush=True)
 
 
+def check_current_catalog(catalog):
+    assert all(row["id"] != "workspace-deployment" for row in catalog["capabilities"])
+    assert all(row["name"] != "void-workspace-deployment" and "workspace-deployment" not in row["capabilityIds"]
+               for row in catalog["skills"])
+    # A portable copy has neither the source runtime's private release nor an installation grant.
+    deployment = next(row for row in catalog["capabilities"] if (row["id"], row["version"]) == ("deployment", "1"))
+    assert deployment["state"] == "frozen"
+
+
 def check_single_adapter_catalogs(runtime, project, request):
     for missing, available in (("claude", "codex"), ("codex", "claude")):
         manifest = runtime / "adapters" / missing / "manifest.json"
@@ -182,16 +191,64 @@ def check_single_adapter_catalogs(runtime, project, request):
         manifest.rename(parked)
         try:
             catalog = request("catalog")
+            check_current_catalog(catalog)
             assert {row["agent"] for row in catalog["skills"]} == {available}
             plan = request("discover", path=str(project), local=True)
             assert plan["foundationAdapters"] == [available], plan
             adapters = {row["id"]: row for row in plan["adapterCatalogs"]}
             assert adapters[available]["available"] and not adapters[missing]["available"]
             assert "Missing adapter manifest" in adapters[missing]["reason"]
+            check_current_catalog(plan["referenceCatalog"])
             assert {row["agent"] for row in plan["referenceCatalog"]["skills"]} == {available}
             assert not (project / ".governance").exists()
         finally:
             parked.rename(manifest)
+
+
+def check_stale_composition(request, options, composition):
+    original = composition.read_bytes()
+    try:
+        stale = json.loads(original)
+        entry = {"id": "workspace-deployment", "version": "1"}
+        stale["capabilities"].append(entry)
+        composition.write_text(json.dumps(stale), encoding="utf-8")
+        before = composition.read_bytes()
+        discovered = request("discover", **options)
+        check_current_catalog(discovered["referenceCatalog"])
+        assert "workspace-deployment" not in discovered["capabilityIds"]
+        assert set(discovered["foundationAdapters"]) == {"codex", "claude"}
+        for adapter in discovered["adapters"]:
+            assert adapter["available"] and "void-workspace-deployment" not in adapter["skills"]
+        rejected = request("preview", **(options | {"capabilities": ["workspace-deployment"]}))
+        assert rejected["status"] == "error" and "retired" in rejected["message"].lower(), rejected
+        assert composition.read_bytes() == before
+
+        # Only the exact retired version is compatible with historical profiles.
+        entry["version"] = "2"
+        composition.write_text(json.dumps(stale), encoding="utf-8")
+        invalid = request("discover", **options)
+        assert invalid["status"] == "error" and "workspace-deployment/2" in invalid["message"], invalid
+    finally:
+        composition.write_bytes(original)
+
+
+def check_historical_review(request, target, manifest):
+    # Simulate an already mounted manifest without installing or running any historical code.
+    original = manifest.read_bytes()
+    try:
+        historical = json.loads(original)
+        historical["capabilities"].append({"id": "workspace-deployment", "version": "1"})
+        historical["skills"].append("void-workspace-deployment")
+        manifest.write_text(json.dumps(historical), encoding="utf-8")
+        before = manifest.read_bytes()
+        reviewed = request("review-configuration", **target)["members"][0]
+        capability = next(row for row in reviewed["capabilities"] if row["id"] == "workspace-deployment")
+        skill = next(row for row in reviewed["skills"] if row["name"] == "void-workspace-deployment")
+        assert capability["version"] == "1" and skill["agent"] == historical["agentId"]
+        assert all(row["state"] == "unavailable" and row["selection"] == "Enabled" for row in (capability, skill))
+        assert manifest.read_bytes() == before
+    finally:
+        manifest.write_bytes(original)
 
 
 def exercise(package, folder, fixture, native_fixture):
@@ -206,6 +263,10 @@ def exercise(package, folder, fixture, native_fixture):
     assert (runtime / "policies/frozen-capabilities/worktree-closure").is_file()
     assert (runtime / "policies/frozen-capabilities/workspace-deployment").is_file()
     assert not (runtime / ".local" / "frozen-capabilities").exists()
+    retired = json.loads((runtime / "capabilities/retired.json").read_bytes())
+    assert ("workspace-deployment", "1") in {(row["id"], row["version"]) for row in retired["capabilities"]}
+    skill = next(row for row in retired["skills"] if row["name"] == "void-workspace-deployment")
+    assert set(skill["agents"]) == {"codex", "claude"} and skill["capabilityIds"] == ["workspace-deployment"]
 
     def request(operation, **arguments):
         command = run(
@@ -229,17 +290,17 @@ def exercise(package, folder, fixture, native_fixture):
     project.mkdir(parents=True)
     second.mkdir()
     global_catalog = request("catalog")
+    check_current_catalog(global_catalog)
     catalog_entries = {(row["id"], row["version"]): row for row in global_catalog["capabilities"]}
     registered = json.loads((runtime / "capabilities" / "registry.json").read_text(encoding="utf-8"))["capabilities"]
     assert {(row["id"], row["version"]) for row in registered} == catalog_entries.keys()
     assert {row["id"] for row in catalog_entries.values() if row["state"] == "available"} == {"project-binding", "skill-discovery"}
-    assert catalog_entries["workspace-deployment", "1"]["state"] == "frozen"
     for agent in ("codex", "claude"):
         entries = {row["name"]: row for row in global_catalog["skills"] if row["agent"] == agent}
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
         assert {row["declaredName"] for row in manifest["skills"]} == entries.keys()
         assert entries["project-binding"]["state"] == "available"
-        assert entries["void-workspace-deployment"]["state"] == "frozen"
+        assert not (runtime / "adapters" / agent / "skills" / "void-workspace-deployment").exists()
         assert entries["void-versioning"]["state"] == "unavailable"
     # Use the same redirected UTF-8 pipes as the desktop host, including on OEM consoles.
     unicode_root = folder / "Review · café 日本語"
@@ -256,15 +317,14 @@ def exercise(package, folder, fixture, native_fixture):
     options = {"path": str(project), "local": True, "agents": ["codex", "claude"], "capabilities": ["versioning"]}
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
-    # A portable copy has neither the source runtime's private release nor an
-    # installation grant. Neither deployment route may enter a project plan.
-    assert catalog_entries["deployment", "1"]["state"] == "frozen"
-    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"workspace-deployment", "deployment"}
+    check_current_catalog(discovery["referenceCatalog"])
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"deployment"}
     planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
                for adapter in discovery["adapterCatalogs"]}
     for agent in options["agents"]:
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
-        assert planned[agent] == {row["declaredName"] for row in manifest["skills"]} - {"void-workspace-deployment"}
+        assert planned[agent] == {row["declaredName"] for row in manifest["skills"]}
+        assert request("catalog-detail", **options, key=f"{agent}/void-workspace-deployment/platform")["status"] == "error"
     assert not (project / ".governance").exists()
     draft = request("discover", path=str(project), local=True, draftRoot=str(project),
                     draftProfile=discovery["profileId"], disabledCapabilities=["versioning"])
@@ -302,6 +362,7 @@ def exercise(package, folder, fixture, native_fixture):
         document["id" if filename == "profile.json" else "profileId"] = profile_id
         (definition / filename).write_text(json.dumps(document), encoding="utf-8")
     options |= {"profileId": profile_id, "profilesPath": str(definition_root)}
+    check_stale_composition(request, options, definition / "composition.json")
     preview = request("preview", **options)
     assert not (project / ".governance" / "state").exists()
     packages = project / ".governance/state/packages"
@@ -370,9 +431,10 @@ def exercise(package, folder, fixture, native_fixture):
     saved = {(row["id"], row["version"]): row for row in configuration["capabilities"]}
     assert saved["versioning", "2"]["selection"] == "Enabled"
     assert saved["validation-workspace", "1"]["selection"] == "Disabled"
-    assert saved["workspace-deployment", "1"]["state"] == "frozen"
+    check_current_catalog(configuration)
     assert saved.keys() == catalog_entries.keys()
     assert any(skill["name"] == "void-versioning" and skill["selection"] == "Enabled" for skill in configuration["skills"])
+    check_historical_review(request, target, manifest)
     assert receipt.read_bytes() == receipt_before and activation_path.read_bytes() == activation_before
     assert request("lifecycle", **target, verb="check")["status"] == "working"
     assert request("inventory", **target)["repositories"][0]["worktrees"]
@@ -399,6 +461,8 @@ def exercise(package, folder, fixture, native_fixture):
     workspace_config = request("review-configuration", id=group["activationId"], path=str(workspace))
     assert {Path(member["root"]) for member in workspace_config["members"]} == {second}
     assert all(member["capabilities"] and member["skills"] for member in workspace_config["members"])
+    for member in workspace_config["members"]:
+        check_current_catalog(member)
     print("PASS: project and workspace activation", flush=True)
 
     def revoke_during_poll(peer, chat, scope, root, pair):

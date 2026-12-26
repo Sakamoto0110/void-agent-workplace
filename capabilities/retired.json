@@ -5,6 +5,11 @@
       "id": "worktree-closure",
       "version": "1",
       "reason": "Permanently retired by VAW policy."
+    },
+    {
+      "id": "workspace-deployment",
+      "version": "1",
+      "reason": "Retired. Legacy status and cleanup reports remain available for inspection."
     }
   ],
   "skills": [
@@ -14,6 +19,13 @@
       "capabilityIds": ["worktree-closure"],
       "description": "Historical worktree closure workflow.",
       "reason": "Its capability, worktree-closure/1, is permanently retired."
+    },
+    {
+      "name": "void-workspace-deployment",
+      "agents": ["codex", "claude"],
+      "capabilityIds": ["workspace-deployment"],
+      "description": "Historical workspace deployment workflow.",
+      "reason": "The workspace-deployment/1 capability is retired. Use deployment/1 for new operations."
     }
   ]
 }

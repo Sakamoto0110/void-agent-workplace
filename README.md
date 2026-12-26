@@ -101,7 +101,7 @@ may differ, but no agent-specific output translation is permitted. See the
   worktree policy, shared validation inputs, and fixture retention;
 - [project-local worktree links](contracts/worktrees/worktree-links.md) for live
   access to Codex and Claude checkouts under the project's `worktrees/` folder;
-- [project and workspace deployment](contracts/deployment/deployment.md) with a runtime owner decision, per-attempt installation approval, dependency validation, CI gates and coordinated recovery. The [legacy route](contracts/deployment/workspace-deployment.md) remains frozen.
+- [project and workspace deployment](contracts/deployment/deployment.md) with a runtime owner decision, per-attempt installation approval, dependency validation, CI gates and coordinated recovery. The [retired route](contracts/deployment/workspace-deployment.md) supports historical status and cleanup reports only.
 - opt-in execution control with prerequisite gates and bounded recovery
   ([implementation candidate; independent qualification pending](docs/execution-controller.md)); and
 - staged, collision-safe packaging and platform validation.

@@ -26,6 +26,16 @@ function Read-DeployMap([string]$Path, [string]$Schema) {
     return $file.Text | ConvertFrom-Json -AsHashtable
 }
 
+function Assert-DeploySelection($Document, [bool]$Inspection) {
+    # Current workplace packages omit the historical capability. An explicit
+    # declaration must still match the original contract even for inspection.
+    $legacy = @($Document.capabilities | Where-Object id -EQ 'workspace-deployment')
+    if ($Inspection -and !$legacy.Count) { return }
+    if ($legacy.Count -ne 1 -or $legacy[0].id -cne 'workspace-deployment' -or $legacy[0].version -cne '1') {
+        throw 'Expected exactly one workspace-deployment/1 selection.'
+    }
+}
+
 function Assert-DeployInstalledPackage($Activation, $Package) {
     $path = $Package.path
     if ($path -notin @($Activation.packages) -or
@@ -99,7 +109,7 @@ function Save-DeployState {
     Write-VoidAgentJsonFile -Path $statePath -Value $state | Out-Null
 }
 
-function Get-DeployMembers($Workplace, $Policy) {
+function Get-DeployMembers($Workplace, $Policy, [switch]$ForDelivery) {
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $consumers = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if ($Policy.members.Count -ne @($Workplace.members).Count) { throw 'Deployment policy must cover every bound member.' }
@@ -116,7 +126,8 @@ function Get-DeployMembers($Workplace, $Policy) {
         $profileRoot = Split-Path -Parent $bound[0].profilePath
         $profile = Read-DeployMap $bound[0].profilePath
         $composition = Read-DeployMap (Resolve-VoidAgentContainedPath -Root $profileRoot -RelativePath $profile.composition)
-        foreach ($capability in 'workspace-deployment','baseline-management','baseline-propagation') {
+        Assert-DeploySelection $composition (!$ForDelivery)
+        foreach ($capability in 'baseline-management','baseline-propagation') {
             if (@($composition.capabilities | Where-Object { $_.id -ceq $capability -and $_.version -ceq '1' }).Count -ne 1) {
                 throw "Profile '$id' must select '$capability/1' for workspace deployment."
             }
@@ -255,7 +266,10 @@ function Invoke-VoidAgentWorkspaceDeployment {
         Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Activation/VoidAgent.Activation.psm1')
         Assert-VoidAgentActivationAllowsWork -Path $activation.workplacePath -RuntimeRoot $activation.infrastructureRoot
     }
-    if ($InstalledPackage) { Assert-DeployInstalledPackage $activation $InstalledPackage }
+    if ($InstalledPackage) {
+        Assert-DeploySelection $InstalledPackage.manifest $readOnly
+        Assert-DeployInstalledPackage $activation $InstalledPackage
+    }
     $bindingArgs = @{
         WorkplacePath=$activation.workplacePath; BindingsPath=$bindingsPath
         ProfilesPath=$ProfilesPath; WorkplacesPath=$WorkplacesPath
@@ -325,7 +339,7 @@ function Invoke-VoidAgentWorkspaceDeployment {
         if ($Action -eq 'status') { return $record }
         return Get-DeployClosingPlan $record $workplace $policyPath $deploymentHeld
     }
-    $members = @(Get-DeployMembers $workplace $policy)
+    $members = @(Get-DeployMembers $workplace $policy -ForDelivery)
     if ($activation['infrastructureRoot']) {
         foreach ($member in $workplace.members) {
             Assert-VoidAgentActivationAllowsWork -Path $member.repositoryRoot -RuntimeRoot $activation.infrastructureRoot
