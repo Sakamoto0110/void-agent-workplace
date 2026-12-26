@@ -84,14 +84,16 @@ after the quick test and retry.
 ## 5. Retain fixture evidence and bound artifact growth
 
 Apply the [fixture artifact retention plan](workspace-cleanup.md#artifact-retention-plan-for-test-fixtures)
-using `workspace-cleanup/2`. Pilot an atomic fixture with a durable report and
-necessary logs, and a named fixture with two iterations and a live consumer.
-Check that eligibility follows completed validation, evidence retention, and
-the end of all registered uses. Keep the latest useful build of the named
-fixture and the evidence needed to compare rounds.
+using `build-artifacts/1`. Pilot an atomic fixture with a durable seed,
+report and necessary logs, and a named fixture with two iterations and a
+live consumer. Register the recipe before each build. Check that release
+requires completed validation, separate evidence, verified delivery when
+applicable and the end of all registered uses. Keep the latest useful build
+of the named fixture and the evidence needed to compare rounds.
 
 Inventory consumer roots at their current location and review retained VAW
 directories separately. Protect active SDKs, baseline records, backups, and
-unique evidence. Keep the pilot and live inventory in report mode. Apply
-deletion to approved dedicated output roots only after the owner reviews the
-pilot and authorizes that change. Legacy folders are reviewed individually.
+unique evidence. Keep the pilot and live inventory in report mode. Once
+the owner grants an exact dedicated root, the producer may explicitly
+finish one qualifying output registered under that grant. Review historical
+folders individually. No sweep or age threshold removes them.

@@ -138,7 +138,8 @@ Record the purpose, owner, and exit condition before creating an additional
 worktree. Keep worktree closure and branch retirement separate decisions.
 
 Before an agent-run build or publish creates disposable intermediates, load
-`void-workspace-cleanup` when listed, including after the delivery worktree is gone.
+`void-build-artifacts` when listed. Register the durable seed before starting
+the build. Release only the validated output after its last consumer exits.
 
 For a deployment request, use the bound `vaw.ps1 deployment status` and
 `vaw.ps1 deployment auth` commands. Read `contracts/deployment/agent.md` at

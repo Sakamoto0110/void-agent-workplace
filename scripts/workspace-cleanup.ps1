@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    # The general deletion sweep stays suspended. Reports are read-only.
+    # Historical plan reader only. Keep the explicit rejection for old automation.
     [Parameter(Mandatory = $true, Position = 0)]
     [ValidateSet('plan', 'sweep', 'new-item', 'close-item', 'use', 'release', 'identity', 'finish-output', 'package-info', 'prune-receipts')]
     [string]$Action,
@@ -44,12 +44,7 @@ else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 Import-Module (Join-Path $infrastructureRoot 'src\VoidAgent.Cleanup\VoidAgent.Cleanup.psm1') -Force
 
 try {
-    if (($OutputKind -or $Action -in @('finish-output','package-info','prune-receipts')) -and (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
-        $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../void-package.json') | ConvertFrom-Json
-        if (@($manifest.capabilities | Where-Object { $_.id -ceq 'workspace-cleanup' -and $_.version -ceq '2' }).Count -ne 1) {
-            throw 'The installed profile does not select workspace-cleanup/2.'
-        }
-    }
+    if ($Action -notin 'plan','identity') { throw 'Workspace cleanup is retired. Historical reports are read-only.' }
     if ($OutFile -and $Action -cne 'plan') { throw 'OutFile persists plans only.' }
     if (($Apply -or $Preview) -and $Action -notin 'finish-output','prune-receipts') { throw 'Apply and Preview only apply to finish-output and prune-receipts.' }
     if ($Apply -and $Preview) { throw 'Select Apply or Preview.' }
@@ -62,33 +57,6 @@ try {
             if ((Get-VoidAgentCleanupPolicyVersion @roots) -eq 2) { Get-VoidAgentCleanupReport @roots }
             else { Get-VoidAgentCleanupPlan @roots -Name $Name }
         }
-        'sweep' {
-            if ((Get-VoidAgentCleanupPolicyVersion @roots) -ne 2) { throw 'sweep needs a version 2 cleanup policy.' }
-            Invoke-VoidAgentCleanupSweep @roots
-        }
-        'new-item' {
-            $parameters = @{ WorkRoot = $WorkRoot; Name = $ItemName; By = $By; Task = $Task; Purpose = $Purpose } + $roots
-            foreach ($option in 'OutputKind','FinalPath','TemporaryOnly','AttemptId','Category','FixtureKey','Campaign','Dependencies') {
-                if ($PSBoundParameters.ContainsKey($option)) { $parameters[$option] = $PSBoundParameters[$option] }
-            }
-            New-VoidAgentCleanupItem @parameters
-        }
-        'close-item' {
-            $parameters = @{ Path = $Path; Outcome = $Outcome }
-            if ($ClosedBy) { $parameters.ClosedBy = $ClosedBy }
-            Close-VoidAgentCleanupItem @parameters @roots
-        }
-        'use' { Add-VoidAgentCleanupUse @roots -Path $Path -By $By -Task $Task -Purpose $Purpose }
-        'release' { Remove-VoidAgentCleanupUse @roots -Path $Path -UseId $UseId }
-        'prune-receipts' { Invoke-VoidAgentReceiptMaintenance @roots -Apply:$Apply }
-        'finish-output' {
-            $options = @{}
-            foreach ($option in 'ExpectedSha256','By','Task','EvidencePath','Apply','Preview') {
-                if ($PSBoundParameters.ContainsKey($option)) { $options[$option] = $PSBoundParameters[$option] }
-            }
-            Complete-VoidAgentBuildOutput @roots -Path $Path -OutputId $OutputId -Outcome $Outcome @options
-        }
-        'package-info' { Get-VoidAgentPackageProof -Path $Path }
         'identity' { Get-VoidAgentCleanupIdentity -Path $Path }
     }
     $json = $result | ConvertTo-Json -Depth 12

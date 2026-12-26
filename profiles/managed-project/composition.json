@@ -92,8 +92,8 @@
       "version": "1"
     },
     {
-      "id": "workspace-cleanup",
-      "version": "2"
+      "id": "build-artifacts",
+      "version": "1"
     }
   ]
 }

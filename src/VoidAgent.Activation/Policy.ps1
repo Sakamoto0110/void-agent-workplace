@@ -38,9 +38,14 @@ function Get-VoidAgentOwnerPolicy {
         }
     }
     $own += $memberRules
+    # Keep restrictions from older installations effective across the catalog transition.
+    $aliases = @(foreach ($rule in ($own + $inherited)) {
+        if ($rule -ceq 'deny/workspace-cleanup') { 'deny/build-artifacts' }
+        if ($rule -cmatch '^hide/(codex|claude)/void-workspace-cleanup$') { "hide/$($Matches[1])/void-build-artifacts" }
+    })
     $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($identity -join "`n")))
     return @{status='policy'; own=$own; inherited=@($inherited | Sort-Object -Unique); sources=$sources
-        effective=@($own + $inherited | Sort-Object -Unique); token=[Convert]::ToHexString($hash)}
+        effective=@($own + $inherited + $aliases | Sort-Object -Unique); token=[Convert]::ToHexString($hash)}
 }
 
 function Set-VoidAgentOwnerPolicy {

@@ -1,0 +1,4 @@
+interface:
+  display_name: "VAW Build Artifacts"
+  short_description: "Register build seeds and release validated intermediates"
+  default_prompt: "Record the build recipe before building and review the authorized output after validation."

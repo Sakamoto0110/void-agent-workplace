@@ -129,7 +129,7 @@ to artifact history, build the current management tool and run
 `Update-Instance.ps1` for the top-level owner during offline maintenance.
 Recording an event never creates or migrates an instance.
 
-The [cleanup workflow](../../docs/workspace-cleanup.md) calls
+The [build artifact workflow](../../docs/workspace-cleanup.md) calls
 [`Write-ArtifactEvent.ps1`](Write-ArtifactEvent.ps1) with the installation
 ID, the registered project root, and an event. A member uses its workspace
 installation ID and its own root. The script checks membership and the
@@ -139,11 +139,12 @@ rejects these events.
 Each row binds an artifact ID to its project, governance ID, category, path
 and folder identity. The local `details` JSON retains producer, task, purpose
 and any operation, dependency, usage, retention or recovery metadata supplied
-by cleanup. The `artifact_latest` view shows the most recently recorded event
+by the producer workflow. The `artifact_latest` view shows the most recently recorded event
 per artifact. Replaying the same event preserves the original sequence number.
 Use a stable operation ID or timestamp to distinguish separate occurrences.
-The ledger records observations and outcomes. Only the live cleanup checks
-can authorize a removal.
+The ledger records observations and outcomes. Releasing one validated
+output requires the current root grant and an explicit producer request.
+The durable seed and validation evidence remain separate from this ledger.
 
 ## Reviewed documentation
 

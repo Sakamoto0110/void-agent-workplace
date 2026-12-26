@@ -1,7 +1,8 @@
-# void.workspace-cleanup/2: work roots, review roots, adoption, item records, declared uses and the sweep.
+# Shared work-root inventory, reader coordination and build-artifacts/1 registration.
 # Dot-sourced by VoidAgent.Cleanup.psm1, whose path, hold and Git helpers it reuses.
 
 $script:ContractId2 = 'void.workspace-cleanup/2'
+$script:BuildArtifactContract = 'void.build-artifacts/1'
 $script:PolicySchema2 = Join-Path $script:InfrastructureRoot 'schemas\platform\cleanup-policy-2.schema.json'
 $script:DefaultThresholds2 = [ordered]@{ idleDays = 7; keepDays = 30; receiptDays = 90 }
 $script:ItemNamePattern = '^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -443,8 +444,7 @@ function Get-RecordProblem {
     if ($null -eq (ConvertTo-UtcValue (Get-Prop $value 'createdAt'))) { return 'invalid createdAt' }
     $state = [string](Get-Prop $value 'state')
     if ($state -cnotin @('open', 'closed')) { return 'invalid state' }
-    if ($value.PSObject.Properties['retainedOutcome'] -and
-        ($value.retainedOutcome -cnotin 'failed','cancelled' -or !(ConvertTo-UtcValue (Get-Prop $value 'reviewAt')))) {
+    if ($value.PSObject.Properties['retainedOutcome'] -and $value.retainedOutcome -cnotin 'failed','cancelled') {
         return 'invalid retention outcome'
     }
     if ($state -ceq 'closed') {
@@ -558,7 +558,6 @@ function Get-SweepItem {
                 $item.dependencies = @(Get-Prop $record.Value 'dependencies' @())
                 if (Get-Prop $record.Value 'retainedOutcome') {
                     $item.outcome = $record.Value.retainedOutcome
-                    $item.reviewAt = (ConvertTo-UtcValue $record.Value.reviewAt).ToString('o')
                     $item.reasons.Add('failure_review')
                 }
                 if ($item.state -ceq 'closed') {
@@ -639,16 +638,10 @@ function Get-SweepItem {
     if ($open) { return (& $done 'in-use' 'record_open') }
     if ($guards.Count) { return (& $done 'guarded' $null) }
 
-    if (-not $Recovery -and !$OutputId) {
-        $since = if ($Kind -ceq 'adopted') { $Adoption.date } elseif ($item.closedAt) { ConvertTo-UtcValue $item.closedAt } else { $null }
-        $activity = if ($lastActivity -and $lastActivity -gt $since) { $lastActivity } else { $since }
-        if ($activity) { $item.eligibleAt = ($activity + $Context.Idle).ToString('o') }
-        if ($since -and ($Context.Now - $since) -lt $Context.Idle) {
-            return (& $done 'active' $(if ($Kind -ceq 'adopted') { 'adopted_recently' } else { 'closed_recently' }))
-        }
-        if ($lastActivity -and ($Context.Now - $lastActivity) -lt $Context.Idle) { return (& $done 'active' 'recent_activity') }
-    }
-    return (& $done 'expire' $null)
+    if (!$OutputId) { return (& $done 'review' 'manual_review') }
+    # Only an explicit, typed finish can reach this branch. The producer,
+    # evidence and package checks still have to pass before any removal.
+    return (& $done 'ready' $null)
 }
 
 function Get-FolderBytes {
@@ -745,6 +738,8 @@ function Get-SweepReport {
         adoptedEntries = @($Context.AdoptionStatus)
         totals = $totals
         budgets = @(foreach ($project in $policy.Projects) { Get-ProjectBudget $project $policy.Holds $items $loose })
+        artifactContract = $script:BuildArtifactContract
+        sweepAvailable = $false
         sweepDeletionSuspended = $true
         leaks = [ordered]@{ uncoveredLocal = @($uncovered); newReviewItems = $newReview; looseFiles = @($loose) }
         coverage = [ordered]@{ rootsScanned = @($scanned); rootsMissing = @($missing) }
@@ -764,7 +759,7 @@ function Get-VoidAgentCleanupReport {
 function Write-NewJsonFile {
     # Creates a file that must not exist yet, so two writers can never both succeed.
     param([string]$Path, $Value)
-    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($Value | ConvertTo-Json -Depth 10) + [Environment]::NewLine)
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($Value | ConvertTo-Json -Depth 40) + [Environment]::NewLine)
     $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
 }
@@ -797,15 +792,7 @@ function Complete-ItemRemoval {
 function Invoke-VoidAgentCleanupSweep {
     [CmdletBinding()]
     param([string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot)
-    $ErrorActionPreference = 'Stop'
-    if (-not $IsWindows) { throw 'Workspace cleanup is implemented for Windows only.' }
-    $paths = Get-CleanupPaths $PolicyPath $StoreRoot $DataRoot
-    $policy = Read-CleanupPolicy2 $paths.Policy $paths.Data $paths.Store
-    if ($policy.Mode -ceq 'delete') { throw 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.' }
-    $report = Get-SweepReport (New-SweepContext $policy $paths) 'sweep'
-    foreach ($item in $report.items) { $item | Add-Member -NotePropertyName sweepOutcome -NotePropertyValue 'reported' }
-    $report | Add-Member -NotePropertyName receiptPath -NotePropertyValue $null
-    return $report
+    throw 'Workspace cleanup is retired. Historical reports are read-only.'
 }
 
 function New-VoidAgentCleanupItem {
@@ -819,7 +806,7 @@ function New-VoidAgentCleanupItem {
         [string]$AttemptId, [string]$PolicyPath, [string]$StoreRoot, [string]$DataRoot,
         [ValidateSet('build','publish')][string]$OutputKind, [string]$FinalPath, [switch]$TemporaryOnly,
         [ValidateSet('Temporary','Intermediate','Incremental','Evidence','Recovery','Persistent')][string]$Category,
-        [string]$Campaign, [string]$FixtureKey, [string[]]$Dependencies = @()
+        [string]$Campaign, [string]$FixtureKey, [string[]]$Dependencies = @(), [string]$SeedPath
     )
     $ErrorActionPreference = 'Stop'
     $paths = Get-CleanupPaths $PolicyPath $StoreRoot $DataRoot
@@ -843,7 +830,10 @@ function New-VoidAgentCleanupItem {
         throw 'Project storage budget exhausted or incomplete. Review the retention report before creating disposable work.'
     }
     if (($FinalPath -or $TemporaryOnly) -and !$OutputKind) { throw 'FinalPath and TemporaryOnly require OutputKind.' }
+    if ($SeedPath -and !$OutputKind) { throw 'SeedPath requires OutputKind.' }
     if ($OutputKind) {
+        if ($policy.Mode -cne 'report') { throw 'Typed outputs require report mode and scoped authorization. Global delete is retired.' }
+        if ([string]::IsNullOrWhiteSpace($SeedPath)) { throw 'Supply SeedPath before starting a build or publish.' }
         if (!$project.releaseBuildOutputs) { throw 'This project has not selected releaseBuildOutputs.' }
         if ($TemporaryOnly -and ($OutputKind -ne 'build' -or $FinalPath)) { throw 'TemporaryOnly is for a build without a final package.' }
         if (!$TemporaryOnly -and !$FinalPath) { throw 'Supply the durable FinalPath, or explicitly select TemporaryOnly for a build check.' }
@@ -868,13 +858,15 @@ function New-VoidAgentCleanupItem {
         $record.outputKind = $OutputKind
         $record.temporaryOnly = [bool]$TemporaryOnly
         $record.outputId = $record.artifactId
-        $record.finishAuthority = if ($root -in $project.finishOutputRoots) { 'root' }
-            elseif (!$project.scopedPolicy -and $policy.Mode -ceq 'delete') { 'legacy' } else { 'none' }
+        $record.finishAuthority = if ($root -in $project.finishOutputRoots) { 'root' } else { 'none' }
+        $record.artifactContract = 'void.build-artifacts/1'
         $record.finalPath = $FinalPath
         $record.finalExisted = [bool]($FinalPath -and (Test-Path -LiteralPath $FinalPath))
     }
     try {
-        Write-ArtifactLedger $project ([pscustomobject]$record) 'registered' @{retention=$policy.Thresholds}
+        if ($OutputKind) { $record.seed = Save-BuildSeed $SeedPath $policy $paths $project $record }
+        $details = if ($OutputKind) { @{retention=@{contractId=$record.artifactContract; seed=$record.seed}} } else { @{} }
+        Write-ArtifactLedger $project ([pscustomobject]$record) 'registered' $details
         Write-NewJsonFile (Join-Path $path $script:RecordName) $record
     }
     catch {

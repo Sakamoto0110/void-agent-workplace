@@ -334,6 +334,10 @@ try {
     $refusal = & pwsh -NoProfile -File $script:planScript plan -PolicyPath $policyPath -StoreRoot $store -DataRoot $dataRoot -OutFile $outFile | Out-String | ConvertFrom-Json
     Assert-True ($LASTEXITCODE -eq 1 -and $refusal.message -like '*Refusing to overwrite*') 'The CLI must not overwrite a persisted plan.'
     Remove-Item -LiteralPath $outFile -Force
+    $beforeRetired = Get-Listing $testRoot
+    $refusal = & pwsh -NoProfile -File $script:planScript new-item -PolicyPath $policyPath -StoreRoot $store -DataRoot $dataRoot -WorkRoot $project -ItemName synthetic -By codex -Task fixture -Purpose test | Out-String | ConvertFrom-Json
+    Assert-True ($LASTEXITCODE -eq 1 -and $refusal.status -ceq 'error' -and $refusal.message -like '*retired*read-only*') 'Legacy registration must fail before resolving a version 1 policy.'
+    Assert-True (!(Compare-Object $beforeRetired (Get-Listing $testRoot))) 'A retired operation modified the version 1 fixture.'
 
     # Citations: an unreadable record root blocks; an ancestor reference retains; an invalid ledger blocks trees.
     New-TextFile (Join-Path $records 'broken.json') '{ not json'

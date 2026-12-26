@@ -147,6 +147,12 @@ function Get-VoidAgentProjectActivationPlan {
             $key = "$agent/$($skill.declaredName)"
             if ($skill.declaredName -ceq 'project-binding') { continue }
             $known += $key
+            # Honor previously pinned exclusions without rewriting the owner's receipt.
+            if ($skill.declaredName -ceq 'void-build-artifacts') {
+                $legacyKey = "$agent/void-workspace-cleanup"
+                $known += $legacyKey
+                if ($legacyKey -cin $ExcludedSkill) { 'build-artifacts' }
+            }
             if ($key -cin $ExcludedSkill) { $skill.capabilities | ForEach-Object id }
         })
         if ('baseline-management' -cin $omit) { $omit += 'baseline-propagation' }

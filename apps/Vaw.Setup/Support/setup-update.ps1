@@ -11,6 +11,10 @@ function Get-SetupUpdateChoices($Receipt, $Foundation, $Review) {
     }
     $approved = @{}
     foreach ($row in $Foundation.capabilities) { $approved[$row.id] = $row }
+    $priorCleanup = $previous['workspace-cleanup']
+    if ($priorCleanup -and $previous.ContainsKey('build-artifacts')) {
+        throw 'The receipt contains conflicting artifact selections.'
+    }
     $required = @(Get-VoidAgentRequiredProjectCapabilities)
     $retired = @((Get-SetupRetirementCatalog).capabilities | ForEach-Object id)
     $catalog = Get-SetupCatalog $Foundation
@@ -18,6 +22,8 @@ function Get-SetupUpdateChoices($Receipt, $Foundation, $Review) {
     foreach ($id in @($previous.Keys) + @($approved.Keys) | Sort-Object -Unique) {
         $old = $previous[$id]
         if ($old -and !$old.selected) { continue }
+        # A renamed capability must not turn a previous opt-out into a default opt-in.
+        if ($id -ceq 'build-artifacts' -and $priorCleanup -and !$priorCleanup.selected) { continue }
         $current = $approved[$id]
         $state = $catalog.capabilities | Where-Object { $_.id -ceq $id -and $_.version -ceq $current.version }
         if (!$current -or $id -cin $retired) {
@@ -80,6 +86,9 @@ function Get-SetupWorkspaceAdapterReview($Target, $Review) {
         'The workspace updates Codex and Claude adapters together for all members. Setup is read-only for this operation.'
         if ($check.retirements) {
             "Retires workspace-deployment/1 and void-workspace-deployment in $($check.retirements.Count) packages. The previous generation stays available for rollback."
+        }
+        if ($check.replacements) {
+            "Moves $($check.replacements.Count) packages from workspace-cleanup/2 to build-artifacts/1. Root grants stay unchanged."
         }
         if ($check.from.sourceCommit -and $check.to.sourceCommit) {
             "Installed revision  $($check.from.sourceCommit)"

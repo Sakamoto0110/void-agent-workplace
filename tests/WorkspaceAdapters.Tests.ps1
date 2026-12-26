@@ -1,4 +1,5 @@
 # Windows junctions and actual CLI processes. No machine registrations or installed packages are used.
+param([switch]$WithCleanup, [switch]$PreflightOnly)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version Latest
@@ -50,6 +51,21 @@ function Assert-Retirement([string]$Package, [bool]$Historical) {
     Assert (@($manifest.skills -ceq 'void-workspace-deployment').Count -eq [int]$Historical) "Wrong legacy skill in $Package."
     Assert (@($manifest.contracts -ceq 'void.workspace-deployment/1').Count -eq [int]$Historical) "Wrong legacy contract in $Package."
     Assert ((Test-Path -LiteralPath (Join-Path $Package 'void-workspace-deployment')) -eq $Historical) "Wrong legacy skill directory in $Package."
+    $cleanup=$WithCleanup -and $Historical
+    $artifacts=$WithCleanup -and !$Historical
+    foreach ($choice in @(
+        @{id='workspace-cleanup';version='2';selected=$cleanup;contracts=@('void.workspace-cleanup/1','void.workspace-cleanup/2')}
+        @{id='build-artifacts';version='1';selected=$artifacts;contracts=@('void.build-artifacts/1')}
+    )) {
+        $selected=@($manifest.capabilities | Where-Object id -CEQ $choice.id)
+        Assert ($selected.Count -eq [int]$choice.selected -and (!$choice.selected -or $selected[0].version -ceq $choice.version)) "Wrong $($choice.id) selection in $Package."
+        Assert (@($manifest.skills -ceq "void-$($choice.id)").Count -eq [int]$choice.selected) "Wrong $($choice.id) skill in $Package."
+        Assert ((Test-Path -LiteralPath (Join-Path $Package "void-$($choice.id)/SKILL.md")) -eq $choice.selected) "Wrong $($choice.id) exposure in $Package."
+        foreach ($contract in $choice.contracts) {
+            Assert (@($manifest.contracts -ceq $contract).Count -eq [int]$choice.selected) "Wrong $contract selection in $Package."
+        }
+    }
+    Assert (@($manifest.contracts -ceq 'void.validation-workspace/1').Count -eq 1) "Missing shared validation contract in $Package."
     $profile = Join-Path $Package "project-binding/scripts/runtime/profiles/$($manifest.profileId)/composition.json"
     Assert ((Hash $profile) -ceq (Hash (Join-Path $profiles "$($manifest.profileId)/composition.json"))) 'The pinned profile was rewritten.'
 }
@@ -75,7 +91,88 @@ function Assert-Retirement([string]$Package, [bool]$Historical) {
         try { Get-AdapterRetirement $invalid 'alpha/codex' } catch { $rejected=$_.Exception.Message -like 'Incomplete or unsupported*' }
         Assert $rejected "Invalid legacy selection accepted for $field."
     }
+
+    $workplace=[ordered]@{id='quartet';revision='1'}
+    $other=[ordered]@{id='validation-workspace';version='1'}
+    $plain=@{capabilities=@($other);skills=@('void-validation-workspace');contracts=@('void.validation-workspace/1');workplace=$workplace}
+    $cleanup=@{capabilities=@($other,[ordered]@{id='workspace-cleanup';version='2'})
+        skills=@('void-validation-workspace','void-workspace-cleanup')
+        contracts=@('void.validation-workspace/1','void.workspace-cleanup/1','void.workspace-cleanup/2');workplace=$workplace}
+    $current=@{capabilities=@($other,[ordered]@{id='build-artifacts';version='1'})
+        skills=@('void-build-artifacts','void-validation-workspace')
+        contracts=@('void.build-artifacts/1','void.validation-workspace/1');workplace=$workplace}
+    $key='alpha/codex'
+    $change=Get-AdapterReplacement $cleanup $key
+    Assert ($change.from.capability -ceq 'workspace-cleanup/2' -and $change.to.capability -ceq 'build-artifacts/1' -and
+        !(Get-AdapterReplacement $plain $key) -and !(Get-AdapterReplacement $current $key)) 'Unexpected artifact replacement.'
+    Assert-AdapterManifestChange $plain $plain $key
+    Assert-AdapterManifestChange $current $current $key
+    Assert-AdapterManifestChange $cleanup $current $key
+    foreach ($field in 'capabilities','skills','contracts','version','duplicate','mixed','missingV1','missingV2','validation') {
+        $invalid=$cleanup | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+        switch ($field) {
+            'version' { $invalid.capabilities[1].version='1' }
+            'duplicate' { $invalid.skills+='void-workspace-cleanup' }
+            'mixed' { $invalid.capabilities+=$current.capabilities[1] }
+            'missingV1' { $invalid.contracts=@($invalid.contracts -cne 'void.workspace-cleanup/1') }
+            'missingV2' { $invalid.contracts=@($invalid.contracts -cne 'void.workspace-cleanup/2') }
+            'validation' { $invalid.contracts=@($invalid.contracts -cne 'void.validation-workspace/1') }
+            default { $invalid[$field]=@() }
+        }
+        $rejected=$false
+        try { Get-AdapterReplacement $invalid $key } catch { $rejected=$_.Exception.Message -like 'Incomplete or unsupported*' }
+        Assert $rejected "Invalid cleanup selection accepted for $field."
+    }
+    $combined=$cleanup.Clone()
+    foreach ($field in 'capabilities','skills','contracts') { $combined[$field]+=$entry[$field] }
+    $snapshot=@{retirements=@($one);replacements=@($change)}
+    $modern=$snapshot | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+    $intermediate=@{retirements=@($one)}
+    foreach ($rollback in $false,$true) {
+        $rules=Get-AdapterChangeRules $snapshot $modern -Rollback:$rollback
+        Assert-AdapterManifestChange $combined $current $key @rules
+    }
+    $initialRules=Get-AdapterChangeRules $snapshot @{} -Rollback
+    $previousRules=Get-AdapterChangeRules $snapshot $intermediate -Rollback
+    Assert-AdapterManifestChange $combined $combined $key @initialRules
+    Assert-AdapterManifestChange $combined $cleanup $key @previousRules
+    foreach ($invalid in @(
+        @{before=$plain;after=$current;rules=@{}}
+        @{before=$cleanup;after=$plain;rules=@{}}
+        @{before=$combined;after=$cleanup;rules=@{}}
+        @{before=$combined;after=$current;rules=$previousRules}
+        @{before=$combined;after=$cleanup;rules=$initialRules}
+    )) {
+        $rules=$invalid.rules
+        $rejected=$false
+        try { Assert-AdapterManifestChange $invalid.before $invalid.after $key @rules }
+        catch { $rejected=$_.Exception.Message -like 'Adapter-only replacement*' }
+        Assert $rejected 'An unreviewed selection change was accepted.'
+    }
+    $modern.replacements[0].to.contracts=@('void.workspace-cleanup/1')
+    foreach ($invalid in @($intermediate,$modern,@{retirements=@($one);replacements=@()})) {
+        $rejected=$false
+        try { Get-AdapterChangeRules $snapshot $invalid } catch { $rejected=$_.Exception.Message -like '*replacements changed*' }
+        Assert $rejected 'Apply accepted a missing or altered replacement.'
+    }
 }
+& {
+    . (Join-Path $source 'apps/Vaw.Setup/Support/setup-update.ps1')
+    function Get-VoidAgentRequiredProjectCapabilities { @() }
+    function Get-SetupRetirementCatalog { @{capabilities=@(@{id='workspace-cleanup'})} }
+    function Get-SetupCatalog { $foundation }
+    $foundation=@{capabilities=@(@{id='build-artifacts';version='1';state='available';reason=''})}
+    $receipt=@{capabilities=@(@{id='workspace-cleanup';version='2';selected=$false})}
+    $request=@{}
+    $review=@{removed=@();changed=@();retained=@();added=@()}
+    $result=@(Get-SetupUpdateChoices $receipt $foundation $review)
+    Assert (!$result.Count -and !$review.added.Count) 'A retired capability turned a standalone opt-out into an opt-in.'
+    $receipt.capabilities[0].selected=$true
+    $result=@(Get-SetupUpdateChoices $receipt $foundation $review)
+    Assert ($result.Count -eq 1 -and $result[0] -ceq 'build-artifacts' -and
+        $review.removed[0].id -ceq 'workspace-cleanup') 'Missing standalone artifact selection review.'
+}
+if ($PreflightOnly) { Write-Output "PASS: $script:assertions adapter selection and historical rollback assertions."; return }
 
 # Only the disposable Git checkout gets these synchronization points. The test parent kills
 # the child after a durable write, so neither catch nor finally can restore the preimage.
@@ -163,6 +260,7 @@ try {
         New-MemberProfile $member
         $compositionPath = Join-Path $profiles "$member/composition.json"
         $composition = Read-Json $compositionPath
+        if ($WithCleanup) { $composition.capabilities += [ordered]@{id='workspace-cleanup';version='2'} }
         $composition.capabilities += [ordered]@{id='workspace-deployment';version='1'}
         Write-Json $composition $compositionPath
         $repo = New-MemberRepository $folder "Repo-$member" $member
@@ -202,6 +300,17 @@ try {
         Assert-Retirement $package.destination $false
         $path = Join-Path $package.destination 'void-package.json'
         $legacy = Read-Json $path
+        if ($WithCleanup) {
+            $artifact=$legacy.capabilities | Where-Object id -CEQ 'build-artifacts'
+            $artifact.id='workspace-cleanup'
+            $artifact.version='2'
+            $legacy.skills=@((@($legacy.skills -cne 'void-build-artifacts') + 'void-workspace-cleanup') | Sort-Object)
+            $legacy.contracts=@((@($legacy.contracts -cne 'void.build-artifacts/1') + 'void.workspace-cleanup/1' + 'void.workspace-cleanup/2') | Sort-Object)
+            $oldSkill=Join-Path $package.destination 'void-build-artifacts'
+            Assert ([IO.Path]::GetFullPath($oldSkill).StartsWith("$original\packages\",[StringComparison]::OrdinalIgnoreCase)) 'Expected a disposable fixture package.'
+            Rename-Item -LiteralPath $oldSkill -NewName 'void-workspace-cleanup'
+            Set-Content -LiteralPath (Join-Path $package.destination 'void-workspace-cleanup/SKILL.md') -Value '---','name: void-workspace-cleanup','description: Historical fixture.','---'
+        }
         $legacy.capabilities += [ordered]@{id='workspace-deployment';version='1'}
         $legacy.skills = @(($legacy.skills + 'void-workspace-deployment') | Sort-Object)
         $legacy.contracts = @(($legacy.contracts + 'void.workspace-deployment/1') | Sort-Object)
@@ -261,6 +370,16 @@ try {
     Assert ($check.status -ceq 'update_available' -and $check.checkId -cmatch '^[0-9a-f]{16}$') 'Missing checked adapter plan.'
     $expectedKeys = @($members | ForEach-Object { "$_/codex"; "$_/claude" })
     Assert ($check.retirements.Count -eq 8 -and !(Compare-Object $expectedKeys $check.retirements.key -CaseSensitive)) 'Review omitted a legacy adapter retirement.'
+    Assert ($check.replacements.Count -eq $(if ($WithCleanup) { 8 } else { 0 })) 'Review has unexpected artifact replacements.'
+    if ($WithCleanup) {
+        Assert (!(Compare-Object $expectedKeys $check.replacements.key -CaseSensitive)) 'Review omitted a cleanup replacement.'
+        foreach ($item in $check.replacements) {
+            Assert ($item.from.capability -ceq 'workspace-cleanup/2' -and $item.from.skill -ceq 'void-workspace-cleanup' -and
+                ($item.from.contracts -join ',') -ceq 'void.workspace-cleanup/1,void.workspace-cleanup/2' -and
+                $item.to.capability -ceq 'build-artifacts/1' -and $item.to.skill -ceq 'void-build-artifacts' -and
+                ($item.to.contracts -join ',') -ceq 'void.build-artifacts/1') 'Incorrect build artifact change in review.'
+        }
+    }
     Assert (@($check.warnings -match 'passive registry').Count -eq 1) 'The passive mirror mismatch was hidden.'
     & (Join-Path $source 'apps/Vaw.Setup.Tests/workspace-adapter-check.ps1') -RuntimeRoot $vaw -WorkspacePath $folder -Id sample
     Assert ((Get-HeldFixtureSnapshot $layout) -ceq $before) 'Check altered the active selection or wrote a candidate.'
@@ -281,11 +400,22 @@ try {
         Write-Json $document $index
         $held = Invoke-Adapters @('-Check') 11
         Assert ($held.status -ceq 'blocked') 'Member package protection was ignored.'
+        if ($WithCleanup) {
+            foreach ($rule in 'deny/build-artifacts','deny/workspace-cleanup') {
+                $document.activations.beta.ownerPolicy = @($rule)
+                Write-Json $document $index
+                $held = Invoke-Adapters @('-Check') 11
+                Assert ($held.status -ceq 'blocked') "Ignored $rule for a replacement."
+            }
+        }
     } finally { [IO.File]::WriteAllBytes($index,$indexBytes) }
 
     $prepared = Invoke-Adapters @('-CheckId',$check.checkId)
     Assert ($prepared.status -ceq 'prepared' -and $prepared.packages -eq 8 -and $prepared.planId -cmatch '^[0-9a-f]{64}$') 'Preparation did not qualify all eight packages.'
     Assert ($prepared.retirements.Count -eq 8 -and !(Compare-Object $check.retirements.key $prepared.retirements.key -CaseSensitive)) 'Preparation changed the reviewed retirements.'
+    $changes=ConvertTo-Json -InputObject $check.replacements -Depth 8 -Compress
+    Assert ($changes -ceq (ConvertTo-Json -InputObject $prepared.replacements -Depth 8 -Compress) -and
+        $changes -ceq (ConvertTo-Json -InputObject (Read-Json $prepared.planPath).replacements -Depth 8 -Compress)) 'The reviewed replacements changed during preparation.'
     Assert ($prepared.discovery.Count -eq 8 -and $prepared.links.Count -eq 8 -and
         !(Compare-Object $expectedKeys $prepared.discovery.key -CaseSensitive) -and
         !(Compare-Object $expectedKeys $prepared.links.key -CaseSensitive) -and
@@ -301,6 +431,13 @@ try {
         $old.capabilities = @($old.capabilities | Where-Object id -CNE 'workspace-deployment')
         $old.skills = @($old.skills -cne 'void-workspace-deployment')
         $old.contracts = @($old.contracts -cne 'void.workspace-deployment/1')
+        if ($WithCleanup) {
+            $cleanup=$old.capabilities | Where-Object id -CEQ 'workspace-cleanup'
+            $cleanup.id='build-artifacts'
+            $cleanup.version='1'
+            $old.skills=@((@($old.skills -cne 'void-workspace-cleanup') + 'void-build-artifacts') | Sort-Object)
+            $old.contracts=@((@($old.contracts -cnotmatch '^void\.workspace-cleanup/') + 'void.build-artifacts/1') | Sort-Object)
+        }
         Assert (($old | ConvertTo-Json -Depth 12 -Compress) -ceq ($new | ConvertTo-Json -Depth 12 -Compress)) "Unrelated manifest change for $($row.key)."
     }
     Assert (!(Get-ChildItem -LiteralPath $candidate -Filter private-notes.txt -Recurse -Force)) 'A private file escaped the admitted definition set.'
@@ -413,7 +550,7 @@ try {
     Assert-Selection $candidate $newHash
     foreach ($link in $links) { Assert-Retirement $link.path $false }
     $current = Invoke-Adapters @('-Check')
-    Assert ($current.status -ceq 'up_to_date' -and $current.retirements.Count -eq 0) 'Applied selection remains out of date.'
+    Assert ($current.status -ceq 'up_to_date' -and $current.retirements.Count -eq 0 -and $current.replacements.Count -eq 0) 'Applied selection remains out of date.'
     Assert-Recoverable '-Rollback' $candidate $original $newHash
     $result = Invoke-Adapters $rollback
     Assert ($result.status -ceq 'rolled_back') 'Rollback did not complete.'

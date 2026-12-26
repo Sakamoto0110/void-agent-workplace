@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://void-agent-workplace.local/schemas/platform/build-seed.schema.json",
+  "title": "VAW build seed",
+  "type": "object",
+  "required": ["contractId", "revision", "command", "workingDirectory", "toolchain", "validation"],
+  "properties": {
+    "contractId": { "const": "void.build-seed/1" },
+    "revision": { "$ref": "#/$defs/text" },
+    "command": { "$ref": "#/$defs/text" },
+    "workingDirectory": { "$ref": "#/$defs/text" },
+    "toolchain": { "$ref": "#/$defs/text" },
+    "validation": { "$ref": "#/$defs/text" }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

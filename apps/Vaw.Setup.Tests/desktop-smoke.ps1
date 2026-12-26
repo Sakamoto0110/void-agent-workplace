@@ -70,10 +70,20 @@ function Invoke-Button([string]$Name) {
     (Find-Control $Name -ControlType ([Windows.Automation.ControlType]::Button)).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Find-PlannedSkills([string]$Agent, [switch]$WithoutVersioning) {
+    $names = @(
+        'project-binding', 'void-baseline', 'void-baseline-propagation', 'void-build-artifacts',
+        'void-campaigns', 'void-documentation', 'void-package-validation', 'void-premises', 'void-validation-workspace'
+        if (!$WithoutVersioning) { 'void-versioning' }
+        'void-workflow', 'void-worktree-release'
+    )
+    Find-Control "$Agent planned skills. $($names -join ', ')"
+}
+
 function Assert-MainPlan {
     $profile = Find-Control 'managed-project · Revision 1'
-    $codex = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
-    $claude = Find-Control 'Claude planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+    $codex = Find-PlannedSkills Codex
+    $claude = Find-PlannedSkills Claude
     $review = Find-Control 'Review installation'
     if (@($profile, $codex, $claude, $review).Current.IsOffscreen -contains $true) {
         throw 'The discovered profile, both skill lists and Review must be on the main screen.'
@@ -161,16 +171,16 @@ try {
         $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { throw 'Eligible skills must start enabled.' }
         $toggle.Toggle()
-        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-workflow, void-workspace-cleanup, void-worktree-release'
-        $null = Find-Control 'Claude planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+        $null = Find-PlannedSkills Codex -WithoutVersioning
+        $null = Find-PlannedSkills Claude
         Invoke-Button 'Discover'
-        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-workflow, void-workspace-cleanup, void-worktree-release'
+        $null = Find-PlannedSkills Codex -WithoutVersioning
         $details.Expand()
         (Find-Control 'Skills').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         $toggle = (Find-Control $versioning).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) { throw 'Rediscovery must preserve a disabled skill.' }
         $toggle.Toggle()
-        $null = Find-Control 'Codex planned skills. project-binding, void-baseline, void-baseline-propagation, void-campaigns, void-documentation, void-package-validation, void-premises, void-validation-workspace, void-versioning, void-workflow, void-workspace-cleanup, void-worktree-release'
+        $null = Find-PlannedSkills Codex
     }
     Invoke-Button 'Review installation'
     $apply = Find-Control 'Apply installation'
@@ -189,6 +199,9 @@ try {
         throw 'The desktop flow did not validate both adapters.'
     }
     if ($receipt.capabilities.id -cnotcontains 'versioning') { throw 'Selecting the skill did not install the versioning capability.' }
+    if ('build-artifacts' -cnotin $receipt.capabilities.id -or 'workspace-cleanup' -cin $receipt.capabilities.id) {
+        throw 'The installation does not match the build artifact catalog.'
+    }
     if ($receipt.bindingKind -cne 'local') { throw 'The selected local profile was not preserved through review and apply.' }
     if ($AdjustSelection) {
         'PASS: settings and catalog under View details, discovery summary updates, rediscovery preserves edits, and both packages validate'

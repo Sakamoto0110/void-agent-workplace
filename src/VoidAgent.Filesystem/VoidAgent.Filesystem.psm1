@@ -224,18 +224,25 @@ function Test-VoidAgentCapabilityFreeze {
         $root = [IO.Path]::GetFullPath($source)
     }
     # The retired capability and the legacy deploy route never follow deployment/1.
-    if ($Capability -in 'worktree-closure','workspace-deployment') { return $true }
+    if ($Capability -in 'worktree-closure','workspace-deployment','workspace-cleanup') { return $true }
     if ($Capability -eq 'deployment') { return !(Test-DeploymentOwnerRelease $root) }
     return (Test-Path -LiteralPath (Join-Path $root "policies/frozen-capabilities/$Capability") -ErrorAction Stop)
 }
 
-# Historical compositions are pinned inputs. Project only the known retired
-# version out of the effective selection, without changing the pinned bytes.
+# Historical compositions are pinned inputs. Translate only known retired
+# versions in the effective selection, without changing the pinned bytes.
 function Get-VoidAgentEffectiveCapabilities($Capabilities) {
     $legacy = @($Capabilities | Where-Object { $_.id -ceq 'workspace-deployment' })
     if ($legacy.Count -gt 1) { throw "Duplicate capability 'workspace-deployment'." }
+    if (@($Capabilities | Where-Object id -In 'workspace-cleanup','build-artifacts').Count -gt 1) {
+        throw 'A profile cannot select multiple artifact policies.'
+    }
     foreach ($entry in $Capabilities) {
         if ($entry.id -ceq 'workspace-deployment' -and $entry.version -ceq '1') { continue }
+        if ($entry.id -ceq 'workspace-cleanup' -and $entry.version -ceq '2') {
+            [pscustomobject][ordered]@{id='build-artifacts';version='1'}
+            continue
+        }
         $entry
     }
 }

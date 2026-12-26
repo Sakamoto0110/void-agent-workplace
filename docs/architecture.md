@@ -303,22 +303,23 @@ change, and it requires a profile revision and an explicit binding update.
 
 ## Workspace cleanup
 
-The `workspace-cleanup` capability decides what may leave a machine, under
-`void.workspace-cleanup/2`. A task creates its output as an item in a declared work
-root with `workspace-cleanup.ps1 new-item`, which writes a small record, and closes it
-with `close-item` when the task ends. Another task that relies on the item declares a
-use with `use` and releases it with `release`. `plan` reports each item's verdict and
-reasons and writes nothing. A report-mode `sweep` is also read-only. General
-deletion remains suspended. An owner can separately allow a task to release
-verified intermediates under a dedicated project root with `finish-output`.
-Claims and receipts support recovery under the same filesystem guards. Explicit
-maintenance preserves unresolved receipts. Optional history stays in the owning
-local database. Storage budgets never initiate deletion.
+The [build artifact lifecycle](../contracts/cleanup/build-artifacts.md) separates
+the intended build from its observed result. A producer registers a durable
+seed with `build-artifacts.ps1 new-item -SeedPath` before generating build or
+publish intermediates. Each consumer records a `use` and ends it with
+`release`. Ordinary scratch still uses `new-item` and `close-item`.
 
-Version 1 policies still get the read-only plan of `void.workspace-cleanup/1`, which
-reports attempts, store leftovers, unused blobs, registered build trees, and named
-items, and removes nothing. See [workspace cleanup](workspace-cleanup.md) for the
-policy, the commands, the sweep, and legacy adoption.
+After successful validation the original producer can explicitly request
+`finish-output -Apply` for one open item in an authorized dedicated root.
+The runtime rechecks the seed, directory identity, readers, evidence,
+delivery and owner grants. Claims and receipts support recovery. Pending
+receipts survive maintenance. The optional ledger stays with the local
+owner. Failed or cancelled output awaits explicit review.
+
+The [artifact report](workspace-cleanup.md#reports) preserves the version 2
+inventory format for Control Center. The retired `workspace-cleanup.ps1`
+route provides historical plans and identity inspection only. No sweep,
+timer or storage budget initiates deletion.
 
 ## Packaging and validation
 

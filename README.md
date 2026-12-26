@@ -95,8 +95,10 @@ may differ, but no agent-specific output translation is permitted. See the
 - a machine-local shared store so validation attempts reuse sealed immutable
   inputs instead of copying them
   ([validation workspace contract](contracts/validation-workspace/shared-input-contract.md));
-- [workspace cleanup](docs/workspace-cleanup.md) with read-only retention reports for registered
-  task output and opt-in [release of build and publish intermediates](docs/workspace-cleanup.md#build-and-publish-intermediates);
+- [build artifacts](docs/workspace-cleanup.md) with a durable recipe registered
+  before each build or publish, read-only storage reports and explicit
+  [release of one validated intermediate](docs/workspace-cleanup.md#build-and-publish-intermediates)
+  under an existing owner grant. No general sweep runs.
 - [workspace lifecycle plan](docs/workspace-lifecycle-plan.md) for branch and
   worktree policy, shared validation inputs, and fixture retention;
 - [project-local worktree links](contracts/worktrees/worktree-links.md) for live

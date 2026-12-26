@@ -176,21 +176,24 @@ entries. Cancel is the default. Confirm **Uninstall** to proceed. For permanent
 removal, type `PURGE <id>` and the exact absolute folder path shown, then click
 **Permanent uninstall**. A changed plan requires another review. The CLI remains
 preview-only. An inspection-only runtime cannot perform either operation.
-Git inventory and artifact cleanup-policy plans are read-only.
+Git inventory and artifact plans are read-only.
 Worktrees and branches are displayed in report mode.
 
 ### Inspect artifact retention
 
-Open **Installations** → **Artifact report** and choose an existing cleanup
-policy. The report covers all projects in that policy. Projects with budget
+Open **Installations** → **Artifact report** and choose the owner's existing
+cleanup settings. The report covers all listed projects. Projects with budget
 alerts appear first. Select a project, task, campaign or agent to compare its
 items by logical size. Select an item to see its active consumers, dependencies,
-retention reasons and any scheduled eligibility or review date.
+retention reasons and any time-limited keep. Closed items await manual review.
+No timer or report releases an artifact.
 
 Reclaimable size estimates the space released if the item were removed,
 including items currently protected. A successful finish preview grants no
 permission to delete. **JSON** shows the complete plan, including missing roots
-and unregistered content. Older plans open directly as JSON.
+and unregistered content. Older plans open directly as JSON. Use the
+[build artifact workflow](../../docs/workspace-cleanup.md#build-and-publish-intermediates)
+to register a recipe and finish one validated output.
 
 ### Uninstall a workspace
 

@@ -52,12 +52,16 @@ shared-store/
 ```
 
 A blob's hard link count shows whether anything outside the store still uses it.
-Removal is governed by the
-[workspace cleanup contract](../contracts/cleanup/workspace-cleanup-contract.md).
-Cleanup reads the owner's `cleanup-policy.json` under the data root. Under a version 2
-policy, a sweep writes its receipts to `cleanup/receipts/` and holds
-`cleanup/sweep.lock` there while it deletes; a version 1 policy gets only the
-read-only plan.
+The [build artifact contract](../contracts/cleanup/build-artifacts.md) keeps
+the store outside producer release. The runtime reads the owner's version 2
+`cleanup-policy.json` under the data root in report mode. It saves a snapshot
+in `build-seeds/<artifactId>.json` beside the durable seed before the producer
+starts a build. Keep both files and the validation evidence outside disposable
+storage.
+
+An explicit `finish-output -Apply` uses `cleanup/sweep.lock` and
+`cleanup/receipts/output-<id>.json` under the data root for coordination and
+recovery. The lock retains its historical name. No general sweep runs.
 
 No `.docs/` storage or SQLite indexing contract is established here. That
 future AI-oriented documentation topology remains a separate design subject.

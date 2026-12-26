@@ -111,9 +111,15 @@ try {
     $inputs[0] = [Text.Json.Nodes.JsonNode]::Parse('{"contractId":"void.workspace-cleanup/1","items":[]}')
     if ($null -ne $reader.Invoke($null,$inputs)) { throw 'A legacy report requires the raw fallback.' }
     $data.budgets = @(@{project=$project;level='unknown';partial=$true;logicalBytes=1GB;limitBytes=2GB})
+    $data.artifactContract = 'void.build-artifacts/1'
+    $data.sweepAvailable = $false
     $data.items = @()
     $inputs[0] = [Text.Json.Nodes.JsonNode]::Parse(($data | ConvertTo-Json -Depth 10))
     $partial = $reader.Invoke($null,$inputs)
+    $current = [Activator]::CreateInstance($windowType,@($partial))
+    if ($current.FindName('Notice').Text -notlike '*No global sweep*') {
+        throw 'The live artifact report must distinguish retirement from a suspended sweep.'
+    }
     if ($partial.Alerts -ne 1 -or $partial.Views[0][0].BudgetText -notlike '*Partial scan*') {
         throw 'Incomplete budget coverage appeared healthy.'
     }

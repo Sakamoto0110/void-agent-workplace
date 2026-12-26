@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Entry = (Join-Path $PSScriptRoot '../scripts/workspace-cleanup.ps1'))
+param([string]$Entry = (Join-Path $PSScriptRoot '../scripts/build-artifacts.ps1'))
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -11,6 +11,7 @@ $project = Join-Path $fixture 'project'
 $runs = Join-Path $project '.local/runs'
 $durable = Join-Path $project 'records'
 $evidence = Join-Path $project 'proof.txt'
+$seed = Join-Path $project 'build-seed.json'
 $package = Join-Path $project 'delivery.zip'
 $common = @{
     PolicyPath = Join-Path $fixture 'policy.json'
@@ -43,6 +44,7 @@ function Invoke-Fixture([string]$Operation, [hashtable]$Options=@{}, [switch]$Al
 function New-FixtureItem([string]$Label, [hashtable]$Options=@{}, [switch]$AllowRefusal) {
     $create = @{ ItemName=$Label; By='tester'; Task='compile'; Purpose='Synthetic retention rehearsal'; Campaign='sample' }
     if (!$Options.ContainsKey('WorkRoot')) { $create.WorkRoot=$runs }
+    if ($Options.ContainsKey('OutputKind') -and !$Options.ContainsKey('SeedPath')) { $create.SeedPath=$seed }
     return Invoke-Fixture new-item ($create + $Options) -AllowRefusal:$AllowRefusal
 }
 
@@ -106,6 +108,10 @@ try {
     if ($LASTEXITCODE) { throw 'Could not initialize fixture repository.' }
     [IO.File]::WriteAllText($evidence, 'Synthetic validation passed.')
     $proofHash = (Get-FileHash -LiteralPath $evidence).Hash
+    $recipe = @{contractId='void.build-seed/1'; revision='fixture-v1'; command='create scratch.bin'
+        workingDirectory=$project; toolchain='PowerShell 7'; validation='Verify the synthetic payload'}
+    [IO.File]::WriteAllText($seed, ($recipe | ConvertTo-Json))
+    $seedHash = (Get-FileHash -LiteralPath $seed).Hash
     Write-FixturePolicy
 
     # Report mode without a root grant must not even create a control directory.
@@ -115,7 +121,6 @@ try {
     $preview = Complete-FixtureOutput $old @{ Apply=$false }
     Assert-Retention ($preview.status -eq 'report_only' -and !$preview.eligible -and ($preview.reasons -join ' ') -match 'declared_use') 'Report bypassed consumer checks.'
     Invoke-Fixture plan | Out-Null
-    Invoke-Fixture sweep | Out-Null
     Assert-Retention ((Get-HeldFixtureSnapshot $fixture) -ceq $baseline) 'Report mode wrote state.'
     Invoke-Fixture release @{ Path=$old.path; UseId=$reader.useId } | Out-Null
 
@@ -165,6 +170,8 @@ try {
     Assert-Retention ($implicit.status -eq 'report_only') 'A root grant alone authorized deletion.'
     $preview = Complete-FixtureOutput $build @{ Preview=$true }
     Assert-Retention ($preview.status -eq 'report_only' -and $preview.eligible) 'A clean preview failed.'
+    $passive = Complete-FixtureOutput $build @{ Apply=$false }
+    Assert-Retention ($passive.status -eq 'report_only' -and $passive.eligible) 'A complete preview without Apply released an item.'
     Assert-Retention ((Get-HeldFixtureSnapshot $fixture) -ceq $baseline) 'Successful preview took a claim or wrote proof.'
     Assert-RefusedOutput $build @{ By='other' }
     Assert-RefusedOutput $build @{ Task='other' }
@@ -177,19 +184,23 @@ try {
     $released = Complete-FixtureOutput $build
     Assert-Retention ($released.status -eq 'released' -and !(Test-Path -LiteralPath $build.path)) 'Eligible output was not released.'
     Assert-Retention ((Get-FileHash -LiteralPath $evidence).Hash -eq $proofHash) 'Evidence changed during release.'
+    Assert-Retention ((Get-FileHash -LiteralPath $seed).Hash -eq $seedHash) 'Release changed the durable seed.'
 
     foreach ($outcome in 'failed','cancelled') {
         $item = New-FixtureOutput $outcome
         $retained = Complete-FixtureOutput $item -Outcome $outcome
         $pendingReview = Find-FixtureItem (Invoke-Fixture plan) $item
-        Assert-Retention ($pendingReview.reviewAt -and !$pendingReview.finishEligible -and $pendingReview.outcome -eq $outcome) 'Review disappeared while open.'
+        Assert-Retention (!$pendingReview.reviewAt -and !$pendingReview.eligibleAt -and !$pendingReview.finishEligible -and
+            $pendingReview.outcome -eq $outcome) 'A retained open item acquired an expiry or lost its outcome.'
         Assert-RefusedOutput $item
         $wrongClose = Invoke-Fixture close-item @{ Path=$item.path; Outcome='succeeded' } -AllowRefusal
         Assert-Retention ($wrongClose.status -eq 'error') 'A success replaced retained work.'
         Assert-Retention ($retained.status -eq 'retained' -and (Test-Path -LiteralPath (Join-Path $item.path 'scratch.bin'))) "$outcome lost the reproduction."
         Invoke-Fixture close-item @{ Path=$item.path; Outcome=$outcome } | Out-Null
+        Set-FixtureAge $item 100
         $review = Find-FixtureItem (Invoke-Fixture plan) $item
-        Assert-Retention ($review.reviewAt -and $review.retentionStatus -ne 'eligible') "$outcome lost its review date."
+        Assert-Retention (!$review.reviewAt -and !$review.eligibleAt -and $review.retentionStatus -ne 'eligible' -and
+            $review.outcome -eq $outcome) "$outcome became eligible with age."
         Assert-RefusedOutput $item
     }
     $noProof = New-FixtureOutput no-proof
@@ -209,6 +220,19 @@ try {
     $emptyProof = Join-Path $project 'empty.txt'
     [IO.File]::WriteAllText($emptyProof,'')
     Assert-RefusedOutput $noProof @{ EvidencePath=$emptyProof }
+    Assert-RefusedOutput $noProof @{ EvidencePath=$seed }
+    Assert-RefusedOutput $noProof @{ EvidencePath=$noProof.record.seed.snapshot }
+    $savedSeed = [IO.File]::ReadAllBytes($seed)
+    $changedRecipe = $recipe.Clone()
+    $changedRecipe.revision = 'fixture-v2'
+    [IO.File]::WriteAllText($seed, ($changedRecipe | ConvertTo-Json))
+    Assert-RefusedOutput $noProof
+    [IO.File]::WriteAllBytes($seed, $savedSeed)
+    $archive = $noProof.record.seed.snapshot
+    $savedSnapshot = [IO.File]::ReadAllBytes($archive)
+    [IO.File]::AppendAllText($archive,' ')
+    Assert-RefusedOutput $noProof
+    [IO.File]::WriteAllBytes($archive, $savedSnapshot)
     $staged = New-FixtureOutput staged -Publish
     Assert-Retention ($staged.record.category -ceq 'Intermediate') 'Publish registration lost its category.'
     [IO.File]::WriteAllText($package,'package')
@@ -268,7 +292,9 @@ try {
     $claim = Join-Path $interrupted.path 'vaw-delete-claim.json'
     Assert-Retention ($stopped.status -eq 'held' -and (Test-Path -LiteralPath $claim)) 'Sharing violation did not preserve the claim.'
     $pending = Get-Content -Raw -LiteralPath $stopped.receipt | ConvertFrom-Json
-    Assert-Retention ($pending.result -eq 'removal_failed') 'A failed removal was recorded as complete.'
+    $claimData = Get-Content -Raw -LiteralPath $claim | ConvertFrom-Json
+    Assert-Retention ($claimData.contractId -ceq 'void.build-artifacts/1' -and $pending.contractId -ceq 'void.build-artifacts/1' -and
+        $pending.result -eq 'removal_failed') 'An interrupted operation lost its build artifact claim or receipt.'
     $late = Invoke-Fixture use @{ Path=$interrupted.path; By='reader'; Task='verify'; Purpose='Race with recovery' } -AllowRefusal
     Assert-Retention ($late.status -eq 'unavailable') 'A reader was admitted after the claim.'
 
@@ -299,8 +325,8 @@ try {
         $file
     }
     $baseline = Get-HeldFixtureSnapshot $fixture
-    $failed = Find-FixtureItem (Invoke-Fixture sweep) $interrupted
-    Assert-Retention ($failed.retentionStatus -eq 'removal_failed') 'Sweep concealed an interrupted removal.'
+    $failed = Find-FixtureItem (Invoke-Fixture plan) $interrupted
+    Assert-Retention ($failed.retentionStatus -eq 'removal_failed') 'The report concealed an interrupted removal.'
     $prune = Invoke-Fixture prune-receipts
     Assert-Retention ($prune.receipts.Count -eq 1 -and $prune.receipts[0] -eq "output-$($build.record.outputId)") 'Receipt preview selected an ambiguous proof.'
     Assert-Retention ((Get-HeldFixtureSnapshot $fixture) -ceq $baseline) 'Reporting pruned or modified a receipt.'
@@ -314,6 +340,9 @@ try {
     [IO.File]::WriteAllText($evidence,'Different qualification')
     Assert-RefusedOutput $interrupted $pinned
     [IO.File]::WriteAllText($evidence,'Synthetic validation passed.')
+    [IO.File]::WriteAllText($seed, ($changedRecipe | ConvertTo-Json))
+    Assert-RefusedOutput $interrupted $pinned
+    [IO.File]::WriteAllBytes($seed, $savedSeed)
     $settings.finishOutputRoots=@()
     Write-FixturePolicy
     Assert-RefusedOutput $interrupted $pinned
@@ -321,7 +350,8 @@ try {
     Write-FixturePolicy
     $retry = Complete-FixtureOutput $interrupted $pinned
     Assert-Retention ($retry.status -eq 'released' -and $retry.resumed -and !(Test-Path -LiteralPath $interrupted.path)) 'Recovery did not release the original output.'
-    Assert-Retention ((Get-FileHash -LiteralPath $package).Hash -eq $digest -and (Get-FileHash -LiteralPath $evidence).Hash -eq $proofHash) 'Recovery changed delivery or evidence.'
+    Assert-Retention ((Get-FileHash -LiteralPath $package).Hash -eq $digest -and (Get-FileHash -LiteralPath $evidence).Hash -eq $proofHash -and
+        (Get-FileHash -LiteralPath $seed).Hash -eq $seedHash) 'Recovery changed delivery, evidence or seed.'
 
     # Age alone can never promote a durable record or the latest useful incremental baseline.
     $preserved = foreach ($category in 'Evidence','Recovery','Persistent') {
@@ -349,12 +379,12 @@ try {
     }
     $unfinished = Find-FixtureItem $plan $open
     Assert-Retention ($unfinished.retentionStatus -eq 'protected' -and !$unfinished.eligibleAt) 'An idle but open item expired.'
-    $timed = Find-FixtureItem $plan $recent
-    Assert-Retention ($timed.retentionStatus -eq 'retained' -and $timed.eligibleAt) 'Closed item lost its idle interval.'
-    Assert-Retention (([datetimeoffset]$timed.eligibleAt - [datetimeoffset]$timed.closedAt).TotalDays -eq 7) 'Default idle interval differs from seven days.'
-    Assert-Retention ($timed.dependencies.Count -eq 1 -and $timed.dependencies[0] -eq $fixtures[1].record.artifactId) 'The producer dependency was lost.'
-    Assert-Retention ((Find-FixtureItem $plan $fixtures[0]).retentionStatus -eq 'eligible') 'An obsolete build was retained indefinitely.'
-    Assert-Retention ((Find-FixtureItem $plan $fixtures[1]).retentionStatus -eq 'protected') 'A failed build displaced the last useful baseline.'
+    $closed = Find-FixtureItem $plan $recent
+    Assert-Retention ($closed.verdict -eq 'review' -and !$closed.eligibleAt) 'An untyped closure acquired an expiry.'
+    Assert-Retention ($closed.dependencies.Count -eq 1 -and $closed.dependencies[0] -eq $fixtures[1].record.artifactId) 'The producer dependency was lost.'
+    $superseded = Find-FixtureItem $plan $fixtures[0]
+    Assert-Retention (!$superseded.eligibleAt -and $superseded.verdict -eq 'review') 'Age authorized an untyped incremental build.'
+    Assert-Retention ('current_fixture' -in (Find-FixtureItem $plan $fixtures[1]).reasons) 'A failed build displaced the last useful baseline.'
 
     # Select limits relative to measured bytes so variable-length records cannot shift a boundary.
     $bytes = [long]$plan.budgets[0].logicalBytes

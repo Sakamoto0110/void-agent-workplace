@@ -122,6 +122,7 @@ function Get-VoidAgentWorkplaceProfileAlignment {
             Record = $null
             Capabilities = $null
             LegacyDeployment = $false
+            LegacyCleanup = $false
             Repository = $null
             RemoteIdentity = $null
         }
@@ -144,6 +145,7 @@ function Get-VoidAgentWorkplaceProfileAlignment {
             }
             $effective = @(Get-VoidAgentEffectiveCapabilities $composition.capabilities)
             $member.LegacyDeployment = $effective.Count -lt $composition.capabilities.Count
+            $member.LegacyCleanup = @($composition.capabilities | Where-Object { $_.id -ceq 'workspace-cleanup' -and $_.version -ceq '2' }).Count -eq 1
             $member.Capabilities = @($effective | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object -CaseSensitive)
         }
         catch {
@@ -358,7 +360,8 @@ function Get-VoidAgentWorkplacePackageFindings {
                 -Message "Package '$root' has platform '$($package.platformVersion)', but the workplace pins '$($Definition.platformVersion)'."))
         }
         # Only a profile with the original selection can own a historical package.
-        $declared = if ($member[0].LegacyDeployment) {
+        $declared = if (($member[0].LegacyDeployment -or 'workspace-deployment' -cnotin $package.capabilities.id) -and
+                        ($member[0].LegacyCleanup -or 'workspace-cleanup' -cnotin $package.capabilities.id)) {
             Get-VoidAgentEffectiveCapabilities $package.capabilities
         } else { $package.capabilities }
         $packaged = @($declared | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object -CaseSensitive)

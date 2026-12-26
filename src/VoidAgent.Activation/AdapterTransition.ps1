@@ -150,8 +150,7 @@ function Assert-AdapterLinks($Rows,[string]$Side) {
 }
 
 
-# The only permitted change to an adapter selection is removal of this
-# exact, complete historical declaration. Never infer a replacement grant.
+# Retiring the historical deployment adapter never grants deployment/1.
 function Get-AdapterRetirement($Manifest,[string]$Key) {
     $caps=@($Manifest.capabilities | Where-Object id -CEQ 'workspace-deployment')
     $skills=@($Manifest.skills -ceq 'void-workspace-deployment')
@@ -171,11 +170,45 @@ function Assert-AdapterRetirements($Snapshot,$Plan) {
     }
 }
 
-function Get-AdapterSnapshot($Target, $Selection, $Leases, [switch]$Recovering) {
+function Get-AdapterReplacement($Manifest,[string]$Key) {
+    $caps=@($Manifest.capabilities | Where-Object id -In 'workspace-cleanup','build-artifacts')
+    $skills=@($Manifest.skills | Where-Object { $_ -in 'void-workspace-cleanup','void-build-artifacts' })
+    $contracts=@($Manifest.contracts -match '^void\.(workspace-cleanup|build-artifacts)/')
+    if (!$caps.Count -and !$skills.Count -and !$contracts.Count) { return }
+    $from=[ordered]@{capability='workspace-cleanup/2'; skill='void-workspace-cleanup'
+        contracts=@('void.workspace-cleanup/1','void.workspace-cleanup/2')}
+    $to=[ordered]@{capability='build-artifacts/1'; skill='void-build-artifacts'; contracts=@('void.build-artifacts/1')}
+    $legacy=$caps.Count -eq 1 -and $caps[0].id -ceq 'workspace-cleanup'
+    $expected=if ($legacy) { $from } else { $to }
+    if ($caps.Count -ne 1 -or "$($caps[0].id)/$($caps[0].version)" -cne $expected.capability -or
+        $skills.Count -ne 1 -or $skills[0] -cne $expected.skill -or
+        (Compare-Object $expected.contracts $contracts -CaseSensitive) -or
+        @($Manifest.contracts -ceq 'void.validation-workspace/1').Count -ne 1) {
+        throw "Incomplete or unsupported build artifact selection for '$Key'."
+    }
+    if ($legacy) { [ordered]@{key=$Key; from=$from; to=$to} }
+}
+
+function Get-AdapterChangeRules($Snapshot,$Plan,[switch]$Rollback) {
+    # An applied plan from before a migration must have preserved that selection.
+    # Its journal permits rollback only. Never use missing fields to admit Apply.
+    $keepCleanup=$Rollback -and !$Plan.Contains('replacements')
+    $keepDeployment=$keepCleanup -and !$Plan.Contains('retirements')
+    if (!$keepDeployment) { Assert-AdapterRetirements $Snapshot $Plan }
+    if (!$keepCleanup -and (!$Plan.Contains('replacements') -or
+        (ConvertTo-Json -InputObject $Snapshot.replacements -Compress -Depth 8) -cne
+        (ConvertTo-Json -InputObject $Plan.replacements -Compress -Depth 8))) {
+        throw 'The reviewed adapter replacements changed.'
+    }
+    return @{KeepCleanup=$keepCleanup; KeepDeployment=$keepDeployment}
+}
+
+function Get-AdapterSnapshot($Target, $Selection, $Leases, [switch]$Recovering, [switch]$Rollback) {
     $root=$Target.infrastructureRoot
     $controls=[ordered]@{}
     $warnings=[Collections.Generic.List[string]]::new()
     $retirements=[Collections.Generic.List[object]]::new()
+    $replacements=[Collections.Generic.List[object]]::new()
     $registry=Join-Path $root 'registry/activations.json'
     $controls[$registry] = Get-AdapterFilePin $registry $Leases
     $index = Read-ActivationIndex $registry
@@ -280,17 +313,49 @@ function Get-AdapterSnapshot($Target, $Selection, $Leases, [switch]$Recovering) 
             if ($manifest.workplace.id -cne $binding.workplaceId) { throw 'Wrong workplace in adapter package.' }
             $retired=Get-AdapterRetirement $manifest $key
             if ($retired) { $retirements.Add($retired) }
-            Assert-VoidAgentPackagePolicy -RuntimeRoot $root -Path $repo -Agents $agent -Capabilities $manifest.capabilities.id -Replace
+            $replacement=Get-AdapterReplacement $manifest $key
+            $capabilities=@($manifest.capabilities.id)
+            if ($replacement) {
+                $replacements.Add($replacement)
+                if (!$Recovering -and !$Rollback) { $capabilities+='build-artifacts' }
+            }
+            Assert-VoidAgentPackagePolicy -RuntimeRoot $root -Path $repo -Agents $agent -Capabilities $capabilities -Replace
             $folder=if ($agent -ceq 'codex') { '.agents' } else { '.claude' }
             [ordered]@{ key=$key; repository=$repo; path=(Join-Path $repo "$folder/skills"); before=$package }
         }
     })
     if ($rows.Count -ne $packages.get_Count()) { throw 'Incomplete workspace adapter matrix.' }
-    return [ordered]@{ inputs=$controls; rows=$rows; definitions=$definitions; warnings=$warnings.ToArray(); retirements=$retirements.ToArray()
+    return [ordered]@{ inputs=$controls; rows=$rows; definitions=$definitions; warnings=$warnings.ToArray()
+        retirements=$retirements.ToArray(); replacements=$replacements.ToArray()
         registration=(Get-AdapterDigest (Get-AdapterBytes $scope)) }
 }
 
-function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases,[switch]$HistoricalRollback) {
+function Assert-AdapterManifestChange($Old,$New,[string]$Key,[switch]$KeepDeployment,[switch]$KeepCleanup) {
+    $expected=[ordered]@{capabilities=$Old.capabilities; skills=$Old.skills; contracts=$Old.contracts; workplace=$Old.workplace}
+    if (!$KeepDeployment -and (Get-AdapterRetirement $Old $Key)) {
+        $expected.capabilities=@($Old.capabilities | Where-Object id -CNE 'workspace-deployment')
+        $expected.skills=@($Old.skills -cne 'void-workspace-deployment')
+        $expected.contracts=@($Old.contracts -cne 'void.workspace-deployment/1')
+    }
+    $change=Get-AdapterReplacement $Old $Key
+    if (!$KeepCleanup -and $change) {
+        $expected.capabilities=@(foreach ($entry in $expected.capabilities) {
+            if ($entry.id -ceq 'workspace-cleanup') { [ordered]@{id='build-artifacts';version='1'} }
+            else { $entry }
+        })
+        $expected.skills=@((@($expected.skills -cne $change.from.skill) + $change.to.skill) | Sort-Object)
+        $other=@($expected.contracts | Where-Object { $_ -cnotin $change.from.contracts })
+        $expected.contracts=@(($other + $change.to.contracts) | Sort-Object)
+    }
+    foreach ($property in $expected.Keys) {
+        if ((ConvertTo-Json -InputObject $expected[$property] -Depth 64 -Compress) -cne
+            (ConvertTo-Json -InputObject $New[$property] -Depth 64 -Compress)) {
+            throw "Adapter-only replacement cannot change '$property' for '$Key'."
+        }
+    }
+}
+
+function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases,[switch]$KeepDeployment,[switch]$KeepCleanup) {
     $byKey=Test-AdapterInventory $Target $Next $Leases
     if ($byKey.get_Count() -ne $Snapshot.rows.Count) { throw 'Unexpected candidate package count.' }
     foreach ($row in $Snapshot.rows) {
@@ -298,19 +363,16 @@ function Test-AdapterCandidate($Target,$Snapshot,$Next,$Leases,[switch]$Historic
         if (!$candidate) { throw "Missing replacement for '$($row.key)'." }
         $old=Read-ActivationMap (Join-Path $row.before 'void-package.json')
         $new=Read-ActivationMap (Join-Path $candidate 'void-package.json')
-        if (!$HistoricalRollback) {
-            if ((Get-AdapterRetirement $new $row.key) -or [IO.Path]::Exists((Join-Path $candidate 'void-workspace-deployment'))) {
-                throw "Candidate '$($row.key)' still exposes the retired workspace deployment adapter."
-            }
-            if (Get-AdapterRetirement $old $row.key) {
-                $old.capabilities=@($old.capabilities | Where-Object id -CNE 'workspace-deployment')
-                $old.skills=@($old.skills -cne 'void-workspace-deployment')
-                $old.contracts=@($old.contracts -cne 'void.workspace-deployment/1')
-            }
+        Assert-AdapterManifestChange $old $new $row.key -KeepDeployment:$KeepDeployment -KeepCleanup:$KeepCleanup
+        if (!$KeepDeployment -and [IO.Path]::Exists((Join-Path $candidate 'void-workspace-deployment'))) {
+            throw "Candidate '$($row.key)' still exposes the retired workspace deployment adapter."
         }
-        foreach ($property in 'capabilities','skills','contracts','workplace') {
-            if (($old[$property] | ConvertTo-Json -Depth 64 -Compress) -cne ($new[$property] | ConvertTo-Json -Depth 64 -Compress)) {
-                throw "Adapter-only replacement cannot change '$property' for '$($row.key)'."
+        if (!$KeepCleanup) {
+            $skill=Join-Path $candidate 'void-build-artifacts'
+            $selected='void-build-artifacts' -cin $new.skills
+            if ([IO.Path]::Exists((Join-Path $candidate 'void-workspace-cleanup')) -or
+                [IO.Path]::Exists($skill) -ne $selected -or ($selected -and ![IO.File]::Exists((Join-Path $skill 'SKILL.md')))) {
+                throw "Candidate '$($row.key)' has inconsistent build artifact skills."
             }
         }
         $runtime=Join-Path $candidate 'project-binding/scripts/runtime'
@@ -385,7 +447,7 @@ function New-AdapterPlan($Context,$Snapshot,$Selection,[byte[]]$Before,$Review,$
     $plan=[ordered]@{
         contract='vaw.workspace-adapters/1'; id=$target.id; root=$target.root; source=$next.sourceCommit
         checkId=$Review.checkId; generation=$generation; inputs=$Snapshot.inputs; rows=$Snapshot.rows; discovery=$proof
-        retirements=$Snapshot.retirements
+        retirements=$Snapshot.retirements; replacements=$Snapshot.replacements
         previousJournal=(Get-AdapterJournal $Context.journal).hash; registration=$Snapshot.registration
         before=[Convert]::ToBase64String($Before); after=[Convert]::ToBase64String((Get-AdapterBytes $next))
     }
@@ -396,7 +458,7 @@ function New-AdapterPlan($Context,$Snapshot,$Selection,[byte[]]$Before,$Review,$
     Write-AdapterRecord $path $bytes ''
     return [ordered]@{ status='prepared'; id=$target.id; checkId=$Review.checkId; planId=$planId; planPath=$path
         generation=$generation; packages=$proof.Count; discovery=$proof; links=$plan.rows; from=$Review.from; to=$Review.to; warnings=$Review.warnings
-        retirements=$plan.retirements }
+        retirements=$plan.retirements; replacements=$plan.replacements }
 }
 
 # Never expose old and new junctions together. A crash can leave missing links,
@@ -500,11 +562,9 @@ function Invoke-AdapterPlan($Context,$Journal,[string]$Mode,$Leases) {
             $row['after']=$approved[0].after
         }
     } else {
-        $snapshot=Get-AdapterSnapshot $target $selection.before $Leases
-        # Plans issued before retirement could only preserve identical selections.
-        $historical=$Mode -eq 'Rollback' -and !$plan.Contains('retirements')
-        if (!$historical) { Assert-AdapterRetirements $snapshot $plan }
-        Test-AdapterCandidate $target $snapshot $selection.after $Leases -HistoricalRollback:$historical
+        $snapshot=Get-AdapterSnapshot $target $selection.before $Leases -Rollback:($Mode -eq 'Rollback')
+        $rules=Get-AdapterChangeRules $snapshot $plan -Rollback:($Mode -eq 'Rollback')
+        Test-AdapterCandidate $target $snapshot $selection.after $Leases @rules
     }
     if ((Get-AdapterDigest (Get-AdapterBytes $snapshot.inputs)) -cne (Get-AdapterDigest (Get-AdapterBytes $plan.inputs))) {
         throw 'The registry, policy, definitions, identities or writer controls changed. Review the installation again.'
@@ -592,9 +652,11 @@ function Invoke-VoidAgentWorkspaceAdapterUpdate {
         $review.warnings=$snapshot.warnings
         $review.packages=$snapshot.rows.Count
         $review['retirements']=$snapshot.retirements
+        $review['replacements']=$snapshot.replacements
         $review['links']=$snapshot.rows
         $stamp=[ordered]@{id=$Id;source=$head;activation=(Get-AdapterDigest $before);inputs=$snapshot.inputs;links=$snapshot.rows;journal=$journal.hash}
         $stamp['retirements']=$snapshot.retirements
+        $stamp['replacements']=$snapshot.replacements
         $review['checkId']=(Get-AdapterDigest (Get-AdapterBytes $stamp)).Substring(0,16)
         $review.status=if ($active.sourceCommit -ceq $head) { 'up_to_date' } else { 'update_available' }
         if ($Mode -eq 'Check') { return $review }

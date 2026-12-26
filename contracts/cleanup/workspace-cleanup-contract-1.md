@@ -2,14 +2,12 @@
 
 Contract ID: `void.workspace-cleanup/1`
 
-> **Superseded** by [`void.workspace-cleanup/2`](workspace-cleanup-contract.md),
-> accepted by the owner on 2026-11-19 and implemented in VAW 0.11.0.0. This text
-> stays because version 1 policies still get its read-only Plan.
->
-> Accepted by the owner on 2026-11-04; registered build trees added on 2026-11-09.
-> **Only Plan is implemented**, as `scripts/workspace-cleanup.ps1 -Action plan`. It
-> reads and reports, and removes nothing. Quarantine, restore, and purge do not exist
-> yet, and each needs its own authorization from the owner.
+> **Historical contract.** The owner accepted this plan on 2026-11-04 and
+> added registered build trees on 2026-11-09. [Version 2](workspace-cleanup-contract.md)
+> followed on 2026-11-19 in VAW 0.11.0.0 and has since retired.
+> `scripts/workspace-cleanup.ps1 -Action plan` still reads version 1 settings
+> without removing files. The design below grants no authority to quarantine,
+> restore or purge. For new work, use [void.build-artifacts/1](build-artifacts.md).
 
 Validation and build work leaves bytes behind. This contract decides what may
 leave a machine, by which criterion, and on whose authority. Cleanup changes

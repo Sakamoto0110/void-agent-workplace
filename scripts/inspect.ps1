@@ -424,7 +424,10 @@ try {
                 if ($composition.profileId -cne $binding.profileId -or $composition.profileRevision -cne $binding.profileRevision) {
                     throw 'The composition differs from the bound profile and revision.'
                 }
-                $composition.capabilities | ForEach-Object { "$($_.id)/$($_.version)" }
+                $composition.capabilities | ForEach-Object {
+                    if ($_.id -ceq 'workspace-cleanup' -and $_.version -ceq '2' -and 'build-artifacts' -cin $catalog.capabilities.id) { 'build-artifacts/1' }
+                    else { "$($_.id)/$($_.version)" }
+                }
             } catch { $checks.composition = @{ state = 'broken'; status = 'composition_invalid'; message = $_.Exception.Message } }
         }
         $supported = @($catalog.capabilities | ForEach-Object { "$($_.id)/$($_.version)" })

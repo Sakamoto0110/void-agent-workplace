@@ -28,8 +28,12 @@ function WriteJson([string]$Path,$Value) {
 }
 
 New-Item -ItemType Directory -Path $platform,$local,$remote,$filtered | Out-Null
-foreach ($item in 'src','schemas','contracts','capabilities','examples','scripts','adapters','profiles','Activate.ps1','vaw.ps1','version.json') {
+foreach ($item in 'src','schemas','contracts','capabilities','examples','scripts','adapters','Activate.ps1','vaw.ps1','version.json') {
     Copy-Item -LiteralPath (Join-Path $source $item) -Destination $platform -Recurse
+}
+$templates = New-Item -ItemType Directory -Path (Join-Path $platform 'profiles')
+foreach ($template in 'local-project','managed-project') {
+    Copy-Item -LiteralPath (Join-Path $source "profiles/$template") -Destination $templates.FullName -Recurse
 }
 $activate = Join-Path $platform 'Activate.ps1'
 $command = Join-Path $platform 'vaw.ps1'
@@ -65,6 +69,7 @@ try {
     Assert ($catalog.complete -and $package.profileRevision -ceq $localProfile.revision -and
         'validation-workspace' -cin $catalog.capabilityIds -and 'worktree-closure' -cnotin $package.capabilities.id -and
         'void-worktree-closure' -cnotin $catalog.skills.name) 'The local package did not honor the migrated profile.'
+    Assert ('build-artifacts' -cnotin $catalog.capabilityIds -and 'void-build-artifacts' -cnotin $catalog.skills.name) 'An unselected local profile gained the artifact skill.'
     $localCheck = Invoke-JsonCli $command @('check','-Id','local')
     Assert ($localCheck.status -ceq 'working' -and $localCheck.context.mode -ceq 'standalone_project' -and
         $localCheck.checks.packages.status -ceq 'project_setup_receipt' -and $localCheck.checks.skills.catalogs[0].agent -ceq 'codex') 'The check did not resolve the local setup receipt.'
@@ -162,7 +167,9 @@ try {
             $doc.allowLocalBinding = $false
             $doc.acceptedRemoteIdentities = @($remoteContext.Remotes[0].Identity)
         } else { $doc.profileId = 'remote-example' }
-        if ($file -eq 'composition.json') { $doc.capabilities += @{id='workspace-deployment';version='1'} }
+        if ($file -eq 'composition.json') {
+            $doc.capabilities += @(@{id='workspace-deployment';version='1'},@{id='workspace-cleanup';version='2'})
+        }
         WriteJson $path $doc
     }
     $remotePreview = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings)
@@ -172,8 +179,11 @@ try {
     Assert ($localPreview.bindingKind -eq 'local' -and $localPreview.profileId -eq 'local-project' -and !$localPreview.remoteIdentity) 'An explicit local plan selected the configured remote profile.'
     Assert ('workspace-deployment' -cnotin $remotePreview.capabilities.id -and 'versioning' -cin $remotePreview.capabilityIds -and
         'worktree-closure' -cnotin $remotePreview.capabilityIds) 'The default capability selection exposed a retired capability.'
-    $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability','workspace-deployment') 1
-    Assert ($unavailable.message -match 'not_in_profile') 'An explicitly retired capability was accepted.'
+    Assert ('build-artifacts' -cin $remotePreview.capabilityIds -and 'workspace-cleanup' -cnotin $remotePreview.capabilities.id) 'The historical cleanup selection was not projected.'
+    foreach ($retired in 'workspace-deployment','workspace-cleanup') {
+        $unavailable = Invoke-JsonCli $command @('activation','plan','-RepositoryPath',$remote,'-BindingsPath',$bindings,'-Capability',$retired) 1
+        Assert ($unavailable.message -match 'not_in_profile') "An explicitly retired capability was accepted: $retired."
+    }
     $collisionRoot = Join-Path $remote '.governance/state/packages/claude/project-binding'
     New-Item -ItemType Directory -Path $collisionRoot -Force | Out-Null
     $collision = Join-Path $collisionRoot 'unrelated.txt'
@@ -197,7 +207,30 @@ try {
         $complete.setup.profileId -ceq $identity.profileId) 'Retry changed the remote project identity.'
     Assert ($complete.status -eq 'completed' -and $complete.setup.bindingKind -eq 'remote' -and
         $complete.setup.adapters.claude.status -eq 'validated' -and $remoteCodex -ceq (Get-FileHash $remoteManifest).Hash) 'Configured remote activation did not resume cleanly.'
-    Assert ('workspace-deployment' -cnotin (Get-Content -LiteralPath $remoteManifest -Raw | ConvertFrom-Json).capabilities.id) 'The package included an unavailable capability.'
+    foreach ($adapter in $complete.setup.adapters.Values) {
+        $directory = $adapter.destinationRoot
+        $installed = Get-Content -LiteralPath (Join-Path $directory 'void-package.json') -Raw | ConvertFrom-Json
+        Assert ('workspace-deployment' -cnotin $installed.capabilities.id -and 'workspace-cleanup' -cnotin $installed.capabilities.id -and
+            'void-workspace-cleanup' -cnotin $installed.skills -and !@($installed.contracts -match '^void\.workspace-cleanup/').Count -and
+            !(Test-Path -LiteralPath (Join-Path $directory 'void-workspace-cleanup'))) 'The package included a retired selection.'
+        Assert ('build-artifacts' -cin $installed.capabilities.id -and 'void-build-artifacts' -cin $installed.skills -and
+            'void.build-artifacts/1' -cin $installed.contracts -and 'void.validation-workspace/1' -cin $installed.contracts -and
+            (Test-Path -LiteralPath (Join-Path $directory 'project-binding/scripts/build-artifacts.ps1') -PathType Leaf)) 'The replacement skill or its contracts are incomplete.'
+    }
+    $originalIndex = [IO.File]::ReadAllBytes($registry)
+    try {
+        $rules = Get-Content -LiteralPath $registry -Raw | ConvertFrom-Json -AsHashtable
+        $rules.activations.remote.ownerPolicy = @('hide/codex/void-workspace-cleanup')
+        WriteJson $registry $rules
+        foreach ($agent in 'codex','claude') {
+            $catalog = Invoke-JsonCli $complete.setup.adapters[$agent].commandPath @('skills','list','-RepositoryPath',$remote,'-Json')
+            Assert (('void-build-artifacts' -cin $catalog.skills.name) -eq ($agent -ceq 'claude')) "Historical skill visibility was lost for $agent."
+        }
+        $rules.activations.remote.ownerPolicy = @('deny/workspace-cleanup')
+        WriteJson $registry $rules
+        $catalog = Invoke-JsonCli $complete.setup.adapters.claude.commandPath @('skills','list','-RepositoryPath',$remote,'-Json')
+        Assert ('void-build-artifacts' -cnotin $catalog.skills.name -and 'void-build-artifacts' -cin $catalog.suppressedByPolicy.name) 'A historical deny rule was bypassed.'
+    } finally { [IO.File]::WriteAllBytes($registry,$originalIndex) }
     Assert (Test-Path -LiteralPath $bindings -PathType Leaf) 'Remote activation did not register its binding.'
     $remoteCheck = Invoke-JsonCli $command @('check','-Id','remote')
     Assert ($remoteCheck.status -ceq 'working' -and $remoteCheck.context.registry -ceq $bindings -and

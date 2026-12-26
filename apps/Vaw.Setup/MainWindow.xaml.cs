@@ -1132,7 +1132,7 @@ public partial class MainWindow : Window
 
     private async void Artifacts_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } item || Dialogs.PickFile("Choose the workspace-cleanup policy", "JSON policy|*.json") is not { } policy) return;
+        if (Selected is not { } item || Dialogs.PickFile("Choose artifact root settings", "JSON policy|*.json") is not { } policy) return;
         await RunAsync(async () =>
         {
             var result = await Client.RequestAsync("artifacts", new { id = item.Id, path = item.Root, policy });

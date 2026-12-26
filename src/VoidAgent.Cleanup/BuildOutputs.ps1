@@ -77,7 +77,7 @@ function Get-OutputDecision {
     $project = $Policy.Projects | Where-Object { $_.workRoots -contains $parent }
     if (!$project -or !$project.releaseBuildOutputs) { throw 'This path is outside a project work root selected for build output release.' }
     if (Find-ItemHold $Path $Policy.Holds) {
-        return [pscustomobject]@{eligible=$false;authorized=$false;absent=$false;legacy=(!$project.scopedPolicy -and $Policy.Mode -ceq 'delete');reasons=@('held')
+        return [pscustomobject]@{eligible=$false;authorized=$false;absent=$false;reasons=@('held')
             package=$null;evidence=$null;item=$null}
     }
     Assert-OutputPath $Path
@@ -85,8 +85,8 @@ function Get-OutputDecision {
     Assert-OutputPath $receiptPath
     $prior = if ([IO.File]::Exists($receiptPath)) { (Read-VoidAgentJsonFile $receiptPath).Value }
     if ($prior -and ($prior.outputId -cne $OutputId -or $prior.path -ine $Path -or
-        $prior.action -cne 'finish-output' -or $prior.contractId -cne $script:ContractId2)) { throw 'Output receipt mismatch.' }
-    $decision = [ordered]@{eligible=$false; authorized=$false; legacy=$false; absent=$false; reasons=@()
+        $prior.action -cne 'finish-output' -or $prior.contractId -cne $script:BuildArtifactContract)) { throw 'Output receipt mismatch.' }
+    $decision = [ordered]@{eligible=$false; authorized=$false; absent=$false; reasons=@()
         project=$project; record=$null; prior=$prior; package=$null; evidence=$null; receipt=$receiptPath; item=$null}
     if (![IO.Directory]::Exists($Path)) {
         if (!$prior -or (Test-Path -LiteralPath $Path)) { throw 'The registered output directory is missing or replaced.' }
@@ -117,17 +117,19 @@ function Get-OutputDecision {
         }
     }
     $decision.record = $record
-    $authority = Get-Prop $record 'finishAuthority' $(if (Get-Prop $record 'artifactId') {'none'} else {'legacy'})
-    $legacy = $authority -ceq 'legacy' -and !$project.scopedPolicy -and $Policy.Mode -ceq 'delete'
-    $scoped = $authority -ceq 'root' -and $parent -in $project.finishOutputRoots -and
+    $authority = Get-Prop $record 'finishAuthority' 'none'
+    $scoped = $Policy.Mode -ceq 'report' -and $authority -ceq 'root' -and $parent -in $project.finishOutputRoots -and
         (Get-Prop $record 'registeredProject') -ieq $project.root
-    $decision.legacy = $legacy
-    $decision.authorized = $legacy -or $scoped
+    $decision.authorized = $scoped
     $reasons = [Collections.Generic.List[string]]::new()
+    Assert-BuildSeed $record $Policy $Paths
+    if ($prior -and ($prior.seed.snapshotSha256 -cne $record.seed.snapshotSha256 -or $prior.seed.snapshot -ine $record.seed.snapshot)) {
+        throw 'Receipt mismatch for the pre-build seed.'
+    }
     if (!$decision.authorized) { $reasons.Add('root_not_authorized') }
     if ($claim -and (!$prior -or !$claim.Value -or (Get-Prop $claim.Value 'path') -ine $Path -or
         (Get-Prop $claim.Value 'identity') -cne $identity -or (Get-Prop $claim.Value 'outputId') -cne $OutputId -or
-        (Get-Prop $claim.Value 'contractId') -cne $script:ContractId2)) { $reasons.Add('claim_mismatch') }
+        (Get-Prop $claim.Value 'contractId') -cne $script:BuildArtifactContract)) { $reasons.Add('claim_mismatch') }
     if ($authority -ceq 'root' -and ($record.by -cne $By -or $record.task -cne $Task)) { $reasons.Add('producer_confirmation_required') }
     if ([string](Get-Prop $record 'ledgerInstallationId') -cne $project.ledgerInstallationId) { $reasons.Add('ledger_mismatch') }
     if ($authority -ceq 'root' -or (Get-Prop $record 'category')) {
@@ -146,7 +148,7 @@ function Get-OutputDecision {
     if ($item.identity -cne $identity) { $reasons.Add('identity_changed') }
     if ($plan -and $item.verdict -ceq 'in-use' -and 'record_open' -in $item.reasons) {
         foreach ($reason in $item.reasons) { if ($reason -cne 'record_open') { $reasons.Add($reason) } }
-    } elseif ($item.verdict -cne 'expire') {
+    } elseif ($item.verdict -cne 'ready') {
         $reasons.Add($item.verdict)
         foreach ($reason in $item.reasons) { $reasons.Add($reason) }
     }
@@ -172,6 +174,7 @@ function Get-OutputDecision {
             else {
                 $evidence = ConvertTo-PlanPath $EvidencePath
                 Assert-PackageDestination $evidence $Policy $Paths
+                if ($evidence -in $record.seed.path,$record.seed.snapshot) { throw 'Validation evidence must be separate from the pre-build seed.' }
                 if ($evidence -match '[\\/]\.local([\\/]|$)' -or ![IO.File]::Exists($evidence) -or
                     ($record.finalPath -and (Test-Within $evidence $record.finalPath))) {
                     throw 'Supply separate durable evidence outside disposable paths.'
@@ -191,10 +194,10 @@ function Get-OutputDecision {
 function New-OutputProof($Check, $Policy, $Path) {
     $record = $Check.record
     $version = Read-VoidAgentVersion -Path (Join-Path $script:InfrastructureRoot 'version.json') -SchemaPath (Join-Path $script:InfrastructureRoot 'schemas/platform/version.schema.json')
-    $proof = [ordered]@{schemaVersion=1;contractId=$script:ContractId2;action='finish-output'
+    $proof = [ordered]@{schemaVersion=1;contractId=$script:BuildArtifactContract;action='finish-output'
         path=$Path;package=$Check.package;evidence=$Check.evidence;policyHash=$Policy.Hash
         platformVersion=$version.version;verifiedAt=[DateTimeOffset]::UtcNow.ToString('o');result='pending'}
-    foreach ($key in 'outputId','folderIdentity','outputKind','task','by','finalPath','finalExisted','temporaryOnly',
+    foreach ($key in 'artifactContract','seed','outputId','folderIdentity','outputKind','task','by','finalPath','finalExisted','temporaryOnly',
         'registeredPath','registeredProject','purpose','category','finishAuthority','ledgerInstallationId','artifactId','campaign','fixtureKey','dependencies') {
         if ($record.PSObject.Properties.Name -contains $key) { $proof[$key] = $record.$key }
     }
@@ -231,10 +234,10 @@ function Complete-VoidAgentBuildOutput {
         }
         return [pscustomobject]@{status='already_absent';path=$path;receipt=$check.receipt;package=$check.package}
     }
-    if ('held' -in $check.reasons -and !$Preview -and ($Apply -or $check.legacy)) {
+    if ('held' -in $check.reasons -and !$Preview -and $Apply) {
         return [pscustomobject]@{status='held';path=$path;reason='owner hold'}
     }
-    if ($Preview -or (!$Apply -and !$check.legacy)) {
+    if ($Preview -or !$Apply) {
         return [pscustomobject]@{status='report_only';path=$path;eligible=$check.eligible;reasons=$check.reasons
             authorized=$check.authorized;package=$check.package;evidence=$check.evidence;item=$check.item}
     }
@@ -255,23 +258,17 @@ function Complete-VoidAgentBuildOutput {
                 'ledger_mismatch' -in $check.reasons -or 'classification_mismatch' -in $check.reasons) {
                 throw 'A verified operation or a different producer cannot change the outcome.'
             }
-            $reviewAt = [DateTime]::UtcNow.AddDays(7).ToString('o')
-            if (!$check.legacy) {
-                $record = $check.record
-                if (Get-Prop $record 'retainedOutcome') {
-                    if ($record.retainedOutcome -cne $Outcome) { throw 'The original outcome must be preserved.' }
-                    $reviewAt = (ConvertTo-UtcValue $record.reviewAt).ToString('o')
-                } else {
-                    $record | Add-Member -NotePropertyName retainedOutcome -NotePropertyValue $Outcome
-                    $record | Add-Member -NotePropertyName reviewAt -NotePropertyValue $reviewAt
-                    Write-VoidAgentJsonFile -Path (Join-Path $path $script:RecordName) -Value $record | Out-Null
-                }
+            $record = $check.record
+            if (Get-Prop $record 'retainedOutcome') {
+                if ($record.retainedOutcome -cne $Outcome) { throw 'The original outcome must be preserved.' }
+            } else {
+                $record | Add-Member -NotePropertyName retainedOutcome -NotePropertyValue $Outcome
+                Write-VoidAgentJsonFile -Path (Join-Path $path $script:RecordName) -Value $record | Out-Null
             }
-            Write-ArtifactLedger $check.project $check.record retained @{outcome=$Outcome;retention='review_after_seven_days'}
-            return [pscustomobject]@{status='retained';outcome=$Outcome;path=$path;reviewAt=$reviewAt}
+            Write-ArtifactLedger $check.project $record retained @{outcome=$Outcome;retention='manual_review'}
+            return [pscustomobject]@{status='retained';outcome=$Outcome;path=$path;reason='manual_review';reviewAt=$null}
         }
-        # Legacy callers pin the verified package while waiting for existing readers.
-        if (!$check.eligible -and (!$check.legacy -or 'declared_use' -notin $check.reasons -or 'claim_mismatch' -in $check.reasons)) {
+        if (!$check.eligible) {
             return [pscustomobject]@{status='held';path=$path;reason=($check.reasons -join ', ');reasons=$check.reasons}
         }
         $proof = $check.prior
@@ -279,13 +276,10 @@ function Complete-VoidAgentBuildOutput {
             $proof = New-OutputProof $check $policy $path
             Write-VoidAgentJsonFile -Path $check.receipt -Value $proof | Out-Null
         }
-        if (!$check.eligible) {
-            return [pscustomobject]@{status='held';path=$path;reason=($check.reasons -join ', ');receipt=$check.receipt}
-        }
         $resuming = $null -ne $check.item.claim
         $claimPath = Join-Path $path $script:ClaimName
         if (!$resuming) {
-            Write-NewJsonFile $claimPath ([ordered]@{schemaVersion=1;contractId=$script:ContractId2;sweepId="output-$OutputId"
+            Write-NewJsonFile $claimPath ([ordered]@{schemaVersion=1;contractId=$script:BuildArtifactContract;sweepId="output-$OutputId"
                 policyHash=$policy.Hash;path=$path;identity=$proof.folderIdentity;createdAt=[DateTime]::UtcNow.ToString('o');outputId=$OutputId})
         }
         Write-ArtifactLedger $check.project $proof removing @{operationId=$OutputId;retention=$check.receipt;logicalBytes=$check.item.logicalBytes}

@@ -4,6 +4,7 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot '..\src\VoidAgent.Cleanup\VoidAgent.Cleanup.psm1') -Force
 $script:cleanupScript = Join-Path $PSScriptRoot '..\scripts\workspace-cleanup.ps1'
+$script:artifactsScript = Join-Path $PSScriptRoot '..\scripts\build-artifacts.ps1'
 
 $script:assertions = 0
 function Assert-True { param([bool]$Value, [string]$Message) $script:assertions++; if (-not $Value) { throw $Message } }
@@ -188,12 +189,19 @@ try {
     $report = Get-VoidAgentCleanupReport @common
     Assert-Equal 'void.workspace-cleanup/2' $report.contractId 'The report names version 2.'
     $expect = @{
-        $open = 'in-use'; $stale = 'in-use'; $recent = 'active'; $done = 'expire'; $agentKeep = 'expire'; $ownerKeep = 'kept'
+        $open = 'in-use'; $stale = 'in-use'; $recent = 'review'; $done = 'review'; $agentKeep = 'review'; $ownerKeep = 'kept'
         $invalidKeep = 'kept'; $nestedKeep = 'kept'; $held = 'held'; $used = 'in-use'; $unregistered = 'unregistered'
-        $gitRun = 'guarded'; $junctionRun = 'guarded'; $linked = 'expire'; $oldRun = 'review'; $build = 'expire'; $otherRun = 'review'
+        $gitRun = 'guarded'; $junctionRun = 'guarded'; $linked = 'review'; $oldRun = 'review'; $build = 'review'; $otherRun = 'review'
         (Join-Path $local 'vaw') = 'review'
     }
     foreach ($path in $expect.Keys) { Assert-Equal $expect[$path] (Find-ReportItem $report $path).verdict "Verdict of '$path'." }
+    foreach ($path in $recent,$done,$agentKeep,$linked,$build) {
+        $review = Find-ReportItem $report $path
+        Assert-True ('manual_review' -cin $review.reasons) "Missing manual review reason at '$path'."
+        Assert-Equal 'protected' $review.retentionStatus "An age threshold cannot release '$path'."
+        Assert-True ($null -eq $review.eligibleAt -and $null -eq $review.reviewAt) "Unexpected timer at '$path'."
+    }
+    Assert-Equal 0 $report.totals.reclaimableExpireBytes 'No reviewed item may count toward automatic expiration.'
     Assert-True (-not (Find-ReportItem $report $open).interrupted) 'A fresh open item is not interrupted.'
     Assert-True (Find-ReportItem $report $stale).interrupted 'An idle open item is reported as interrupted.'
     Assert-True (@((Find-ReportItem $report $gitRun).reasons) -contains 'git_repository') 'A nested repository guards its item.'
@@ -220,20 +228,28 @@ try {
     Assert-Equal 'unavailable' $refused.status 'A use backs off when it sees a claim.'
     Assert-Equal 0 @([IO.Directory]::GetFiles($claimed, 'vaw-use-*.json')).Count 'A refused use leaves no use file.'
 
-    # --- report mode deletes nothing.
+    # --- Both entry points support inspection. Neither permits a sweep.
     $beforeReport = Get-HeldFixtureSnapshot $testRoot
-    $reported = Invoke-VoidAgentCleanupSweep @common
-    Assert-True (Test-Path -LiteralPath $done) 'report mode deletes nothing.'
-    Assert-True (Test-Path -LiteralPath $claimed) 'report mode does not continue an unfinished deletion.'
-    Assert-True ($null -eq $reported.receiptPath) 'A read-only sweep must not persist a receipt.'
-    Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $beforeReport) 'A report modified the fixture.'
+    $holdMessage = 'Workspace cleanup is retired. Historical reports are read-only.'
+    $reported = & pwsh -NoProfile -File $script:artifactsScript plan -PolicyPath $policyPath -DataRoot $dataRoot | Out-String | ConvertFrom-Json
+    Assert-Equal 0 $LASTEXITCODE 'The active artifact entry point must support reports.'
+    Assert-Equal $report.contractId $reported.contractId 'The report contract changed.'
     Assert-Equal 'report' $reported.mode 'The report records the active mode.'
-    Assert-Equal $report.items.Count $reported.items.Count 'Report and sweep cover the same items.'
-    Assert-Equal 0 @($reported.items | Where-Object sweepOutcome -CNE 'reported').Count 'A report cannot claim a removal.'
+    Assert-Equal $report.items.Count $reported.items.Count 'The two inventories differ.'
+    Assert-True $reported.sweepDeletionSuspended 'The historical report shape must keep general deletion disabled.'
+    $actions = (Get-Command $script:artifactsScript).Parameters.Action.Attributes | Where-Object { $_ -is [Management.Automation.ValidateSetAttribute] }
+    Assert-True ($null -ne $actions -and 'sweep' -notin $actions.ValidValues) 'The active route must not expose sweep.'
+    Assert-Throws { Invoke-VoidAgentCleanupSweep @common } $holdMessage 'Report mode cannot invoke a retired sweep.'
+    $identity = & pwsh -NoProfile -File $script:cleanupScript identity -Path $build | Out-String | ConvertFrom-Json
+    Assert-Equal 0 $LASTEXITCODE 'Historical identity inspection must remain available.'
+    Assert-Equal $adopted[0].identity $identity.identity 'The historical identity did not match the adopted folder.'
+    $refusal = & pwsh -NoProfile -File $script:cleanupScript close-item -Path $open -Outcome succeeded -PolicyPath $policyPath -DataRoot $dataRoot | Out-String | ConvertFrom-Json
+    Assert-Equal 1 $LASTEXITCODE 'The historical script cannot close ordinary registrations.'
+    Assert-Equal $holdMessage $refusal.message 'The old close command must report retirement.'
+    Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $beforeReport) 'Inspection or a retired operation changed the fixture.'
 
     # --- A destructive sweep must be denied before lock acquisition, even with contention.
     Write-Policy -Mode 'delete' -Holds @((Join-Path $held 'sdk')) -Adopted $adopted
-    $holdMessage = 'VAW stabilization hold: use cleanup plan to inspect deletion candidates.'
     $lockPath = Join-Path $dataRoot 'cleanup\sweep.lock'
     New-TextFile $lockPath 'existing lock'
     $before = Get-HeldFixtureSnapshot $testRoot
@@ -246,12 +262,12 @@ try {
     $lock.Dispose(); $lock = $null
     Assert-True ((Get-HeldFixtureSnapshot $testRoot) -ceq $before) 'The blocked CLI sweep changed the fixture.'
 
-    # --- Released uses and expired items are still visible to planning under the hold.
+    # --- Neither a released use nor an old delete setting grants automatic disposal.
     Remove-VoidAgentCleanupUse -Path $used -UseId $use.useId | Out-Null
     $before = Get-HeldFixtureSnapshot $testRoot
     $plan = Get-VoidAgentCleanupReport @common
     foreach ($path in @($done, $agentKeep, $linked, $used, $build, $claimed)) {
-        Assert-Equal 'expire' (Find-ReportItem $plan $path).verdict "Expected an expiration candidate at '$path'."
+        Assert-Equal 'review' (Find-ReportItem $plan $path).verdict "Expected a manual review at '$path'."
     }
     $mismatched = Find-ReportItem $plan $wrongClaim
     Assert-True ($mismatched.claim.identity -cne $mismatched.identity) 'The report lost a mismatched claim.'

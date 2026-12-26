@@ -476,6 +476,10 @@ without writing to a live project.
 
 **Status:** completed
 
+T19 through T22 describe the original Block 8 qualification. For current
+behavior, see [T23](#register-build-recipes-before-generation) and
+[T24](#qualify-seeded-output-release).
+
 **Evidence:** The [retention review](workspace-cleanup.md#isolated-retention-review)
 confirmed that plans, report sweeps and explicit finish previews left the
 fixture intact. Only the old terminal receipt qualified for pruning.
@@ -557,5 +561,50 @@ protection, digest mismatch and interruption with an old receipt.
 **Acceptance:** Verify recovery against the original identity and evidence.
 Report limits before a separately authorized pilot on one dedicated root.
 Leave active policies, adapters, user data and the global hold unchanged.
+
+**Child report:** none
+
+## Register build recipes before generation
+
+**Work ID:** VAW-T23
+
+**Parent:** [Build artifact lifecycle](ROADMAP.md#build-artifact-lifecycle)
+
+**Status:** active
+
+Disable the legacy policy. Implement the separate
+[build-artifacts/1 contract](../contracts/cleanup/build-artifacts.md) and
+its Codex and Claude adapters. Remove the old adapters and retire the old
+catalog entry. Keep only historical plan and identity inspection on the old
+route. Reuse the owner's report-mode settings and existing dedicated root
+grants without converting any prior registrations.
+
+**Acceptance:** Capture a durable `void.build-seed/1` before accepting each
+build or publish. Keep ordinary registration, readers, holds, budgets and
+local history working. Require explicit application, successful validation,
+separate evidence and any delivery digest before releasing a single item.
+Preserve failed and cancelled attempts for explicit review. Provide no sweep.
+
+**Child report:** none
+
+## Qualify seeded output release
+
+**Work ID:** VAW-T24
+
+**Parent:** [Build artifact lifecycle](ROADMAP.md#build-artifact-lifecycle)
+
+**Status:** active
+
+Use isolated roots to check both agents' discovery, seed capture, rejected
+inputs, temporary-only builds, verified delivery and held outcomes. Exercise
+active readers, changed identity, proofs and grants, unsafe links, Git
+protection, interruption and receipt recovery. Verify read-only historical
+inspection and the existing Control Center report format.
+
+**Acceptance:** No registration succeeds with a missing or invalid required
+seed. An eligible producer can finish immediately without deleting any
+sibling item. No preview, old registration, age threshold or budget causes
+deletion. Record the tested revision, evidence and limitations before
+claiming integration or adoption.
 
 **Child report:** none

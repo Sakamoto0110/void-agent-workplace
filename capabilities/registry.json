@@ -279,11 +279,11 @@
       "remoteRequirement": "none"
     },
     {
-      "id": "workspace-cleanup",
-      "version": "2",
-      "contractIds": ["void.workspace-cleanup/2", "void.workspace-cleanup/1"],
-      "contractPaths": ["contracts/cleanup/workspace-cleanup-contract.md", "contracts/cleanup/workspace-cleanup-contract-1.md"],
-      "schemaPaths": ["schemas/platform/cleanup-policy-2.schema.json", "schemas/platform/cleanup-policy.schema.json"],
+      "id": "build-artifacts",
+      "version": "1",
+      "contractIds": ["void.build-artifacts/1"],
+      "contractPaths": ["contracts/cleanup/build-artifacts.md"],
+      "schemaPaths": ["schemas/platform/build-seed.schema.json", "schemas/platform/cleanup-policy-2.schema.json"],
       "agentSkillRequired": true,
       "requiresGit": false,
       "remoteRequirement": "none"

@@ -50,14 +50,14 @@ retry does not change. A new build tree needs its own reason: a different
 configuration, a changed input, or evidence about the build itself. Convenience
 is not a reason, and neither is the name of a new attempt.
 
-A build tree created outside the attempt folder is registered before its first
-output is written: `shared-store.ps1 -Action register-build -Path <tree>
--AttemptId <id>` adds it to the attempt's ledger with the `build` operation, and a
-retry that reuses a tree registers it again under its own attempt ID. Use the
-attempt folder's name as its attempt ID, so cleanup can match the ledger to the
-folder. Registration records a fact and validates nothing. Under a version 1 cleanup
-policy, `void.workspace-cleanup/1` decides what it makes reachable; under version 2,
-the item's own record does, and registration only records the use.
+Register a build tree outside the attempt folder before writing its first
+output. Use `shared-store.ps1 -Action register-build -Path <tree> -AttemptId <id>`
+to record the `build` operation in the attempt ledger. Use the attempt folder
+name as its ID. A retry using the same tree records its own attempt ID.
+This ledger tracks lineage. For a managed build or publish intermediate,
+also register its durable recipe before building under
+[void.build-artifacts/1](../cleanup/build-artifacts.md). Protect readers
+with explicit uses. A shared-store registration alone cannot release files.
 
 ## Materialization
 
@@ -105,9 +105,8 @@ was meaningful, or that a pass in one outcome scope extends to another.
 
 ## Limits
 
-This contract establishes neither retention nor removal. Nothing here deletes an
-attempt, an entry, or a blob. Removal belongs to `void.workspace-cleanup/2`; version 1
-cleanup policies still get only the read-only plan of `void.workspace-cleanup/1`.
-Using the store is a procedure: it cannot prevent
-a tool or an agent from creating a copy without it. Mounting or adopting grants no
-authority over a project, its Git state, or any remote.
+This contract never deletes an attempt, an entry or a blob. The artifact
+lifecycle restricts producer release to one authorized, registered output
+outside the shared store. Legacy cleanup plans remain read-only. A tool or
+an agent can still make an independent copy. Mounting or adopting grants no
+authority over a project, its Git state or any remote.

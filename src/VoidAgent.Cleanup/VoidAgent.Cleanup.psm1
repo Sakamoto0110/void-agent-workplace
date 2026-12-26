@@ -5,7 +5,7 @@ Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Contracts\VoidAgent.Contrac
 Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Versioning\VoidAgent.Versioning.psm1') -Force
 
 # Version 1 policies are only planned: that path moves, deletes, and writes nothing.
-# Version 2 policies (WorkRoots.ps1) add item records, declared uses, and the sweep.
+# Version 2 owner settings still define the authorized roots and holds.
 $script:ContractId = 'void.workspace-cleanup/1'
 $script:InfrastructureRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $script:PolicySchema = Join-Path $script:InfrastructureRoot 'schemas\platform\cleanup-policy.schema.json'
@@ -1049,6 +1049,7 @@ function Get-VoidAgentCleanupPlan {
 . (Join-Path $PSScriptRoot 'WorkRoots.ps1')
 . (Join-Path $PSScriptRoot 'Retention.ps1')
 . (Join-Path $PSScriptRoot 'BuildOutputs.ps1')
+. (Join-Path $PSScriptRoot 'BuildSeeds.ps1')
 
 Export-ModuleMember -Function @(
     'Get-VoidAgentCleanupPlan', 'Get-VoidAgentCleanupPolicyVersion', 'Get-VoidAgentCleanupReport',

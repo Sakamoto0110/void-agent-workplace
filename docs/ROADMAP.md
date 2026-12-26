@@ -55,6 +55,7 @@ review. An incomplete result stays open with its evidence.
 | 5 · Context and handoffs | [T09 retrieval](TODO.md#retrieve-context-on-demand), [T10 policy review](TODO.md#review-the-documentation-policy) and [T11 handoffs](TODO.md#measure-agent-handoffs) | A person completes a VAW task and both agents resume it in existing conversations. Compare correctness, tokens, time and unresolved claims. Decide whether the policy is ready for other projects. |
 | 7 · Documentation migration | [T15 inventory](TODO.md#reconcile-the-vaw-inventory), [T16 first index](TODO.md#initialize-the-vaw-index), [T17 document changes](TODO.md#verify-the-document-workflow), [T18 workspace rehearsal](TODO.md#rehearse-workspace-migration) | Verify coverage, stale results, retrieval and handoffs against the current VAW sources. Review one existing workspace on a copy before adoption. |
 | 8 · Artifact retention | [T19 reporting](TODO.md#explain-retention-decisions), [T20 completion](TODO.md#release-verified-intermediates), [T21 accounting](TODO.md#account-for-project-storage), [T22 qualification](TODO.md#rehearse-retention-and-recovery) | Review the synthetic interruption, recovery, isolation and storage results before authorizing a single dedicated root. The global deletion hold stays in force. |
+| 9 · Build artifacts | [T23 lifecycle](TODO.md#register-build-recipes-before-generation), [T24 qualification](TODO.md#qualify-seeded-output-release) | Review the new catalog, the seed captured before each build, explicit release of one validated item, and protection of incomplete work. |
 
 Use an isolated VAW copy first. For installation tests, create a disposable
 four-repository workspace and a standalone project with a repository of the
@@ -330,6 +331,9 @@ duplicates, missing coverage and measured cost. Keep live installations intact.
 
 **Status:** completed
 
+This record preserves the historical Block 8 decision. Follow
+[Build artifact lifecycle](#build-artifact-lifecycle) for new work.
+
 An intensive qualification can produce several generations of large temporary
 builds within one idle period. Record intent when a task creates output.
 Let the producer release verified scratch after the last consumer finishes,
@@ -368,3 +372,33 @@ The failed attempt retained its record and review date. The temporary
 grant was withdrawn and the installed policy digest remained unchanged.
 Pilot evidence stays with the local owner. The pilot covered neither a
 database upgrade nor general rollout.
+
+## Build artifact lifecycle
+
+**Work ID:** VAW-R09
+
+**Parent:** none
+
+**Status:** active
+
+Keep the recipe and the validation result even when a build's intermediate
+files can leave immediately. Capture the producer's declared command,
+revision, tools, working directory and validation plan before generating
+output. A second build to check the recipe would repeat the cost this
+workflow is intended to avoid.
+
+Retire the Block 8 cleanup capability and its Codex and Claude skills.
+Use the separate [build-artifacts/1 contract](../contracts/cleanup/build-artifacts.md)
+with the owner's existing version 2 root settings in report mode. Preserve
+reader protections, budgets, project-local history and Control Center reports.
+Keep historical inspection available. No sweep or new root grant accompanies
+the catalog change.
+
+**Acceptance:** Each typed registration saves a durable seed before work
+starts. Only an explicit producer request after successful validation and
+the last reader's release can remove a single authorized intermediate.
+Failed and cancelled work waits for explicit review without a seven-day
+deadline. Verify both adapters, historical access and interrupted release
+on isolated copies. Track live adoption separately.
+
+**Child report:** none

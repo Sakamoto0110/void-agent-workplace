@@ -2,9 +2,12 @@
 
 Contract ID: `void.workspace-cleanup/2`
 
-Version 2 was introduced in VAW 0.11.0.0. The current implementation in
-`scripts/workspace-cleanup.ps1` keeps the [version 1 plan](workspace-cleanup-contract-1.md)
-read-only. The stabilization hold suspends deletion by general sweep.
+> **Retired contract.** This document describes the original behavior
+> introduced in VAW 0.11.0.0. Use [void.build-artifacts/1](build-artifacts.md)
+> for new work. The settings and report formats remain readable. The old
+> `scripts/workspace-cleanup.ps1` entry point accepts only `plan` and
+> `identity`, including the [version 1 plan](workspace-cleanup-contract-1.md).
+> The sweep, timers and mutation instructions below are historical.
 
 ## Principles
 

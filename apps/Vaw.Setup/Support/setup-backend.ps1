@@ -619,8 +619,8 @@ try {
         }
         'artifacts' {
             $target = Resolve-Installation
-            if (!$request.policy) { throw 'Pick the existing workspace-cleanup policy for these artifacts.' }
-            Invoke-Vaw 'scripts/workspace-cleanup.ps1' @{PolicyPath=[string]$request.policy} @('plan')
+            if (!$request.policy) { throw 'Pick the owner settings for these artifacts.' }
+            Invoke-Vaw 'scripts/build-artifacts.ps1' @{PolicyPath=[string]$request.policy} @('plan')
         }
         default { throw 'Unknown VAW Setup operation.' }
     }

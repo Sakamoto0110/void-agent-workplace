@@ -1,4 +1,0 @@
-interface:
-  display_name: "Void Workspace Cleanup"
-  short_description: "Register work output and plan or run the cleanup sweep"
-  default_prompt: "Plan the workspace cleanup and report each item's verdict and reasons."

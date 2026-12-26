@@ -10,6 +10,11 @@
       "id": "workspace-deployment",
       "version": "1",
       "reason": "Retired. Legacy status and cleanup reports remain available for inspection."
+    },
+    {
+      "id": "workspace-cleanup",
+      "version": "2",
+      "reason": "Retired. Historical reports are read-only. Global sweep is disabled."
     }
   ],
   "skills": [
@@ -26,6 +31,13 @@
       "capabilityIds": ["workspace-deployment"],
       "description": "Historical workspace deployment workflow.",
       "reason": "The workspace-deployment/1 capability is retired. Use deployment/1 for new operations."
+    },
+    {
+      "name": "void-workspace-cleanup",
+      "agents": ["codex", "claude"],
+      "capabilityIds": ["workspace-cleanup"],
+      "description": "Historical workspace cleanup workflow.",
+      "reason": "Use build-artifacts/1 for new, individually registered outputs."
     }
   ]
 }

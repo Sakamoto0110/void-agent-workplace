@@ -60,13 +60,29 @@ stay fixed. Preserve member policies, selection metadata, original generation,
 binding registries, selector and maintenance window. A passive mirror can carry another pin. Warn about that
 difference and keep the active registry as the binding authority.
 
-Keep the capabilities, skills and contracts identical except for the complete
-retirement of `workspace-deployment/1`, `void-workspace-deployment` and
-`void.workspace-deployment/1`. The review and exact plan list every affected
-package in `retirements`. Reject partial or unexpected changes. Historical
-profile definitions remain byte-for-byte pinned. Their retired entry has no
-effect on new selections and grants no access to `deployment/1`. Rolling back
-restores the original packages with the legacy mutation hold still in force.
+Keep capabilities, skills and contracts identical except for two exact changes.
+The check, preparation result and private plan list each affected package by
+profile and agent. An empty list means no change of that kind.
+
+- `retirements` removes `workspace-deployment/1`, `void-workspace-deployment`
+  and `void.workspace-deployment/1` together. This grants no access to
+  `deployment/1`. The legacy mutation hold remains in force.
+- `replacements` records both `from` and `to` for packages whose pinned profile
+  and original manifest selected `workspace-cleanup/2`. Replace that capability,
+  `void-workspace-cleanup` and both contracts `void.workspace-cleanup/1` and
+  `void.workspace-cleanup/2` with `build-artifacts/1`, `void-build-artifacts`
+  and `void.build-artifacts/1`. Preserve the shared read contract
+  `void.validation-workspace/1`. A profile that selected neither capability
+  receives neither. A package already using the new capability keeps it.
+
+Reject partial declarations, mixed selections and unrelated changes. Check
+owner restrictions on the original and replacement capabilities. Keep the
+original profile definitions byte-for-byte pinned. The check ID and plan ID
+bind both lists. A rollback restores the exact original packages. An earlier
+applied plan without `replacements` must preserve the cleanup selection on
+both sides. If it also predates `retirements`, all selections must match.
+Only rollback of the journaled plan can use these older formats. A new
+application requires both lists.
 
 - `-Check` validates ownership, policy, Git membership, current package
   inventory and exposures. A clean source and an eligible commit change
@@ -104,8 +120,10 @@ The route does not stop running processes, pause other workspaces, edit
 policies or grant permission to deploy, remove output or retire branches.
 
 Follow the [operator procedure](../../docs/agent-transition.md#refresh-all-workspace-adapters).
-Run `tests/WorkspaceAdapters.Tests.ps1` on Windows for a synthetic two-agent
-matrix with process interruption, rollback and recovery checks.
+Run `tests/WorkspaceAdapters.Tests.ps1` on Windows with and without
+`-WithCleanup` for synthetic two-agent matrices with process interruption,
+rollback and recovery checks. Use `-PreflightOnly` for the selection and
+historical rollback checks without building packages.
 
 Updates are prepared from the source checkout. A workspace's own qualification
 recipe, such as staged evidence scripts, is outside this contract. The low-level

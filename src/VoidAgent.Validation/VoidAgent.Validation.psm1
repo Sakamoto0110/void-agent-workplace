@@ -83,7 +83,7 @@ function Test-VoidAgentPlatform {
         $registry = (Read-VoidAgentJsonFile -Path $capabilityRegistryPath).Value
         foreach ($capability in @($registry.capabilities)) {
             $id = [string]$capability.id
-            if ($id -ceq 'workspace-deployment') {
+            if ($id -cin 'workspace-deployment','workspace-cleanup') {
                 Add-VoidAgentValidationError -Errors $errors -Message "Retired capability '$id' cannot re-enter the active catalog."
             }
             if ($capabilityById.ContainsKey($id)) {
@@ -287,9 +287,8 @@ function Test-VoidAgentPlatform {
             Add-VoidAgentValidationError -Errors $errors `
                 -Message "Profile '$profileId': baseline-propagation/1 requires baseline-management/1."
         }
-        foreach ($selection in @($composition.capabilities)) {
+        foreach ($selection in Get-VoidAgentEffectiveCapabilities $composition.capabilities) {
             $capabilityId = [string]$selection.id
-            if ($capabilityId -ceq 'workspace-deployment' -and $selection.version -ceq '1') { continue }
             if (-not $capabilityById.ContainsKey($capabilityId)) {
                 Add-VoidAgentValidationError -Errors $errors `
                     -Message "Profile '$profileId' selects unknown capability '$capabilityId'."

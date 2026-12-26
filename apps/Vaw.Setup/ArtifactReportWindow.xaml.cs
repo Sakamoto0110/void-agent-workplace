@@ -14,7 +14,10 @@ internal partial class ArtifactReportWindow : Window
         When.Text = ArtifactReport.LocalTime(report.Source.Str("generatedAt"));
         Policy.Text = $"All projects in policy   ·   {report.Source.Str("policyPath")}";
         Totals.Text = report.Totals;
-        if (report.Source.Flag("sweepDeletionSuspended")) Notice.Text += " Global deletion is suspended.";
+        if (report.Source.Str("artifactContract") == "void.build-artifacts/1")
+            Notice.Text = "Read only. Estimates include protected items. No global sweep.";
+        else if (report.Source.Flag("sweepDeletionSuspended"))
+            Notice.Text += " Global deletion is suspended.";
         Alerts.Text = report.Alerts switch { 0 => "", 1 => "1 budget alert", var count => $"{count} budget alerts" };
         Views.SelectionChanged += ViewChanged;
         ShowGroups();

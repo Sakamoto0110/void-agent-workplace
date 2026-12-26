@@ -609,7 +609,7 @@ function Install-VoidAgentProfileAdapter {
             'skills.ps1'
             'baseline.ps1'
             'shared-store.ps1'
-            'workspace-cleanup.ps1'
+            'build-artifacts.ps1'
             'workspace-deployment.ps1'
             'deployment.ps1'
             'worktree-release.ps1'

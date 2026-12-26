@@ -15,6 +15,30 @@ $catalog = (Get-Content (Join-Path $root 'capabilities/registry.json') -Raw | Co
 if ('workspace-deployment' -in $catalog.id -or @($catalog | Where-Object { $_.id -ceq 'deployment' -and $_.version -ceq '1' }).Count -ne 1) {
     throw 'Only the current deployment capability belongs in the catalog.'
 }
+$artifacts = @($catalog | Where-Object id -CEQ 'build-artifacts')
+if ('workspace-cleanup' -in $catalog.id -or $artifacts.Count -ne 1 -or $artifacts[0].version -cne '1' -or
+    ($artifacts[0].contractIds -join ',') -cne 'void.build-artifacts/1' -or
+    'schemas/platform/build-seed.schema.json' -cnotin $artifacts[0].schemaPaths) {
+    throw 'The active catalog must contain only the current build artifact contract and its seed schema.'
+}
+$retired = Get-Content (Join-Path $root 'capabilities/retired.json') -Raw | ConvertFrom-Json
+$cleanup = @($retired.capabilities | Where-Object id -CEQ 'workspace-cleanup')
+$skill = @($retired.skills | Where-Object name -CEQ 'void-workspace-cleanup')
+if ($cleanup.Count -ne 1 -or $cleanup[0].version -cne '2' -or $skill.Count -ne 1 -or
+    ($skill[0].capabilityIds -join ',') -cne 'workspace-cleanup' -or (Compare-Object @('codex','claude') $skill[0].agents -CaseSensitive)) {
+    throw 'The retired catalog must retain both workspace-cleanup/2 adapters.'
+}
+foreach ($agent in 'codex','claude') {
+    $adapter = Join-Path $root "adapters/$agent"
+    $manifest = Get-Content (Join-Path $adapter 'manifest.json') -Raw | ConvertFrom-Json
+    $active = @($manifest.skills | Where-Object declaredName -CEQ 'void-build-artifacts')
+    if ($active.Count -ne 1 -or $active[0].capabilities.Count -ne 1 -or $active[0].capabilities[0].id -cne 'build-artifacts' -or
+        $active[0].capabilities[0].version -cne '1' -or ($active[0].writeContracts -join ',') -cne 'void.build-artifacts/1' -or
+        (Compare-Object @('void.build-artifacts/1','void.validation-workspace/1') $active[0].readContracts -CaseSensitive) -or
+        'void-workspace-cleanup' -in $manifest.skills.declaredName -or (Test-Path -LiteralPath (Join-Path $adapter 'skills/void-workspace-cleanup/SKILL.md'))) {
+        throw "The $agent adapter did not replace the complete cleanup selection."
+    }
+}
 if ($result.AgentCount -ne 2) { throw 'Expected two native agent adapters.' }
 if ($result.ProfileSkillCount -ne 1) { throw 'Synthetic profile must contain one logical project skill.' }
 Import-Module (Join-Path $root 'src\VoidAgent.Filesystem\VoidAgent.Filesystem.psm1') -Force
@@ -40,4 +64,4 @@ try {
 finally {
     if (Test-Path -LiteralPath $temporaryRoot) { Remove-Item -LiteralPath $temporaryRoot -Recurse -Force }
 }
-Write-Output 'PASS: 5 platform assertions'
+Write-Output 'PASS: platform validation, active and retired catalogs, native adapters and profile schemas'

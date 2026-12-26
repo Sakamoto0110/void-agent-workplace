@@ -49,23 +49,18 @@ function Set-RetentionDetails($Context, $Items) {
         }
     }
     foreach ($item in $Items) {
-        if ($item.category -ceq 'Incremental' -and $item.verdict -in 'active','expire' -and
+        if ($item.category -ceq 'Incremental' -and $item.verdict -eq 'review' -and
             (!$item.fixtureKey -or $latest[$item.project + '|' + $item.fixtureKey] -eq $item.closedAt)) {
             $item.verdict = 'guarded'
             $item.reasons.Add('current_fixture')
-        }
-        if ($item.outcome -in 'failed','cancelled' -and $item.closedAt -and !$item.reviewAt) {
-            $item.reviewAt = (ConvertTo-UtcValue $item.closedAt).AddDays(7).ToString('o')
         }
         if ($item.verdict -eq 'kept') {
             $dates = @($item.keep | Where-Object { $_.active -and $_.until -ne 'permanent' } | ForEach-Object until | Sort-Object)
             if ($dates.Count -and (!$item.reviewAt -or $dates[0] -lt $item.reviewAt)) { $item.reviewAt = $dates[0] }
         }
-        if ($item.verdict -notin 'active','expire' -or $item.claim) { $item.eligibleAt = $null }
-        $item.retentionStatus = if ($item.claim) { 'pending' }
-            elseif ($item.verdict -ceq 'expire') { 'eligible' }
-            elseif ($item.verdict -ceq 'active') { 'retained' }
-            else { 'protected' }
+        # Keep the report shape for older readers. Age grants no authority.
+        $item.eligibleAt = $null
+        $item.retentionStatus = if ($item.claim) { 'pending' } else { 'protected' }
         $id = if ($item.outputId) { $item.outputId } elseif ($item.claim) { $item.claim.outputId }
         if ($id -cnotmatch '^[0-9a-f]{32}$') { continue }
         try {
@@ -175,7 +170,7 @@ function Invoke-VoidAgentReceiptMaintenance {
                 $record = Read-CoordinationFile $file
                 if (!$record -or !$record.Value -or $record.Written -ge $cutoff) { continue }
                 $value = $record.Value
-                if ((Get-Prop $value 'contractId') -cne $script:ContractId2) { continue }
+                if ((Get-Prop $value 'contractId') -cnotin $script:ContractId2,$script:BuildArtifactContract) { continue }
                 # Only new terminal output receipts carry both the result and completion time.
                 # Never infer completion from age, missing content, or an old verification.
                 if ($name -cmatch '^output-([0-9a-f]{32})$') {

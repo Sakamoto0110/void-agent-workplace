@@ -175,10 +175,20 @@ def verify_desktop_dispatch(package, folder, runtime, scope, project, native_fix
         print(output.strip(), flush=True)
 
 
+RETIRED_WORKSPACE = {"workspace-deployment": "1", "workspace-cleanup": "2"}
+
+
 def check_current_catalog(catalog):
-    assert all(row["id"] != "workspace-deployment" for row in catalog["capabilities"])
-    assert all(row["name"] != "void-workspace-deployment" and "workspace-deployment" not in row["capabilityIds"]
-               for row in catalog["skills"])
+    assert not RETIRED_WORKSPACE.keys() & {row["id"] for row in catalog["capabilities"]}
+    assert all(row["name"] not in {f"void-{name}" for name in RETIRED_WORKSPACE}
+               and not RETIRED_WORKSPACE.keys() & set(row["capabilityIds"]) for row in catalog["skills"])
+    assert [row["version"] for row in catalog["capabilities"] if row["id"] == "build-artifacts"] == ["1"]
+    artifacts = [row for row in catalog["skills"] if row["name"] == "void-build-artifacts"]
+    assert artifacts and {row["agent"] for row in artifacts} == {row["agent"] for row in catalog["skills"]}
+    for row in artifacts:
+        assert row["capabilityIds"] == ["build-artifacts"]
+        assert set(row["readContracts"]) == {"void.build-artifacts/1", "void.validation-workspace/1"}
+        assert row["writeContracts"] == ["void.build-artifacts/1"]
     # A portable copy has neither the source runtime's private release nor an installation grant.
     deployment = next(row for row in catalog["capabilities"] if (row["id"], row["version"]) == ("deployment", "1"))
     assert deployment["state"] == "frozen"
@@ -209,25 +219,35 @@ def check_stale_composition(request, options, composition):
     original = composition.read_bytes()
     try:
         stale = json.loads(original)
-        entry = {"id": "workspace-deployment", "version": "1"}
-        stale["capabilities"].append(entry)
+        entries = [{"id": name, "version": version} for name, version in RETIRED_WORKSPACE.items()]
+        stale["capabilities"].extend(entries)
         composition.write_text(json.dumps(stale), encoding="utf-8")
         before = composition.read_bytes()
         discovered = request("discover", **options)
         check_current_catalog(discovered["referenceCatalog"])
-        assert "workspace-deployment" not in discovered["capabilityIds"]
+        assert not RETIRED_WORKSPACE.keys() & set(discovered["capabilityIds"])
+        assert "build-artifacts" in discovered["capabilityIds"]
         assert set(discovered["foundationAdapters"]) == {"codex", "claude"}
         for adapter in discovered["adapters"]:
-            assert adapter["available"] and "void-workspace-deployment" not in adapter["skills"]
-        rejected = request("preview", **(options | {"capabilities": ["workspace-deployment"]}))
-        assert rejected["status"] == "error" and "retired" in rejected["message"].lower(), rejected
+            assert adapter["available"] and "void-build-artifacts" in adapter["skills"]
+            assert not any(f"void-{name}" in adapter["skills"] for name in RETIRED_WORKSPACE)
+        for name in RETIRED_WORKSPACE:
+            rejected = request("preview", **(options | {"capabilities": [name]}))
+            assert rejected["status"] == "error" and "retired" in rejected["message"].lower(), rejected
         assert composition.read_bytes() == before
 
         # Only the exact retired version is compatible with historical profiles.
-        entry["version"] = "2"
+        for entry in entries:
+            version = entry["version"]
+            entry["version"] = str(int(version) + 1)
+            composition.write_text(json.dumps(stale), encoding="utf-8")
+            invalid = request("discover", **options)
+            assert invalid["status"] == "error" and f"{entry['id']}/{entry['version']}" in invalid["message"], invalid
+            entry["version"] = version
+        stale["capabilities"].append({"id": "build-artifacts", "version": "1"})
         composition.write_text(json.dumps(stale), encoding="utf-8")
         invalid = request("discover", **options)
-        assert invalid["status"] == "error" and "workspace-deployment/2" in invalid["message"], invalid
+        assert invalid["status"] == "error" and "multiple artifact" in invalid["message"], invalid
     finally:
         composition.write_bytes(original)
 
@@ -237,15 +257,18 @@ def check_historical_review(request, target, manifest):
     original = manifest.read_bytes()
     try:
         historical = json.loads(original)
-        historical["capabilities"].append({"id": "workspace-deployment", "version": "1"})
-        historical["skills"].append("void-workspace-deployment")
+        for name, version in RETIRED_WORKSPACE.items():
+            historical["capabilities"].append({"id": name, "version": version})
+            historical["skills"].append(f"void-{name}")
         manifest.write_text(json.dumps(historical), encoding="utf-8")
         before = manifest.read_bytes()
         reviewed = request("review-configuration", **target)["members"][0]
-        capability = next(row for row in reviewed["capabilities"] if row["id"] == "workspace-deployment")
-        skill = next(row for row in reviewed["skills"] if row["name"] == "void-workspace-deployment")
-        assert capability["version"] == "1" and skill["agent"] == historical["agentId"]
-        assert all(row["state"] == "unavailable" and row["selection"] == "Enabled" for row in (capability, skill))
+        for name, version in RETIRED_WORKSPACE.items():
+            capability = next(row for row in reviewed["capabilities"] if row["id"] == name)
+            skill = next(row for row in reviewed["skills"] if row["name"] == f"void-{name}")
+            assert capability["version"] == version and skill["agent"] == historical["agentId"]
+            assert all(row["state"] == "unavailable" and row["selection"] == "Enabled" for row in (capability, skill))
+        assert next(row for row in reviewed["capabilities"] if row["id"] == "build-artifacts")["selection"] == "Disabled"
         assert manifest.read_bytes() == before
     finally:
         manifest.write_bytes(original)
@@ -264,9 +287,10 @@ def exercise(package, folder, fixture, native_fixture):
     assert (runtime / "policies/frozen-capabilities/workspace-deployment").is_file()
     assert not (runtime / ".local" / "frozen-capabilities").exists()
     retired = json.loads((runtime / "capabilities/retired.json").read_bytes())
-    assert ("workspace-deployment", "1") in {(row["id"], row["version"]) for row in retired["capabilities"]}
-    skill = next(row for row in retired["skills"] if row["name"] == "void-workspace-deployment")
-    assert set(skill["agents"]) == {"codex", "claude"} and skill["capabilityIds"] == ["workspace-deployment"]
+    for name, version in RETIRED_WORKSPACE.items():
+        assert (name, version) in {(row["id"], row["version"]) for row in retired["capabilities"]}
+        skill = next(row for row in retired["skills"] if row["name"] == f"void-{name}")
+        assert set(skill["agents"]) == {"codex", "claude"} and skill["capabilityIds"] == [name]
 
     def request(operation, **arguments):
         command = run(
@@ -300,7 +324,10 @@ def exercise(package, folder, fixture, native_fixture):
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
         assert {row["declaredName"] for row in manifest["skills"]} == entries.keys()
         assert entries["project-binding"]["state"] == "available"
-        assert not (runtime / "adapters" / agent / "skills" / "void-workspace-deployment").exists()
+        for name in RETIRED_WORKSPACE:
+            retired_skill = runtime / "adapters" / agent / "skills" / f"void-{name}"
+            assert not any(path.is_file() for path in retired_skill.rglob("*"))
+        assert entries["void-build-artifacts"]["state"] == "unavailable"
         assert entries["void-versioning"]["state"] == "unavailable"
     # Use the same redirected UTF-8 pipes as the desktop host, including on OEM consoles.
     unicode_root = folder / "Review · café 日本語"
@@ -324,7 +351,9 @@ def exercise(package, folder, fixture, native_fixture):
     for agent in options["agents"]:
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
         assert planned[agent] == {row["declaredName"] for row in manifest["skills"]}
-        assert request("catalog-detail", **options, key=f"{agent}/void-workspace-deployment/platform")["status"] == "error"
+        for name in RETIRED_WORKSPACE:
+            assert request("catalog-detail", **options, key=f"{agent}/void-{name}/platform")["status"] == "error"
+        assert request("catalog-detail", **options, key=f"{agent}/void-build-artifacts/platform")["content"]
     assert not (project / ".governance").exists()
     draft = request("discover", path=str(project), local=True, draftRoot=str(project),
                     draftProfile=discovery["profileId"], disabledCapabilities=["versioning"])
