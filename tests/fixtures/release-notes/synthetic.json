@@ -1,0 +1,150 @@
+{
+  "format": "void.changelog/1",
+  "version": "2.4.0.0",
+  "publication": {
+    "build": "build-42",
+    "artifact": "36e569277f983796a48d4db5e08a17ed5d9d961b41723d7e9b3e4efedb3a3511",
+    "receipt": "release-17",
+    "entryOrder": ["offline-area", "download-resume", "queue", "merge", "retry", "midnight", "migration", "export"],
+    "publicSha256": "1A2E27C78C66878BD7E49C7C64AA7F7B760F4D0FADFDA24814A2B0BEB384ECA2",
+    "evidenceSha256": "0E3C43A5462710C1415C2397162CFF4613C05A101D1E1B0B054D7B6D81E4D17E",
+    "requiredChecks": ["offline-trip", "resume-and-retry", "upgrade", "reader-roundtrip"],
+    "date": "2026-12-18"
+  },
+  "builds": [
+    {
+      "id": "build-42",
+      "origin": "ci",
+      "compiler": "MSVC 19.51",
+      "artifact": "36e569277f983796a48d4db5e08a17ed5d9d961b41723d7e9b3e4efedb3a3511",
+      "revisions": {
+        "harbor-atlas": "bfb72c113ade71b1f5a7c2c1670221c8b768ac43",
+        "harbor-client": "fc9e85db7d98e5af518e46a98a3a1e0a9019b683",
+        "harbor-sync": "f696fd7465144fce45b1433623d39c40a8302077"
+      },
+      "changes": [
+        "offline-area",
+        "download-resume",
+        "queue",
+        "merge",
+        "retry",
+        "midnight",
+        "migration",
+        "export",
+        "auto-cleanup"
+      ],
+      "qualification": {
+        "receipt": "qualification-42",
+        "build": "build-42",
+        "artifact": "36e569277f983796a48d4db5e08a17ed5d9d961b41723d7e9b3e4efedb3a3511",
+        "checks": {
+          "offline-trip": "passed",
+          "resume-and-retry": "passed",
+          "upgrade": "passed",
+          "reader-roundtrip": "passed"
+        }
+      }
+    },
+    {
+      "id": "build-43",
+      "origin": "local",
+      "compiler": "MSVC 19.52",
+      "artifact": "6e8be112b5ad17dc37d410b7e90588686c016208befe4eca46ac29c02f8763e3",
+      "revisions": {
+        "harbor-atlas": "bfb72c113ade71b1f5a7c2c1670221c8b768ac43",
+        "harbor-client": "d3d3d1232d9bd9bbb07ffc374b0fd84291089784",
+        "harbor-sync": "f696fd7465144fce45b1433623d39c40a8302077"
+      },
+      "changes": [
+        "offline-area",
+        "download-resume",
+        "queue",
+        "merge",
+        "retry",
+        "midnight",
+        "migration",
+        "export",
+        "auto-cleanup",
+        "quick-filter"
+      ],
+      "qualification": {
+        "receipt": "qualification-43",
+        "build": "build-43",
+        "artifact": "6e8be112b5ad17dc37d410b7e90588686c016208befe4eca46ac29c02f8763e3",
+        "checks": {
+          "offline-trip": "passed",
+          "resume-and-retry": "passed",
+          "upgrade": "passed",
+          "reader-roundtrip": "passed"
+        }
+      }
+    }
+  ],
+  "changes": [
+    {
+      "id": "offline-area",
+      "commits": [
+        { "repo": "harbor-atlas", "hash": "6a0737f8edf1a3f44c31b1397ea7e8b17a4ac24a" },
+        { "repo": "harbor-client", "hash": "b6fa968c9ee31ccd7c2f81a7c0815c9fb9010b78" }
+      ]
+    },
+    {
+      "id": "download-resume",
+      "commits": [
+        { "repo": "harbor-atlas", "hash": "a76a9b0b011168284b0af2565b9f97a8956dd281" }
+      ]
+    },
+    {
+      "id": "queue",
+      "commits": [
+        { "repo": "harbor-client", "hash": "69977bf759c3746063f9308b37742fa38af98688" },
+        { "repo": "harbor-sync", "hash": "354f77ce9ace2cff63e1b6d2c1ec51a6ed138631" }
+      ]
+    },
+    {
+      "id": "merge",
+      "commits": [
+        { "repo": "harbor-client", "hash": "3de2186a1ac6be794fc64b73549d73f147d19d36" },
+        { "repo": "harbor-sync", "hash": "d50775074e8b9f997ed0be6104c4a98337a975d4" }
+      ]
+    },
+    {
+      "id": "retry",
+      "commits": [
+        { "repo": "harbor-sync", "hash": "5904de16ef3303ed667afd7da8074dc86bd1ea2c" }
+      ]
+    },
+    {
+      "id": "midnight",
+      "commits": [
+        { "repo": "harbor-client", "hash": "646b4cf07e50692a5dd5259ba7a33c8c55eefb07" }
+      ]
+    },
+    {
+      "id": "migration",
+      "commits": [
+        { "repo": "harbor-atlas", "hash": "0e4917f6ee2b5139bf8ebe35ab71cd1cb98bc824" }
+      ]
+    },
+    {
+      "id": "export",
+      "commits": [
+        { "repo": "harbor-atlas", "hash": "b42953428f16834713edaa46f011f513d27bf152" },
+        { "repo": "harbor-client", "hash": "b5567359692533ae5da0f0017f71d815e17d1d30" }
+      ]
+    },
+    {
+      "id": "auto-cleanup",
+      "commits": [
+        { "repo": "harbor-client", "hash": "61fc7d9a112ecb899ed98196b6bd0437ddb904bb" }
+      ],
+      "revertedBy": { "repo": "harbor-client", "hash": "471f8d2c91480fccf0c356d1e0891cbba30a4809" }
+    },
+    {
+      "id": "quick-filter",
+      "commits": [
+        { "repo": "harbor-client", "hash": "c1fa8c7a51b395d411596fdbf516a9cb5e28d61e" }
+      ]
+    }
+  ]
+}

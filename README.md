@@ -400,6 +400,8 @@ management):
 .\tests\WorkspaceCleanup.Tests.ps1
 .\tests\WorkspaceCleanupV2.Tests.ps1
 .\tests\BuildOutput.Tests.ps1
+.\tests\ChangelogHistory.Tests.ps1
+.\tests\ReleaseNotes.Tests.ps1
 ```
 
 Documentation records are tested with synthetic profiles:
@@ -424,6 +426,22 @@ hierarchical roadmap, six TODOs, optional tasklists, consolidated reports and
 preserved legacy entries. `tests/DocumentationTracking.Tests.ps1` checks the
 relationships and historical boundaries. See the [0.8 adoption procedure](docs/upgrade-0.8.md)
 before changing a consumer's profiles, bindings or packages.
+
+## GitHub changelogs
+
+Start with a private inventory of the delivery range. Use the last confirmed
+release as the base or omit `-From` for a first release.
+
+```powershell
+$range = ./scripts/changelog.ps1 history -Repository . -From $base -To HEAD | ConvertFrom-Json
+```
+
+Group related commits by their effect on the reader. The [worked example](docs/release-notes-review.md)
+shows how to generate [public Markdown](examples/changelog/Harbor.md) and a
+separate private record, then check a saved file. The optional
+[`changelog/1` capability](contracts/changelog/changelog-contract.md) provides
+`void-changelog` for Codex and Claude when selected by a profile. Neither
+the command nor the skill publishes releases.
 
 ## Local installation transitions
 

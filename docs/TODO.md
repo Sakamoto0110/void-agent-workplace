@@ -363,7 +363,12 @@ Replay a revoked permission and verify that the handoff cannot restore it.
 
 **Parent:** [Changelog](ROADMAP.md#changelog)
 
-**Status:** planned
+**Status:** completed
+
+**Evidence:** The [release rehearsal](release-notes-review.md#qualification-and-limits)
+maps eight public effects to three repositories. The private view separates
+the reversal, the local candidate and the qualified CI artifact. A second
+test reconciles exact Git ranges with a two-repository draft.
 
 Use a synthetic multi-repository release with related changes, a fix, a reverted change and a second build of the same version. Produce a short public summary, a complete grouped GitHub changelog and a compact private mapping to commits, build identity and qualification results.
 

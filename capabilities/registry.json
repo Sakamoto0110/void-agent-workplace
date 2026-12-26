@@ -287,6 +287,16 @@
       "agentSkillRequired": true,
       "requiresGit": false,
       "remoteRequirement": "none"
+    },
+    {
+      "id": "changelog",
+      "version": "1",
+      "contractIds": ["void.changelog/1"],
+      "contractPaths": ["contracts/changelog/changelog-contract.md"],
+      "schemaPaths": [],
+      "agentSkillRequired": true,
+      "requiresGit": true,
+      "remoteRequirement": "none"
     }
   ]
 }

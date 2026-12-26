@@ -53,6 +53,7 @@ review. An incomplete result stays open with its evidence.
 | 3 · Data and recovery | [T04 logs and catalogs](TODO.md#model-logs-and-catalogs) and [T05 export and restore](TODO.md#export-and-verify-databases) | Trace one operation, reconcile its usage report, inspect a filtered export and verify an isolated restore. |
 | 4 · Search and inspection | [T06 indexing](TODO.md#index-authorized-project-documents), [T08 exact and full-text search](TODO.md#find-technical-terms-and-decisions), [T07 application views](TODO.md#browse-and-export-from-the-main-application) | Inspect a VAW result in the application. Review wrong revisions, missed identifiers, bilingual queries and access changes before adding RAG. |
 | 5 · Context and handoffs | [T09 retrieval](TODO.md#retrieve-context-on-demand), [T10 policy review](TODO.md#review-the-documentation-policy) and [T11 handoffs](TODO.md#measure-agent-handoffs) | A person completes a VAW task and both agents resume it in existing conversations. Compare correctness, tokens, time and unresolved claims. Decide whether the policy is ready for other projects. |
+| 6 · Changelog | [T12 release notes](TODO.md#qualify-release-notes) | Compare the public draft and private evidence. Check related changes across repositories, reversals and distinct builds of the same version. |
 | 7 · Documentation migration | [T15 inventory](TODO.md#reconcile-the-vaw-inventory), [T16 first index](TODO.md#initialize-the-vaw-index), [T17 document changes](TODO.md#verify-the-document-workflow), [T18 workspace rehearsal](TODO.md#rehearse-workspace-migration) | Verify coverage, stale results, retrieval and handoffs against the current VAW sources. Review one existing workspace on a copy before adoption. |
 | 8 · Artifact retention | [T19 reporting](TODO.md#explain-retention-decisions), [T20 completion](TODO.md#release-verified-intermediates), [T21 accounting](TODO.md#account-for-project-storage), [T22 qualification](TODO.md#rehearse-retention-and-recovery) | Review the synthetic interruption, recovery, isolation and storage results before authorizing a single dedicated root. The global deletion hold stays in force. |
 | 9 · Build artifacts | [T23 lifecycle](TODO.md#register-build-recipes-before-generation), [T24 qualification](TODO.md#qualify-seeded-output-release) | Review the new catalog, the seed captured before each build, explicit release of one validated item, and protection of incomplete work. |
@@ -280,7 +281,12 @@ stale handoffs. Authors should only have to update the decision once.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** active
+
+The [release rehearsal](release-notes-review.md) covers the synthetic release,
+local Git ranges and agent packages. The [changelog contract](../contracts/changelog/changelog-contract.md)
+keeps drafting, receipt review and publication separate. The public format
+is ready for owner review. Existing installations keep their selections.
 
 **Acceptance:** A reviewer can reconcile each public change with its private evidence while the GitHub version remains readable and free of internal identifiers, private paths and source references.
 
@@ -289,9 +295,9 @@ across repositories by feature, fix or compatibility impact. Keep the full
 user-facing list below the summary. Keep repository revisions, commit hashes
 and qualification evidence in a separate, private record. Distinguish a local
 candidate from a published release even when the version number is identical.
-RC1 contains only this proposal for the changelog capability.
+RC1 contained only the proposal. The command and optional skills follow RC1.
 
-**Child report:** none
+**Child report:** VAW-CR-R06-01
 
 ## Documentation migration
 

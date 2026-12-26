@@ -610,6 +610,7 @@ function Install-VoidAgentProfileAdapter {
             'baseline.ps1'
             'shared-store.ps1'
             'build-artifacts.ps1'
+            if ('changelog' -cin $plan.Composition.capabilities.id) { 'changelog.ps1' }
             'workspace-deployment.ps1'
             'deployment.ps1'
             'worktree-release.ps1'

@@ -40,7 +40,7 @@ try {
     Assert-Equal 2 $verification.AgentCount 'Agent count mismatch.'
     $registered = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../capabilities/registry.json') -Raw | ConvertFrom-Json).capabilities
     Assert-Equal $registered.Count $verification.CapabilityCount 'Capability count mismatch.'
-    Assert-Equal 24 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
+    Assert-Equal 26 $verification.GlobalSkillCount 'Global manifest skill count mismatch.'
     Assert-Equal 1 $verification.ProfileSkillCount 'Profile skill count mismatch.'
     Assert-Equal $platformVersion $verification.PlatformVersion 'Platform version mismatch.'
 
@@ -105,6 +105,8 @@ try {
     Assert-Equal 9 @(Get-ChildItem -Directory -LiteralPath $claudeRoot).Count 'Claude destination count mismatch.'
 
     foreach ($installedRoot in @($codexRoot, $claudeRoot)) {
+        Assert-True (!(Test-Path -LiteralPath (Join-Path $installedRoot 'void-changelog')) -and
+            !(Test-Path -LiteralPath (Join-Path $installedRoot 'project-binding/scripts/changelog.ps1'))) 'Changelog must be opt-in.'
         $controller = Join-Path $installedRoot 'project-binding/scripts/start-controller.ps1'
         Assert-True (Test-Path -LiteralPath $controller -PathType Leaf) 'Installed controller entrypoint is missing.'
         $controllerRuntime = Join-Path $installedRoot 'project-binding/scripts/runtime'
@@ -214,7 +216,11 @@ try {
     $compositionPath = Join-Path $controllerProfiles 'sample/composition.json'
     $composition = Get-Content -Raw -LiteralPath $compositionPath | ConvertFrom-Json
     $composition.capabilities += [pscustomobject]@{id = 'execution-control'; version = '1'}
+    $composition.capabilities += [pscustomobject]@{id = 'changelog'; version = '1'}
     $composition | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $compositionPath -Encoding utf8NoBOM
+    & git -C $repository -c user.name=Fixture -c user.email=fixture@example.test -c commit.gpgSign=false -c core.hooksPath=disabled commit --quiet --allow-empty -m 'Start test history'
+    Assert-Equal 0 $LASTEXITCODE 'Could not create synthetic release history.'
+    $head = & git -C $repository rev-parse HEAD
     foreach ($agent in @('codex', 'claude')) {
         $destination = Join-Path $resolvedTestRoot ("selected-controller-" + $agent)
         $selectedInstall = Install-VoidAgentProfileAdapter -ProfilePath $controllerProfile -Adapter $agent -DestinationRoot $destination
@@ -222,6 +228,21 @@ try {
         $selectedManifest = Get-Content -Raw -LiteralPath (Join-Path $destination 'void-package.json') | ConvertFrom-Json
         Assert-True (@($selectedManifest.capabilities | Where-Object id -CEQ 'execution-control').Count -eq 1) 'Selected capability is missing from package provenance.'
         Assert-True ($selectedManifest.contracts -ccontains 'void.execution-control/1') 'Selected runtime contract is missing from package provenance.'
+        Assert-True ('void-changelog' -cin $selectedManifest.skills -and 'void.changelog/1' -cin $selectedManifest.contracts -and
+            (Test-Path -LiteralPath (Join-Path $destination 'void-changelog/SKILL.md') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $destination 'project-binding/scripts/runtime/contracts/changelog/changelog-template.md') -PathType Leaf)) "Missing $agent changelog package resources."
+        $command = Join-Path $destination 'project-binding/vaw.ps1'
+        $detail = & pwsh -NoProfile -NonInteractive -File $command skills show void-changelog -RepositoryPath $repository -BindingsPath $bindingsPath -Json
+        Assert-Equal 0 $LASTEXITCODE "Installed $agent changelog discovery failed."
+        $catalog = ($detail -join "`n") | ConvertFrom-Json
+        Assert-True ($catalog.complete -and $catalog.skills[0].contracts[0].id -ceq 'void.changelog/1' -and
+            $catalog.skills[0].contracts[0].read -and !$catalog.skills[0].contracts[0].write) "Unexpected $agent changelog contract."
+        $notes = Join-Path $destination 'project-binding/scripts/changelog.ps1'
+        $history = & pwsh -NoProfile -NonInteractive -File $notes history -Repository $repository -From HEAD -To HEAD
+        Assert-Equal 0 $LASTEXITCODE "Installed $agent changelog history failed."
+        $range = ($history -join "`n") | ConvertFrom-Json
+        Assert-True ($range.base -ceq $head -and $range.head -ceq $head -and $range.commits -is [array] -and
+            !$range.commits.Count) "Installed $agent history did not return the empty range at HEAD."
         $selectedVerifier = Join-Path $destination 'project-binding/scripts/verify-platform.ps1'
         $selectedVerification = (& $selectedVerifier | Out-String) | ConvertFrom-Json
         Assert-True $selectedVerification.Valid 'Selected controller package failed platform checks.'

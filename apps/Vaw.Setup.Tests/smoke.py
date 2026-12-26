@@ -192,6 +192,12 @@ def check_current_catalog(catalog):
     # A portable copy has neither the source runtime's private release nor an installation grant.
     deployment = next(row for row in catalog["capabilities"] if (row["id"], row["version"]) == ("deployment", "1"))
     assert deployment["state"] == "frozen"
+    assert [row["version"] for row in catalog["capabilities"] if row["id"] == "changelog"] == ["1"]
+    changelogs = [row for row in catalog["skills"] if row["name"] == "void-changelog"]
+    assert {row["agent"] for row in changelogs} == {row["agent"] for row in catalog["skills"]}
+    for row in changelogs:
+        assert row["capabilityIds"] == ["changelog"]
+        assert row["readContracts"] == ["void.changelog/1"] and row["writeContracts"] == []
 
 
 def check_single_adapter_catalogs(runtime, project, request):
@@ -345,12 +351,12 @@ def exercise(package, folder, fixture, native_fixture):
     discovery = request("discover", path=str(project), local=True)
     assert discovery["profileId"] == "managed-project", discovery
     check_current_catalog(discovery["referenceCatalog"])
-    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"deployment"}
+    assert set(discovery["capabilityIds"]) == {row["id"] for row in registered} - {"deployment", "changelog"}
     planned = {adapter["id"]: {skill["name"] for skill in adapter["catalog"]["skills"]}
                for adapter in discovery["adapterCatalogs"]}
     for agent in options["agents"]:
         manifest = json.loads((runtime / "adapters" / agent / "manifest.json").read_text(encoding="utf-8"))
-        assert planned[agent] == {row["declaredName"] for row in manifest["skills"]}
+        assert planned[agent] == {row["declaredName"] for row in manifest["skills"]} - {"void-changelog"}
         for name in RETIRED_WORKSPACE:
             assert request("catalog-detail", **options, key=f"{agent}/void-{name}/platform")["status"] == "error"
         assert request("catalog-detail", **options, key=f"{agent}/void-build-artifacts/platform")["content"]
@@ -372,7 +378,8 @@ def exercise(package, folder, fixture, native_fixture):
     version_skill = next(skill for skill in skills if skill["agent"] == "codex" and "versioning" in skill["capabilityIds"])
     assert version_skill["state"] == "available"
     assert request("catalog-detail", **options, key=version_skill["key"])["content"]
-    assert not any(skill["state"] == "incompatible" for skill in legacy["referenceCatalog"]["skills"])
+    assert {skill["name"] for skill in legacy["referenceCatalog"]["skills"]
+            if skill["state"] == "incompatible"} == {"void-changelog"}
     temporary_hold = runtime / "policies" / "frozen-capabilities" / "versioning"
     temporary_hold.write_text("Synthetic hold", encoding="utf-8")
     frozen_plan = request("discover", **options)
@@ -391,6 +398,17 @@ def exercise(package, folder, fixture, native_fixture):
         document["id" if filename == "profile.json" else "profileId"] = profile_id
         (definition / filename).write_text(json.dumps(document), encoding="utf-8")
     options |= {"profileId": profile_id, "profilesPath": str(definition_root)}
+    composition = definition / "composition.json"
+    original = composition.read_bytes()
+    try:
+        enabled = json.loads(original)
+        enabled["capabilities"].append({"id": "changelog", "version": "1"})
+        composition.write_text(json.dumps(enabled), encoding="utf-8")
+        opted_in = request("preview", **(options | {"capabilities": ["changelog"]}))
+        assert {adapter["id"] for adapter in opted_in["adapters"]
+                if "void-changelog" in adapter["skills"]} == {"codex", "claude"}
+    finally:
+        composition.write_bytes(original)
     check_stale_composition(request, options, definition / "composition.json")
     preview = request("preview", **options)
     assert not (project / ".governance" / "state").exists()

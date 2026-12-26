@@ -110,6 +110,14 @@
       "capabilities": [{ "id": "build-artifacts", "version": "1" }],
       "readContracts": ["void.build-artifacts/1", "void.validation-workspace/1"],
       "writeContracts": ["void.build-artifacts/1"]
+    },
+    {
+      "id": "void-changelog",
+      "path": "skills/void-changelog",
+      "declaredName": "void-changelog",
+      "capabilities": [{ "id": "changelog", "version": "1" }],
+      "readContracts": ["void.changelog/1"],
+      "writeContracts": []
     }
   ]
 }

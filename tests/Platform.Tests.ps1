@@ -10,8 +10,14 @@ $result = Test-VoidAgentPlatform `
     -ProfileIds @('sample') `
     -AgentIds @('codex', 'claude')
 if (-not $result.Valid) { throw "Platform validation failed: $($result.Errors -join ' | ')" }
-if ($result.CapabilityCount -ne 24) { throw 'Expected twenty-four active catalog entries including deployment/1.' }
+if ($result.CapabilityCount -ne 25) { throw 'Expected twenty-five active catalog entries including changelog/1.' }
 $catalog = (Get-Content (Join-Path $root 'capabilities/registry.json') -Raw | ConvertFrom-Json).capabilities
+$changelog = @($catalog | Where-Object id -CEQ 'changelog')
+if ($changelog.Count -ne 1 -or $changelog[0].version -cne '1' -or
+    ($changelog[0].contractIds -join ',') -cne 'void.changelog/1' -or
+    !$changelog[0].requiresGit -or $changelog[0].remoteRequirement -cne 'none') {
+    throw 'Changelog history must support local Git repositories without a remote.'
+}
 if ('workspace-deployment' -in $catalog.id -or @($catalog | Where-Object { $_.id -ceq 'deployment' -and $_.version -ceq '1' }).Count -ne 1) {
     throw 'Only the current deployment capability belongs in the catalog.'
 }
@@ -31,6 +37,12 @@ if ($cleanup.Count -ne 1 -or $cleanup[0].version -cne '2' -or $skill.Count -ne 1
 foreach ($agent in 'codex','claude') {
     $adapter = Join-Path $root "adapters/$agent"
     $manifest = Get-Content (Join-Path $adapter 'manifest.json') -Raw | ConvertFrom-Json
+    $notes = @($manifest.skills | Where-Object declaredName -CEQ 'void-changelog')
+    if ($notes.Count -ne 1 -or $notes[0].capabilities.Count -ne 1 -or $notes[0].capabilities[0].id -cne 'changelog' -or
+        $notes[0].capabilities[0].version -cne '1' -or ($notes[0].readContracts -join ',') -cne 'void.changelog/1' -or
+        $notes[0].writeContracts.Count) {
+        throw "The $agent changelog skill must read only the release note contract."
+    }
     $active = @($manifest.skills | Where-Object declaredName -CEQ 'void-build-artifacts')
     if ($active.Count -ne 1 -or $active[0].capabilities.Count -ne 1 -or $active[0].capabilities[0].id -cne 'build-artifacts' -or
         $active[0].capabilities[0].version -cne '1' -or ($active[0].writeContracts -join ',') -cne 'void.build-artifacts/1' -or

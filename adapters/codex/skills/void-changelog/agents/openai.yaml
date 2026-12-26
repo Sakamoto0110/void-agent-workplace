@@ -1,0 +1,4 @@
+interface:
+  display_name: "Void Changelog"
+  short_description: "Draft public and internal changelogs"
+  default_prompt: "Use $void-changelog to draft the public and internal changelogs for this release scope."
