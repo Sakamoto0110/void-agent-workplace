@@ -108,11 +108,14 @@ function AnchorSet([string]$path) {
     }
     return ,$anchors[$path]
 }
-$gitArgs = @('-C', $root, '-c', 'core.quotepath=false', 'ls-files', '--cached')
-if ($IncludeUntracked) { $gitArgs += @('--others', '--exclude-standard') }
-$paths = @(& git @gitArgs)
-if ($LASTEXITCODE -ne 0) { throw 'RepositoryPath must be a Git working tree.' }
-if ($TrackingOnly) { $paths = @() }
+$paths = @()
+# A workspace need not be a Git checkout. Tracking selects its own paths.
+if (!$TrackingOnly) {
+    $gitArgs = @('-C', $root, '-c', 'core.quotepath=false', 'ls-files', '--cached')
+    if ($IncludeUntracked) { $gitArgs += @('--others', '--exclude-standard') }
+    $paths = @(& git @gitArgs)
+    if ($LASTEXITCODE -ne 0) { throw 'RepositoryPath must be a Git working tree.' }
+}
 $paths += $AdditionalPath
 $paths += $config.requiredDocuments
 $selected = @()
@@ -199,6 +202,11 @@ if ($config.ContainsKey('tracking')) {
     $tracking = Test-VoidAgentDocumentationTracking -RepositoryPath $root -Configuration $config.tracking
     foreach ($problem in $tracking.Errors) { $errors.Add($problem) }
     Write-Output "$($tracking.DocumentCount) tracking documents, $($tracking.EntryCount) declared entries checked."
+    if ($tracking.Valid -and $errors.Count -eq 0 -and $config.tracking.Contains('foundation') -and $config.tracking.foundation -eq $true) {
+        foreach ($row in $tracking.Coverage) {
+            Write-Output "$($row.RequirementId) · $($row.State) · $($row.AttemptCount) recorded attempts"
+        }
+    }
 }
 $registryFiles = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
 function RequireFields($value, [string[]]$required, [string[]]$optional = @()) {

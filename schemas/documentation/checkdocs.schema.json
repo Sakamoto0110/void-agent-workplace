@@ -17,6 +17,26 @@
         }
       }
     },
+    "tracking": {
+      "type":"object",
+      "required":["version","documents"],
+      "properties":{
+        "version":{"const":1},
+        "foundation":{"type":"boolean"},
+        "documents":{
+          "type":"array",
+          "items":{
+            "type":"object","required":["path","kind"],
+            "properties":{
+              "path":{"type":"string","minLength":1},
+              "kind":{"enum":["roadmap","todo","tasklist","findings","issues","requirements","validations","changelog","history"]}
+            }
+          }
+        }
+      },
+      "if":{"properties":{"documents":{"contains":{"properties":{"kind":{"enum":["requirements","validations"]}}}}}},
+      "then":{"required":["foundation"],"properties":{"foundation":{"const":true}}}
+    },
     "exclude": {"type":"array","items":{"type":"string"}},
     "requiredDocuments": {"type":"array","items":{"type":"string"}},
     "metadataSchema": {"type":"string"},

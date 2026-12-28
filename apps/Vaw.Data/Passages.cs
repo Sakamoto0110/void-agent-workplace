@@ -31,6 +31,25 @@ public static class Passages
     private static readonly Regex Link = new(
         $"""\]\({Target}(?:\s+"[^"]*")?\)|^\s*\[[^\]]+\]:\s*{Target}""", RegexOptions.NonBacktracking);
 
+    internal static bool InFence(string line, ref string fence)
+    {
+        var marker = Fence.Match(line);
+        if (marker.Success)
+        {
+            string run = marker.Groups[1].Value, suffix = marker.Groups[2].Value;
+            if (fence.Length == 0)
+            {
+                if (run[0] != '`' || !suffix.Contains('`')) fence = run;
+            }
+            else if (run.StartsWith(fence, StringComparison.Ordinal) && string.IsNullOrWhiteSpace(suffix))
+            {
+                fence = "";
+                return true;
+            }
+        }
+        return fence.Length != 0;
+    }
+
     private static IEnumerable<DocumentPassage> Markdown(string text)
     {
         string[] lines = text.Split('\n');
@@ -41,21 +60,7 @@ public static class Passages
         for (int i = 0; i < lines.Length; i++)
         {
             string line = lines[i];
-            var marker = Fence.Match(line);
-            if (marker.Success)
-            {
-                string run = marker.Groups[1].Value, suffix = marker.Groups[2].Value;
-                if (fence.Length == 0)
-                {
-                    if (run[0] != '`' || !suffix.Contains('`')) fence = run;
-                }
-                else if (run.StartsWith(fence, StringComparison.Ordinal) && string.IsNullOrWhiteSpace(suffix))
-                {
-                    fence = "";
-                    continue;
-                }
-            }
-            if (fence.Length != 0) continue;
+            if (InFence(line, ref fence)) continue;
 
             var title = Title.Match(line);
             if (title.Success)

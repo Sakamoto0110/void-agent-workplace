@@ -154,7 +154,7 @@ one `<folder>/docs/search-scope.json` per namespace. The
 [review reader](../../apps/Vaw.Data/ReviewedManifest.cs) checks the selection,
 Git revision, working state, catalog pins and source digests against the
 registered checkouts. Only manifests and hashes are needed from a rehearsal.
-Neither command depends on disposable document copies. Re-review changes
+The commands use the approved originals. Re-review changes
 before refreshing. Search and indexing can share the normal Bridge lease.
 
 ```powershell
@@ -162,6 +162,27 @@ $review = 'C:\Work\Team\.governance\database-reviews\initial'
 ./tools/databases/Update-DocumentIndex.ps1 -InstallationId team -Review $review
 ./tools/databases/Find-Document.ps1 -InstallationId team -Review $review -Query 'How are edits applied?'
 ```
+
+Use a reviewed workspace selection to list [marked records](../../contracts/documentation/documentation-foundation.md#exact-reads)
+across members. Inspect the notices before relying on the results. Use
+the returned scope and ID together to read one record.
+
+```powershell
+$selection = @{ InstallationId = 'team'; Review = $review }
+$view = (./tools/databases/Find-Document.ps1 @selection -ListBlocks).result
+$view.notices
+$view.blocks | Format-Table scope, id, heading, path, offset, length
+$record = (./tools/databases/Find-Document.ps1 @selection -Scope team -RecordId TEAM-ISSUE-001).result
+$record.notices
+$record.text
+```
+
+Use an actual ID from the list in place of the example. An old index needs
+a refresh. If the reviewed files are unchanged and a derived range remains
+invalid, run `./tools/databases/Update-DocumentIndex.ps1 @selection -Full`
+to rebuild the document projection in the existing local database. This
+requires the same complete review. It does not recreate the instance or
+repair changed inputs. Recheck the source and its authorization first.
 
 ## Isolated checks
 

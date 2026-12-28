@@ -19,3 +19,33 @@ At planning baseline `a65a4e1`, VAW-R05 received report `VAW-CR-R05-01`
 for completed children VAW-T14, VAW-T10 and VAW-T11. The report treated
 the owner's attempt and the agent's inventory check as a single successful
 human exercise. That attribution was incorrect. VAW-R05 remains active.
+
+<!-- vaw:block id="VAW-H02" -->
+## Documentation foundation outcome
+
+**Record ID:** VAW-H02
+
+**Entry kind:** closure
+
+**Scope:** vaw
+
+**Change ID:** VAW-EVENT-010
+
+**Date:** 28/12/2026 01:00 -03:00
+
+**Work:** [VAW-R10](ROADMAP.md#documentation-foundation)
+
+**Summary:** Eight documents now connect investigation, acceptance, execution and change history. A local projection supports exact reads.
+
+**Reason:** A reader resuming an investigation needs one authoritative observation, its outcome and the applicable evidence.
+
+**Planning baseline:** At de239be, plan adoption without overwrites, one report per confirmed defect, separate acceptance and attempts, scoped reads with stale data refusal and an isolated rehearsal on VAW.
+
+**Outcome:** completed
+
+**Acceptance:** VAW-CR-R10-01 consolidates VAW-T25 through VAW-T28. Placement was idempotent, original observations linked to reports, retries remained distinct and member records stayed isolated. The corrected snapshot passed the offline workflow.
+
+**Evidence:** [Placement](VALIDATIONS.md#placement-and-idempotence), [investigations](VALIDATIONS.md#investigation-lifecycle), [range checks](VALIDATIONS.md#byte-range-qualification), [initial failure](VALIDATIONS.md#initial-workspace-rehearsal) and [replay](VALIDATIONS.md#workspace-and-vaw-replay).
+
+**Limitations:** This is local source qualification. It covers disposable installations and reviewed VAW texts. No release, live adoption, workspace reconstruction or approval of another owner's data is implied.
+<!-- vaw:end -->

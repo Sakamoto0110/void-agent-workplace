@@ -41,13 +41,14 @@ if (args is ["micro"])
     GatewayMicro.Run();
     return;
 }
-if (args is not (["test"] or ["instances"] or ["bench"] or ["compare"] or ["retrieve", _, _] or ["workspace", _]))
-    throw new ArgumentException("Use test, instances, search <new directory> <checkout>, measure <lab> <questions> <new file>, retrieve <lab> <question file>, workflow <temporary directory> <question file>, workspace <sandbox>, bench, micro, compare, demo <new directory> [<run directory> ...] or qualify <new directory> <runtime> <run directory> <revision>.");
+if (args is not (["test"] or ["blocks"] or ["instances"] or ["bench"] or ["compare"] or ["retrieve", _, _] or ["workspace", _]))
+    throw new ArgumentException("Use test, blocks, instances, search <new directory> <checkout>, measure <lab> <questions> <new file>, retrieve <lab> <question file>, workflow <temporary directory> <question file>, workspace <sandbox>, bench, micro, compare, demo <new directory> [<run directory> ...] or qualify <new directory> <runtime> <run directory> <revision>.");
 
 var temp = Directory.CreateTempSubdirectory("vaw-data-");
 try
 {
     if (args is ["instances"]) InstanceCases.Run(temp.FullName);
+    else if (args is ["blocks"]) DocumentBlocksCases.Run(temp.FullName);
     else if (args is ["workspace", var sandbox]) WorkspaceRun.Run(temp.FullName, Path.GetFullPath(sandbox));
     else if (args is ["retrieve", var snapshot, var fixture]) ContextRun.Run(temp.FullName, snapshot, fixture);
     else if (args[0] == "bench") Benchmark.Run(temp.FullName);

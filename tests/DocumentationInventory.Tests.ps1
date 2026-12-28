@@ -38,6 +38,9 @@ foreach ($path in $tracked) {
 }
 foreach ($entry in $content) {
     if ($entry.path -cnotin $tracked) { $gaps.Add("Missing tracked source: $($entry.path)") }
+    if ($entry.path.StartsWith('contracts/', [StringComparison]::Ordinal) -and $entry.kind -cne 'contract') {
+        $gaps.Add("Expected contract source: $($entry.path)")
+    }
 }
 if ($gaps.Count) { throw ($gaps -join [Environment]::NewLine) }
 Write-Output "PASS VAW inventory: $($tracked.Count) tracked paths, $($content.Count) texts, $($pointers.Count) references."

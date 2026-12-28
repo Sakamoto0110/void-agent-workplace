@@ -418,6 +418,28 @@ Consumer profiles are [workspace-owned](docs/external-profiles.md). Run
 `pwsh -File scripts/checkdocs.ps1 -RepositoryPath <repository> -ConfigPath <config>`
 for structural checks. `tests/CheckDocs.Tests.ps1` covers negative cases.
 
+### Start or adopt the eight documents
+
+Preview the [documentation pack](contracts/documentation/documentation-foundation.md)
+from a VAW checkout with PowerShell 7. Set `$target` to an existing project
+or workspace directory. Choose `workspace` for shared integration work.
+
+```powershell
+$options = @{ RepositoryPath = $target; Scope = 'project'; ConfigPath = 'docs/tracking.json' }
+./scripts/documentation-pack.ps1 @options
+# After reviewing the proposed paths
+./scripts/documentation-pack.ps1 @options -Apply
+./scripts/checkdocs.ps1 -RepositoryPath $target -ConfigPath (Join-Path $target $options.ConfigPath) -TrackingOnly
+```
+
+VAW uses its own [roadmap](docs/ROADMAP.md), [tasks](docs/TODO.md),
+[findings](docs/FINDINGS.md), [issues](docs/ISSUES.md),
+[acceptance criteria](docs/VALIDATION_REQUIREMENTS.md),
+[validation attempts](docs/VALIDATIONS.md) and [change register](docs/CHANGELOG.md)
+alongside this README. Use the existing `docs/checkdocs.json` here.
+An [approved local index](tools/databases/README.md#reviewed-documentation)
+also supports lookup by scope and record ID.
+
 The opt-in [tracking record contract](contracts/documentation/tracking-records.md)
 distinguishes FINDINGS, ISSUES, CHANGELOG and HISTORY. Select
 `documentation-tracking/1` to discover the native `void-documentation` skill.

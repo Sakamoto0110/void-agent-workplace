@@ -6,11 +6,12 @@
 function Invoke-VawInstance {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][ValidateSet('create','check','update','repair','backup','restore','recover','delete','recreate','index','find','artifact')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('create','check','update','repair','backup','restore','recover','delete','recreate','index','find','blocks','read-block','artifact')][string]$Action,
         [Parameter(Mandatory)][string]$InstallationId,
         [string]$RuntimeRoot = [IO.Path]::GetFullPath("$PSScriptRoot/../.."),
         [string]$Backup, [string]$Confirmation, [switch]$Preview, [string]$Review, [string]$Query,
-        $Lease, [guid]$InterruptedOperation, [string]$ProjectRoot, $ArtifactEvent
+        $Lease, [guid]$InterruptedOperation, [string]$ProjectRoot, $ArtifactEvent,
+        [string]$Scope, [string]$RecordId, [switch]$Full
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ function Invoke-VawInstance {
     $runtime = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
     $lock = Join-Path $runtime 'mcp/bridge.lock'
     $pause = Join-Path $runtime 'installations/bridge.pause'
-    $online = $Action -in 'index','find','artifact'
+    $online = $Action -in 'index','find','blocks','read-block','artifact'
     $operation = [guid]::NewGuid()
     $interrupted = $PSBoundParameters.ContainsKey('InterruptedOperation')
     if ($interrupted) {
@@ -59,12 +60,13 @@ function Invoke-VawInstance {
         if (($plan | ConvertTo-Json -Compress -Depth 10) -cne ($fresh | ConvertTo-Json -Compress -Depth 10)) {
             throw 'Registration changed while acquiring the maintenance lock.'
         }
-        if (!$Preview -and $Action -notin 'check','find') {
+        if (!$Preview -and $Action -notin 'check','find','blocks','read-block') {
             Confirm-VawPrivateStorage -Parent ([IO.Path]::GetDirectoryName($plan.directory))
         }
         foreach ($warning in $plan.warnings) { Write-Warning $warning }
         $plan.definition.routes = $plan.routes
         $request = [ordered]@{action=$Action; directory=$plan.directory; definition=$plan.definition; preview=$Preview.IsPresent}
+        if ($Full) { $request.full = $true }
         if ($Action -eq 'artifact') {
             $main = Join-Path $plan.directory 'main.sqlite'
             if (![IO.File]::Exists($main)) { throw 'Artifact history requires an existing local instance.' }
@@ -76,12 +78,12 @@ function Invoke-VawInstance {
             $request.project = $plan.project
             $request.artifact = $ArtifactEvent
         }
-        foreach ($name in 'Backup','Confirmation','Review','Query') {
+        foreach ($name in 'Backup','Confirmation','Review','Query','Scope','RecordId') {
             if ($PSBoundParameters.ContainsKey($name)) {
                 $value = $PSBoundParameters[$name]
                 if ([string]::IsNullOrWhiteSpace($value)) { throw "Missing $name." }
                 if ($name -in 'Backup','Review') { $value = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($value) }
-                $request[$name.ToLowerInvariant()] = $value
+                $request[$name.Substring(0,1).ToLowerInvariant() + $name.Substring(1)] = $value
             }
         }
         if ($Action -eq 'backup') { Confirm-VawPrivateBackup $request.backup }

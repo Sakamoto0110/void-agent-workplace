@@ -631,3 +631,139 @@ deletion. Record the tested revision, evidence and limitations before
 claiming integration or adoption.
 
 **Child report:** none
+
+<!-- vaw:block id="VAW-T25" -->
+## Establish the document set
+
+**Work ID:** VAW-T25
+
+**Parent:** [Documentation foundation](ROADMAP.md#documentation-foundation)
+
+**Status:** completed
+
+**Evidence:** [VAW-RUN-001](VALIDATIONS.md#placement-and-idempotence) covers both layouts and repeat application.
+
+Preview an explicit adoption of the eight English documents. Preserve existing files and their paths. Exercise both workspace and standalone layouts.
+
+**Acceptance:** The preview writes nothing. Applying it twice preserves every existing byte, rejects ambiguous destinations and leaves a usable tracking selection.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T26" -->
+## Trace investigations and validation
+
+**Work ID:** VAW-T26
+
+**Parent:** [Documentation foundation](ROADMAP.md#documentation-foundation)
+
+**Status:** completed
+
+**Evidence:** [VAW-RUN-002](VALIDATIONS.md#investigation-lifecycle) checks reciprocal reports, acceptance and retries.
+
+Extend tracking with separate validation requirements and execution evidence. Preserve individual investigations, outcomes and linked defect reports.
+
+**Acceptance:** Dismissals, limitations and confirmed problems remain distinct. Each attempt has a revision, replay information, a pre-existing requirement and a result with any gaps. Invalid references and duplicate identities fail.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T27" -->
+## Retrieve records by identity
+
+**Work ID:** VAW-T27
+
+**Parent:** [Documentation foundation](ROADMAP.md#documentation-foundation)
+
+**Status:** completed
+
+**Evidence:** [VAW-RUN-003](VALIDATIONS.md#byte-range-qualification) checks original bytes, stale data and scoped access.
+
+Locate a scoped record using its raw byte range and verify its provenance. Keep the ordinary Markdown reader for existing content.
+
+**Acceptance:** The same ID works across newline conventions and Unicode. Reject stale and malformed ranges. Aggregate only authorized pointers, with omissions visible.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T28" -->
+## Rehearse the documentation lifecycle
+
+**Work ID:** VAW-T28
+
+**Parent:** [Documentation foundation](ROADMAP.md#documentation-foundation)
+
+**Status:** completed
+
+**Evidence:** [VAW-RUN-004](VALIDATIONS.md#initial-workspace-rehearsal) preserved the snapshot failure. [VAW-RUN-005](VALIDATIONS.md#workspace-and-vaw-replay) verified the correction and the independent handoff.
+
+Adopt the document set in VAW. Exercise a full investigation and a cross-project view using disposable fixtures, then review the handoff to Block 11.
+
+**Acceptance:** A single authoritative record survives review, closure and retrieval. Show results for a missing and a revoked member, legacy content and stale data. Keep all generated instances private.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T29" -->
+## Separate authority from consumption
+
+**Work ID:** VAW-T29
+
+**Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
+
+**Status:** planned
+
+Review which relationships govern a member, which express a dependency and which authorize a release. Reconcile discrepant records before extraction.
+
+**Acceptance:** Each fact has one owner. A consumer can select another product without gaining rights over its repository or release.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T30" -->
+## Describe portable integration inputs
+
+**Work ID:** VAW-T30
+
+**Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
+
+**Status:** planned
+
+Plan an independent definition repository. Derive membership from the existing workplace authority and classify every proposed input before any export.
+
+**Acceptance:** A preview rejects competing authorities, ambiguous paths and local data. It preserves independent repositories and explains how to verify generated definitions.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T31" -->
+## Reconstruct an independent workspace
+
+**Work ID:** VAW-T31
+
+**Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
+
+**Status:** planned
+
+Rehearse development and qualified preparation on an isolated machine using synthetic projects and a shared dependency at two revisions.
+
+**Acceptance:** Two runs resolve the intended identities and all solution references. The second run preserves modified members and leaves shared inputs unchanged.
+
+**Child report:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-T32" -->
+## Rehearse composition recovery
+
+**Work ID:** VAW-T32
+
+**Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
+
+**Status:** planned
+
+Exercise concurrent changes and interrupted writes, including unavailable inputs, conflicting revisions, low disk space and a missing generator.
+
+**Acceptance:** Recovery verifies the original state or reports the precise outstanding work. It leaves unrelated members, grants, worktrees and shared dependencies intact. Review evidence before any consumer pilot.
+
+**Child report:** none
+<!-- vaw:end -->

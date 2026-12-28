@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$InstallationId,
     [string]$RuntimeRoot,
-    [Parameter(Mandatory)][string]$Review
+    [Parameter(Mandatory)][string]$Review,
+    [switch]$Full
 )
 . "$PSScriptRoot/Invoke-Instance.ps1"
 Invoke-VawInstance -Action index @PSBoundParameters

@@ -14,9 +14,12 @@ try
 {
     var request = JsonSerializer.Deserialize<Request>(Console.In.ReadToEnd(), json)
         ?? throw new InvalidDataException("Expected a resolved instance plan on stdin.");
-    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact) = request;
-    if ((action is "index" or "find") != (review != null) || (action == "find") != (query != null))
-        throw new InvalidDataException("Document operations require a review. Only find accepts a query.");
+    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact, scope, recordId, full) = request;
+    if (full && action != "index") throw new InvalidDataException("Full refresh requires the index action.");
+    if ((action is "index" or "find" or "blocks" or "read-block") != (review != null) ||
+        (action == "find") != (query != null) || (action == "read-block") != (scope != null) ||
+        (action == "read-block") != (recordId != null))
+        throw new InvalidDataException("Document operations require a review and the matching query or block selection.");
     object result;
     if (action == "artifact")
     {
@@ -32,8 +35,14 @@ try
             throw new InvalidDataException("Unexpected document arguments.");
         var scopes = ReviewedManifest.Load(definition, review);
         using var db = DataStore.OpenDocuments(directory, definition);
-        result = query == null ? DocumentIndex.Refresh(db, scopes)
-            : DocumentIndex.Find(db, scopes, new DocumentQuery(query));
+        result = action switch
+        {
+            "index" => DocumentIndex.Refresh(db, scopes, full: full),
+            "find" => DocumentIndex.Find(db, scopes, new DocumentQuery(query!)),
+            "blocks" => DocumentIndex.ListBlocks(db, scopes, definition.Scopes.Select(s => s.Id).ToArray()),
+            "read-block" => DocumentIndex.ReadBlock(db, scopes, scope!, recordId!),
+            _ => throw new InvalidDataException("Unknown document operation.")
+        };
     }
     else if (preview)
     {
@@ -55,4 +64,5 @@ catch (Exception error)
 
 internal sealed record Request(string Action, string Directory, InstanceDefinition Definition,
     string? Backup = null, string? Confirmation = null, bool Preview = false,
-    string? Review = null, string? Query = null, ArtifactProject? Project = null, JsonElement? Artifact = null);
+    string? Review = null, string? Query = null, ArtifactProject? Project = null, JsonElement? Artifact = null,
+    string? Scope = null, string? RecordId = null, bool Full = false);

@@ -92,6 +92,16 @@ internal static class SearchRun
             throw new InvalidDataException(string.Join(Environment.NewLine, index.Notices));
         if (DocumentIndex.Refresh(store, [scope]).Parsed != 0)
             throw new InvalidDataException("An unchanged source was reparsed.");
+        var listing = DocumentIndex.ListBlocks(store, [scope]);
+        if (listing.Notices.Length > 0) throw new InvalidDataException(string.Join(Environment.NewLine, listing.Notices));
+        foreach (var block in listing.Blocks)
+        {
+            var read = DocumentIndex.ReadBlock(store, [scope], scope.Id, block.Id);
+            var original = File.ReadAllBytes(Path.Combine(scope.Root, block.Path));
+            if (read.Pointer != block || read.Notices.Length > 0 || read.Text == null ||
+                !original.AsSpan(block.Offset, block.Length).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(read.Text)))
+                throw new InvalidDataException($"Document block differs from its source: {block.Id}");
+        }
         Console.WriteLine(JsonSerializer.Serialize(index));
     }
 }

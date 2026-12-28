@@ -8,6 +8,7 @@ public sealed record IndexReport(long Generation, int Documents, int Passages, i
     // Successful document reads include rejected handoffs. Pointers never read a file.
     public int SourceReads { get; init; }
     public int Repinned { get; init; }
+    public int Blocks { get; init; }
 }
 public sealed record DocumentHit(string Scope, string Repository, string Identity, string Kind, string Path,
     string Revision, string State, string Authority, string Lifecycle, string Heading, string Anchor,
@@ -37,6 +38,15 @@ public static partial class DocumentIndex
           body TEXT NOT NULL, links TEXT NOT NULL, symbol TEXT) STRICT;
         CREATE INDEX IF NOT EXISTS doc_by_source ON doc_passage(identity,first_line);
         CREATE INDEX IF NOT EXISTS doc_declaration ON doc_passage(symbol) WHERE symbol IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS doc_block_source(
+          identity TEXT PRIMARY KEY REFERENCES doc_inventory(identity) ON DELETE CASCADE,
+          raw_digest TEXT NOT NULL, blocks INTEGER NOT NULL CHECK(blocks>=0)) STRICT;
+        CREATE TABLE IF NOT EXISTS doc_block(
+          scope TEXT NOT NULL, record_id TEXT NOT NULL,
+          identity TEXT NOT NULL REFERENCES doc_block_source(identity) ON DELETE CASCADE,
+          heading TEXT NOT NULL, offset INTEGER NOT NULL CHECK(offset>=0), length INTEGER NOT NULL CHECK(length>0),
+          range_pin TEXT NOT NULL, PRIMARY KEY(scope,record_id)) STRICT;
+        CREATE INDEX IF NOT EXISTS doc_block_by_source ON doc_block(identity,offset);
         CREATE VIRTUAL TABLE IF NOT EXISTS doc_search USING fts5(
           heading, body, symbol, tokenize='unicode61 remove_diacritics 2');
         """;
@@ -52,14 +62,18 @@ public static partial class DocumentIndex
             var selected = DocumentAccess.Check(db, tx, authorized, store);
             db.Exec(Schema, tx);
             var old = InventoryRows(db, tx).ToArray();
-            var pending = Material.Collect(selected, notices, token, out int sourceReads);
+            // Normalized Markdown can survive a BOM or line ending change while
+            // every byte range moves. Old projections lack these pins entirely.
+            var raw = BlockPins(db, tx);
+            var pending = Material.Collect(selected, notices, token, out int sourceReads, retainMarkdown: true);
             int documents = pending.Count, removed = 0, repinned = 0;
             foreach (var (id, pin, previous) in old)
             {
                 token.ThrowIfCancellationRequested();
                 // Recompute the entire old pin from freshly authorized inputs.
                 // Reuse passages only when every field except the revision matches.
-                if (!full && pending.TryGetValue(id, out var current) && current.PinAt(previous) == pin)
+                if (!full && pending.TryGetValue(id, out var current) && current.PinAt(previous) == pin &&
+                    current.RawDigest == raw.GetValueOrDefault(id))
                 {
                     if (current.Scope.Revision != previous)
                     {
@@ -89,7 +103,8 @@ public static partial class DocumentIndex
             token.ThrowIfCancellationRequested();
             result = new(Generation(db, tx), documents, count, pending.Count, removed, [.. notices])
             {
-                SourceReads = sourceReads, Repinned = repinned
+                SourceReads = sourceReads, Repinned = repinned,
+                Blocks = int.Parse(db.Value("SELECT count(*) FROM doc_block", tx)!)
             };
         });
         return result!;
@@ -123,6 +138,7 @@ public static partial class DocumentIndex
                 ["$authority"] = s.Role, ["$life"] = s.Lifecycle, ["$audience"] = s.Audience,
                 ["$digest"] = item.Digest, ["$pin"] = item.Pin, ["$package"] = s.Package, ["$target"] = s.Target
             });
+        if (item.RawDigest != null) InsertBlocks(writer, item, token);
         IEnumerable<DocumentPassage> passages = s.Kind == "pointer"
             ? [new(s.Heading!, s.Line == null ? s.Heading! : "L" + s.Line, s.Line ?? 0, s.Line ?? 0, "", [])]
             : Passages.Extract(s.Kind, item.Text);

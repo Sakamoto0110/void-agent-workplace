@@ -45,6 +45,11 @@ not independently invent two accounts. Evidence details stay with their owner.
 
 ## New Markdown entries
 
+For the optional `tracking.foundation` extension, see the
+[eight-document contract](documentation-foundation.md). It adds marked
+investigations, requirements and validation attempts. The original rules
+below still apply to unmarked records.
+
 Use the opt-in `tracking.version: 1` selection described in the
 [planning contract](planning-and-closure.md). Record document kinds are
 `findings`, `issues`, `changelog`, and `history`. The single marker

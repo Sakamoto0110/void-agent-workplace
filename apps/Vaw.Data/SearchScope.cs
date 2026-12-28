@@ -103,7 +103,8 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
                 return true;
         }
         return path is "README.md" or "DEPENDENCIES.md" or "DOCUMENTATION.md" or "FILESYSTEM.md" or
-            "ROADMAP.md" or "TODO.md" or "TASKLIST.md" ||
+            "ROADMAP.md" or "TODO.md" or "TASKLIST.md" or "FINDINGS.md" or "ISSUES.md" or
+            "VALIDATIONS.md" or "VALIDATION_REQUIREMENTS.md" or "CHANGELOG.md" ||
             path.Split('/') is ["hosts" or "samples", _, "README.md"];
     }
 
@@ -119,7 +120,7 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
         }
     }
 
-    internal static byte[] ReadBytes(string root, string relative, string? expected = null)
+    internal static FileStream OpenSource(string root, string relative)
     {
         CheckPath(relative);
         string file = root;
@@ -129,8 +130,18 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
             if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("Linked documentation paths are not authorized.");
         }
-        using var stream = File.OpenRead(file);
-        if (stream.Length > 4 * 1024 * 1024) throw new InvalidDataException("Source exceeds the laboratory size limit.");
+        var stream = File.OpenRead(file);
+        try
+        {
+            if (stream.Length > 4 * 1024 * 1024) throw new InvalidDataException("Source exceeds the laboratory size limit.");
+            return stream;
+        }
+        catch { stream.Dispose(); throw; }
+    }
+
+    internal static byte[] ReadBytes(string root, string relative, string? expected = null)
+    {
+        using var stream = OpenSource(root, relative);
         byte[] bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
         if (expected != null && !Convert.ToHexString(SHA256.HashData(bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
@@ -139,26 +150,34 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
     }
 
     internal static string Text(string root, string relative, string? expected = null) =>
-        new UTF8Encoding(false, true).GetString(ReadBytes(root, relative, expected)).TrimStart('\uFEFF').Replace("\r\n", "\n");
+        Decode(ReadBytes(root, relative, expected));
+
+    internal static string Decode(byte[] bytes) =>
+        new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF').Replace("\r\n", "\n");
 
     internal static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }
 
 internal sealed record Material(SearchScope Scope, SearchSource Source, string Text, string Digest, string Folder)
 {
+    internal string? RawDigest { get; init; }
+    internal byte[]? Markdown { get; init; }
     internal string Key => Scope.Id + "::" + Source.Id;
     internal string Pin => PinAt(Scope.Revision);
 
     // Keep the original serialized field names and order for existing projections.
-    internal string PinAt(string revision) => SearchScope.Hash(JsonSerializer.Serialize(new {
-        Scope.Id, Scope.Repository, folder = Folder, Revision = revision, Scope.State, source = Source, digest = Digest
-    }));
+    internal string PinAt(string revision) => PinFor(Scope, Source, Folder, revision, Digest);
+
+    internal static string PinFor(SearchScope scope, SearchSource source, string folder, string revision, string digest) =>
+        SearchScope.Hash(JsonSerializer.Serialize(new {
+            scope.Id, scope.Repository, folder, Revision = revision, scope.State, source, digest
+        }));
 
     internal static Dictionary<string, Material> Collect(IReadOnlyList<SearchScope> authorized, List<string> notices,
         CancellationToken token) => Collect(authorized, notices, token, out _);
 
     internal static Dictionary<string, Material> Collect(IReadOnlyList<SearchScope> authorized, List<string> notices,
-        CancellationToken token, out int sourceReads)
+        CancellationToken token, out int sourceReads, bool retainMarkdown = false)
     {
         sourceReads = 0;
         var entries = new Dictionary<string, Material>(StringComparer.Ordinal);
@@ -178,13 +197,16 @@ internal sealed record Material(SearchScope Scope, SearchSource Source, string T
             {
                 token.ThrowIfCancellationRequested();
                 string text = "";
+                byte[]? markdown = null;
                 try
                 {
                     if (source.Kind != "pointer")
                     {
                         // Check raw bytes again inside the operation. A stale review
                         // must never replace the last good projection.
-                        text = SearchScope.Text(folder, source.Path, scope.ReviewedHashes?[source.Path]);
+                        var bytes = SearchScope.ReadBytes(folder, source.Path, scope.ReviewedHashes?[source.Path]);
+                        text = SearchScope.Decode(bytes);
+                        if (retainMarkdown && MarkdownBlocks.Eligible(source)) markdown = bytes;
                         sourceReads++;
                     }
                 }
@@ -194,7 +216,11 @@ internal sealed record Material(SearchScope Scope, SearchSource Source, string T
                     notices.Add($"Missing source: {scope.Id}::{source.Id}");
                     continue;
                 }
-                var candidate = new Material(scope, source, text, SearchScope.Hash(text), folder);
+                var candidate = new Material(scope, source, text, SearchScope.Hash(text), folder)
+                {
+                    RawDigest = markdown == null ? null : Convert.ToHexString(SHA256.HashData(markdown)),
+                    Markdown = markdown != null && text.Contains("vaw:", StringComparison.OrdinalIgnoreCase) ? markdown : null
+                };
                 entries.Add(candidate.Key, candidate);
             }
         }
