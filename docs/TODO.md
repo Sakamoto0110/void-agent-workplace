@@ -711,7 +711,9 @@ Adopt the document set in VAW. Exercise a full investigation and a cross-project
 
 **Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
 
-**Status:** planned
+**Status:** completed
+
+**Evidence:** [VAW-RUN-006](VALIDATIONS.md#authority-checks) checked installed and independent ownership and access boundaries.
 
 Review which relationships govern a member, which express a dependency and which authorize a release. Reconcile discrepant records before extraction.
 
@@ -727,7 +729,9 @@ Review which relationships govern a member, which express a dependency and which
 
 **Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
 
-**Status:** planned
+**Status:** completed
+
+**Evidence:** [VAW-RUN-007](VALIDATIONS.md#portable-input-checks) compared the Git tree, archive and input selectors.
 
 Plan an independent definition repository. Derive membership from the existing workplace authority and classify every proposed input before any export.
 
@@ -743,9 +747,11 @@ Plan an independent definition repository. Derive membership from the existing w
 
 **Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
 
-**Status:** planned
+**Status:** completed
 
-Rehearse development and qualified preparation on an isolated machine using synthetic projects and a shared dependency at two revisions.
+**Evidence:** [VAW-RUN-008](VALIDATIONS.md#initial-integration-checks) records the first problems. [VAW-RUN-009](VALIDATIONS.md#direct-integration-replay) verified the corrections and repeat preparation.
+
+Verify development and qualified preparation directly on approved checkouts with a shared dependency at two revisions.
 
 **Acceptance:** Two runs resolve the intended identities and all solution references. The second run preserves modified members and leaves shared inputs unchanged.
 
@@ -759,7 +765,9 @@ Rehearse development and qualified preparation on an isolated machine using synt
 
 **Parent:** [Workspace composition](ROADMAP.md#workspace-composition)
 
-**Status:** planned
+**Status:** completed
+
+**Evidence:** [VAW-RUN-010](VALIDATIONS.md#composition-recovery) verified interruption, conflict handling and shared consumers.
 
 Exercise concurrent changes and interrupted writes, including unavailable inputs, conflicting revisions, low disk space and a missing generator.
 

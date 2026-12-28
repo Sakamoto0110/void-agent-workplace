@@ -165,3 +165,163 @@ prior attempts when a fix makes the same scenario pass.
 
 **Gaps:** none
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-006" -->
+## Authority checks
+
+**Record ID:** VAW-RUN-006
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Requirement:** [VAW-VALREQ-005](VALIDATION_REQUIREMENTS.md#authority-and-local-projections)
+
+**Environment:** Windows, PowerShell 7.6.9, Git 2.56.0 and Visual Studio 2026.
+
+**Revision:** 7357cc7125cccebdf4fab1b6a375ce98355f202b with local Block 11 changes.
+
+**Tree state:** dirty
+
+**Seed:** Installed members, existing private history and a selected workplace with multiple clients.
+
+**Replay:** Run [authority checks](../tests/CompositionAuthority.Tests.ps1) with the approved roots and full inventory, then compare installation, document and deployment routes.
+
+**Expected:** Each profile resolves to one independent checkout. Consumption grants no privileges.
+
+**Actual:** The independent reader and the registered member set agreed. Comparing active bytes exposed older historical records without selecting them.
+
+**Evidence:** The full inventory suite passed 45 checks. Bridge scope guard and deployment preview resolved membership without connecting or publishing. No installation was migrated.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-007" -->
+## Portable input checks
+
+**Record ID:** VAW-RUN-007
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Requirement:** [VAW-VALREQ-006](VALIDATION_REQUIREMENTS.md#reviewed-composition-inputs)
+
+**Environment:** Windows, PowerShell 7.6.9, Git 2.56.0 and Visual Studio 2026.
+
+**Revision:** 7357cc7125cccebdf4fab1b6a375ce98355f202b with local Block 11 changes.
+
+**Tree state:** dirty
+
+**Seed:** A reviewed Git tree with a separate workplace, solution recipe, member locators and package claims.
+
+**Replay:** Run [definition checks](../tests/CompositionDefinition.Tests.ps1) on each reviewed pair. Compare file bytes to the committed blobs and ZIP.
+
+**Expected:** Membership has one source and every locator is accounted for.
+
+**Actual:** Extra fields, ambiguous paths, wrong origins, private values, changed commits, conflicting packages and build cycles were refused. Documentation cycles remained usable.
+
+**Evidence:** The checks cover two independent five-file Git trees and their archives. Each selection passed 20 assertions. Review the contents and history of a definition manually before publication.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-008" -->
+## Initial integration checks
+
+**Record ID:** VAW-RUN-008
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:38 -03:00
+
+**Requirement:** [VAW-VALREQ-007](VALIDATION_REQUIREMENTS.md#repeatable-workspace-preparation)
+
+**Environment:** Windows, PowerShell 7.6.9, Git 2.56.0 and Visual Studio 2026.
+
+**Revision:** 7357cc7125cccebdf4fab1b6a375ce98355f202b with local Block 11 changes.
+
+**Tree state:** dirty
+
+**Seed:** Read native command metadata without an output root and resolve a catalog with authored inputs.
+
+**Replay:** Inspect the generated MSBuild properties. Verify a catalog that lists both source and distribution digests without a consumer mapping.
+
+**Expected:** Only approved source revisions qualify. A repeat preserves existing work and dependencies.
+
+**Actual:** A native command expanded an empty root into a path at the root of the current drive. Another preview treated authored catalog sources as missing payloads.
+
+**Evidence:** The first projection was withdrawn with its exact operation ID. Eight boundary digests matched. The failed catalog preview made no output changes.
+
+**Result:** failed
+
+**Gaps:** Require an existing absolute build destination and resolve authored inputs through a reviewed mapping.
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-009" -->
+## Direct integration replay
+
+**Record ID:** VAW-RUN-009
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Requirement:** [VAW-VALREQ-007](VALIDATION_REQUIREMENTS.md#repeatable-workspace-preparation)
+
+**Environment:** Windows, PowerShell 7.6.9, Git 2.56.0 and Visual Studio 2026.
+
+**Revision:** 7357cc7125cccebdf4fab1b6a375ce98355f202b with local Block 11 changes.
+
+**Tree state:** dirty
+
+**Seed:** Independent checkouts, two versions of the same SDK payload at one product version, a source-backed catalog and native and managed solution recipes.
+
+**Replay:** Run [source and solution checks](../tests/CompositionSolution.Tests.ps1). Use the [command sequence](../contracts/binding/workspace-composition.md#use-the-existing-checkouts-or-provision-a-new-machine) twice and inspect project lists and native properties.
+
+**Expected:** Only approved source revisions qualify. A repeat preserves existing work and dependencies.
+
+**Actual:** The qualified selection and development selection both regenerated and verified. Untracked private files prevented strict qualification on the latter. All selected member commits, tracked integration inputs, package digests and solution references matched.
+
+**Evidence:** The independent planner checked regular Git trees without registration. The live replay preserved existing files. Both second preparations returned unchanged. The .NET CLI listed every project and MSBuild showed a refusal command without a build root. This exercised direct reuse of existing checkouts. A new machine needs access to every pinned commit and SDK. No network acquisition, IDE session, compilation or product qualification was run.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-010" -->
+## Composition recovery
+
+**Record ID:** VAW-RUN-010
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Requirement:** [VAW-VALREQ-008](VALIDATION_REQUIREMENTS.md#interrupted-workspace-preparation)
+
+**Environment:** Windows, PowerShell 7.6.9, Git 2.56.0 and Visual Studio 2026.
+
+**Revision:** 7357cc7125cccebdf4fab1b6a375ce98355f202b with local Block 11 changes.
+
+**Tree state:** dirty
+
+**Seed:** A bounded live probe with existing and new outputs, interrupted writers, active readers and two references to one shared package.
+
+**Replay:** Run [recovery checks](../tests/CompositionRecovery.Tests.ps1) on a permitted workspace with its reviewed definition. Compare source, package and unrelated output identities afterwards.
+
+**Expected:** Recovery preserves other consumers and reports any conflict.
+
+**Actual:** Recovery refused changed identities, links, competing writers and budget exhaustion. Reverting one consumer reference preserved the other reader and the original package.
+
+**Evidence:** The final run passed 133 assertions with 13 process interruptions across staging, application, commit and undo. The probe removed only its own temporary records. A prepublication exit can leave an inert private stage. Physical power loss and disk exhaustion were not induced. The exercise removed composition references only.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->

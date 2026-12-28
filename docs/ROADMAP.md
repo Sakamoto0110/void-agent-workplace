@@ -58,7 +58,7 @@ review. An incomplete result stays open with its evidence.
 | 8 · Artifact retention | [T19 reporting](TODO.md#explain-retention-decisions), [T20 completion](TODO.md#release-verified-intermediates), [T21 accounting](TODO.md#account-for-project-storage), [T22 qualification](TODO.md#rehearse-retention-and-recovery) | Review the synthetic interruption, recovery, isolation and storage results before authorizing a single dedicated root. The global deletion hold stays in force. |
 | 9 · Build artifacts | [T23 lifecycle](TODO.md#register-build-recipes-before-generation), [T24 qualification](TODO.md#qualify-seeded-output-release) | Review the new catalog, the seed captured before each build, explicit release of one validated item, and protection of incomplete work. |
 | 10 · Documentation foundation | [T25–T28](documentation-foundation-plan.md) | Review record ownership, evidence, scoped retrieval and one synthetic cross-project investigation. |
-| 11 · Workspace composition | [T29–T32](workspace-composition-plan.md) | Review the authority model before implementation. Verify independent reconstruction and recovery on synthetic inputs before considering a real workspace. |
+| 11 · Workspace composition | [T29–T32](workspace-composition-plan.md) | Review the authority model before implementation. Verify reconstruction and recovery directly on approved workspaces. |
 
 Use an isolated VAW copy first. For installation tests, create a disposable
 four-repository workspace and a standalone project with a repository of the
@@ -446,7 +446,9 @@ The process preserves the current tracking and public release contracts.
 
 **Parent:** none
 
-**Status:** planned
+**Status:** completed
+
+**Evidence:** [Report VAW-CR-R11-01](HISTORY.md#workspace-composition-outcome) covers direct preparation and recovery for VAW-T29 through VAW-T32. See the [operator contract](../contracts/binding/workspace-composition.md) for provisioning requirements.
 
 Preserve [the integration between repositories](workspace-composition-plan.md)
 as a portable definition. Keep ownership, consumption and publishing authority
@@ -457,5 +459,5 @@ composition without copying the originating installation. Independent
 members retain their histories. Interrupted preparation preserves unrelated
 work, access boundaries and shared consumers.
 
-**Child report:** none
+**Child report:** VAW-CR-R11-01
 <!-- vaw:end -->

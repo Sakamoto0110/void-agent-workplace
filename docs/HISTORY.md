@@ -49,3 +49,33 @@ human exercise. That attribution was incorrect. VAW-R05 remains active.
 
 **Limitations:** This is local source qualification. It covers disposable installations and reviewed VAW texts. No release, live adoption, workspace reconstruction or approval of another owner's data is implied.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-H03" -->
+## Workspace composition outcome
+
+**Record ID:** VAW-H03
+
+**Entry kind:** closure
+
+**Scope:** vaw
+
+**Change ID:** VAW-EVENT-011
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Work:** [VAW-R11](ROADMAP.md#workspace-composition)
+
+**Summary:** A separate reviewed Git definition can reproduce the integration between independent projects and restore its own outputs.
+
+**Reason:** Cloning member repositories alone can omit solution filters, package selections and native integration projects.
+
+**Planning baseline:** At 7357cc7, use one workplace authority, independent origins and an explicit set of authored inputs. The owner selected direct preparation in place of the planned isolated trial.
+
+**Outcome:** completed
+
+**Acceptance:** VAW-CR-R11-01 consolidates VAW-T29 through VAW-T32. Project lists resolved on both direct preparations. Repeat runs preserved output identities and working changes. Recovery exercised interrupted writes and withdrawal of a shared consumer reference.
+
+**Evidence:** [Authority](VALIDATIONS.md#authority-checks), [definition](VALIDATIONS.md#portable-input-checks), [initial failures](VALIDATIONS.md#initial-integration-checks), [replay](VALIDATIONS.md#direct-integration-replay) and [recovery](VALIDATIONS.md#composition-recovery).
+
+**Limitations:** Direct source reuse and independent solution planning were checked. Remote availability, provisioning a new machine, product builds and distribution remain separate. A dirty checkout is development-only.
+<!-- vaw:end -->

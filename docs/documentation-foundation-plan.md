@@ -5,8 +5,8 @@
 **Status:** T25 through T28 completed in source and isolated qualification.
 Start with the [outcome](HISTORY.md#documentation-foundation-outcome),
 [attempts](VALIDATIONS.md) and [operator instructions](../contracts/documentation/documentation-foundation.md).
-The next decision is the Block 11 authority review. No consumer rollout is
-part of this result.
+The [Block 11 authority review](workspace-composition-plan.md) is tracked
+separately. No consumer rollout is part of this result.
 
 ## Purpose
 

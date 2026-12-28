@@ -85,3 +85,83 @@ A change in acceptance gets a new ID. Earlier results retain their meaning.
 
 **Acceptance:** Verify the public command path, scope boundaries, no additional member stores, the VAW document set, and review the separate composition plan.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-005" -->
+## Authority and local projections
+
+**Record ID:** VAW-VALREQ-005
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:22 -03:00
+
+**Target:** Workplace ownership
+
+**Scenario:** Resolve active member identities and compare routes before and after preparation.
+
+**Expected:** Each profile resolves to one independent checkout. Consumption grants no privileges.
+
+**Expected failures:** Reject conflicting owners, unsupported revisions and stale projections.
+
+**Acceptance:** Review effective documentation, packages, Bridge, baseline and deployment scope without changing them.
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-006" -->
+## Reviewed composition inputs
+
+**Record ID:** VAW-VALREQ-006
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:22 -03:00
+
+**Target:** Portable definition
+
+**Scenario:** Compare the declared inputs with the committed tree and distribution archive.
+
+**Expected:** Membership has one source and every locator is accounted for.
+
+**Expected failures:** Reject local state, extra inputs, aliases, drift and duplicate keys.
+
+**Acceptance:** Read a reviewed definition offline and verify byte identity and origin before reuse.
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-007" -->
+## Repeatable workspace preparation
+
+**Record ID:** VAW-VALREQ-007
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:22 -03:00
+
+**Target:** Development and qualified reconstruction
+
+**Scenario:** Prepare independent member checkouts with shared packages. Generate and inspect the integration twice.
+
+**Expected:** Only approved source revisions qualify. A repeat preserves existing work and dependencies.
+
+**Expected failures:** Reject missing tools, incompatible pins, wrong sources, unresolved references and insufficient budget.
+
+**Acceptance:** Resolve exact source identities, verify project and filter references, and observe an unchanged second preparation.
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-008" -->
+## Interrupted workspace preparation
+
+**Record ID:** VAW-VALREQ-008
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 01:22 -03:00
+
+**Target:** Composition journal
+
+**Scenario:** Stop between writes, resume recovery and introduce an unexpected edit. Remove one consumer projection.
+
+**Expected:** Recovery preserves other consumers and reports any conflict.
+
+**Expected failures:** Reject competing operations, invalid links and stale plans. Never overwrite a concurrent change.
+
+**Acceptance:** Verify prior identities and shared inputs after recovery and retain a precise record of incomplete work.
+<!-- vaw:end -->

@@ -34,6 +34,7 @@
     {"id":"contract.binding.installation-lifecycle","kind":"contract","path":"contracts/binding/installation-lifecycle.md"},
     {"id":"contract.binding.project-binding-contract","kind":"contract","path":"contracts/binding/project-binding-contract.md"},
     {"id":"contract.binding.workplace-binding-contract","kind":"contract","path":"contracts/binding/workplace-binding-contract.md"},
+    {"id":"contract.binding.workspace-composition","kind":"contract","path":"contracts/binding/workspace-composition.md"},
     {"id":"contract.campaigns.campaign-contract","kind":"contract","path":"contracts/campaigns/campaign-contract.md"},
     {"id":"contract.changelog.changelog-contract","kind":"contract","path":"contracts/changelog/changelog-contract.md","symbol":"changelog/1","heading":"Changelog contract"},
     {"id":"changelog-template","kind":"contract","path":"contracts/changelog/changelog-template.md","authority":"Public release wording and layout"},

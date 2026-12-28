@@ -1,6 +1,9 @@
 # Block 11 · Reconstructing a workspace
 
-**Status:** Design proposal. No implementation or consumer migration is authorized by this plan.
+**Status:** Direct preparation and recovery completed. Read the
+[outcome](HISTORY.md#workspace-composition-outcome) and
+[operator contract](../contracts/binding/workspace-composition.md).
+The plan itself grants no access, publication or migration rights.
 
 [Roadmap](ROADMAP.md#workspace-composition) · [Tasks](TODO.md#separate-authority-from-consumption) · [Documentation prerequisite](documentation-foundation-plan.md)
 
@@ -14,7 +17,7 @@ submodule to participate. An ordinary consumer can still take one package.
 
 ## Decisions to carry across sessions
 
-| Question | Proposed owner | What to reject |
+| Question | Owner | What to reject |
 | --- | --- | --- |
 | Who governs a record or member? | One declared authority at module, project or workspace scope | A dependency creating a second owner or a second editable issue |
 | Which repositories belong together? | The existing [workplace definition](../contracts/binding/workplace-binding-contract.md) and member profiles | A second editable membership list or discovery by folder label |
@@ -61,8 +64,8 @@ from local Git exclusions.
    Specify where the versioned workplace definition lives and how a local
    projection is verified against it. Block ambiguous ownership and drift.
    Leave existing checkouts, branches, untracked files and registrations intact.
-3. **T31 · Reconstruction.** Build a synthetic integration repository and
-   four independent members. Include a shared library consumed at two
+3. **T31 · Reconstruction.** Use an independent integration repository and
+   existing members. Include a shared library consumed at two
    revisions, an external package, a generated solution and a standalone
    project whose name collides with one member. Exercise development and
    qualified reconstruction separately. The latter requires exact approved
@@ -78,8 +81,8 @@ from local Git exclusions.
    available. Verify document routing, Bridge scope, baseline, package selection
    and deployment preview without issuing any live operation.
 
-Pause after synthetic tests. A clean-room trial on a copy, changes to a real
-workspace, new remotes, and publication each require their own decisions.
+Exercise recovery only on owned integration outputs. A clean-room trial on
+a copy, new remotes and publication each require their own decisions.
 Preserve existing policy holds. No general sweep, worktree retirement or
 installation transition belongs to this campaign.
 

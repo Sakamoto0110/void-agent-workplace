@@ -73,6 +73,8 @@ may differ, but no agent-specific output translation is permitted. See the
 - [installation lifecycle](contracts/binding/installation-lifecycle.md) with pause,
   resume and read-only update, relocation and removal plans during stabilization
 - project binding and skill discovery;
+- [workspace composition](contracts/binding/workspace-composition.md) for
+  rebuilding solutions from independent repositories and pinned packages;
 - [installation check](contracts/binding/installation-check.md) (`vaw.ps1 check`)
   for project bindings, workspace membership, selected packages, installed skill
   catalogs, and recorded baseline state;

@@ -24,3 +24,21 @@ out of published copy.
 
 **History:** [Documentation foundation outcome](HISTORY.md#documentation-foundation-outcome)
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-CHANGE-011" -->
+## Reopen a workspace from independent repositories
+
+**Record ID:** VAW-CHANGE-011
+
+**Scope:** vaw
+
+**Change ID:** VAW-EVENT-011
+
+**Date:** 28/12/2026 01:44 -03:00
+
+**Work:** [VAW-R11](ROADMAP.md#workspace-composition)
+
+**Summary:** Review source revisions and external packages together, prepare a solution and its daily filter, and verify them without changing project branches. Recover an interrupted preparation while preserving edits and shared packages.
+
+**History:** [Workspace composition outcome](HISTORY.md#workspace-composition-outcome)
+<!-- vaw:end -->
