@@ -38,6 +38,38 @@ prior attempts when a fix makes the same scenario pass.
 **Gaps:** none
 <!-- vaw:end -->
 
+<!-- vaw:block id="VAW-RUN-012" -->
+## Root history and routing
+
+**Record ID:** VAW-RUN-012
+
+**Scope:** vaw
+
+**Date:** 29/12/2026 00:49 -03:00
+
+**Requirement:** [VAW-VALREQ-009](VALIDATION_REQUIREMENTS.md#independent-workspace-root-history)
+
+**Environment:** Windows, PowerShell 7.6.9 and Git.
+
+**Revision:** 8b9a9b6 with local changes for shared workspace documents.
+
+**Tree state:** dirty
+
+**Seed:** The transfer rehearsal, an independent clone, and both allowed spellings of the optional documentation directory. Keep a private file outside the tracked set.
+
+**Replay:** Run [root checks](../tests/CompositionRoot.Tests.ps1) with WithTools, [discovery](../tests/WorkspaceRootDiscovery.Tests.ps1) and [transfer](../tests/RootMigration.Tests.ps1). For an authorized transition, compare all prior refs, registry entries, worktrees and adapters before and after transfer. Verify the recovery bundle, root audit, qualified solution and Setup probe.
+
+**Expected:** Preserve the original commits, private data and member identities across transfer, repeat verification and recovery.
+
+**Actual:** The installed transitions retained the original histories and independent project checkouts. The installation probes resolved the declared members. The extended reader accepted both layouts and refused extra paths, a different scope and incomplete tracking.
+
+**Evidence:** The original transfer retained its private recovery records. The repeated transfer suite covered interrupted operations and reverse recovery. Standalone and root checks passed 55 assertions and discovery passed 23. Installed routing was checked separately on the original layout. The optional layout was exercised with disposable repositories.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->
+
 <!-- vaw:block id="VAW-RUN-011" -->
 ## Root transition rehearsal
 

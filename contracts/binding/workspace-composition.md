@@ -18,8 +18,10 @@ file is still workplace.json. A legacy v1 definition remains in a separate
 repository beside a non-Git workspace until explicitly converted.
 
 Review content and provenance before publishing. A v1 tree contains exactly
-five regular files. Version 2 adds exactly the generated `.gitignore` and
-`Bootstrap.ps1`. The ignore list excludes all other paths by default,
+five regular files. Version 2 adds the generated `.gitignore` and
+`Bootstrap.ps1`. Its seven-file layout can opt into the complete
+[shared documentation set](#shared-documentation) for a total of sixteen
+files. The ignore list excludes all other paths by default,
 including private governance, independent member sources, worktrees and
 build outputs. Check each member's own exclusions separately. Each file is at most
 256 KiB. Verify the actual tree and ZIP against the checked-out bytes, including
@@ -44,7 +46,7 @@ copies those files or registers a machine.
 
 Keep machine identifiers, access decisions, application settings, local
 paths, evidence, personal attachments, credentials, caches, worktrees,
-binaries, generated solutions and databases out of the five files.
+binaries, generated solutions and databases out of every portable file.
 Review the **whole repository history** independently before any publication.
 The reader checks the selected tree and archive. It cannot approve the
 meaning of prose, the trustworthiness of a remote or the contents of older
@@ -158,6 +160,42 @@ Before compilation, [register the build and its seed](../cleanup/build-artifacts
 and set `CompositionBuildRoot` to its existing absolute output directory.
 The generated native wrappers check that location. They cannot grant or
 verify the producer's authorization.
+
+## Shared documentation
+
+Choose one owner for the shared records. A workspace with a private
+documentation owner can keep its seven files. For portable records, keep
+`README.md` at the root and use one workspace-owned `Docs` or `docs`
+directory. The only additional paths are `ROADMAP.md`, `TODO.md`,
+`FINDINGS.md`, `ISSUES.md`, `VALIDATION_REQUIREMENTS.md`, `VALIDATIONS.md`,
+`CHANGELOG.md`, `HISTORY.md` and `tracking.json` in that directory.
+Other contents stay ignored. A member, nested repository or redirected
+directory cannot supply the shared records.
+
+1. Preview the [documentation pack](../documentation/documentation-foundation.md#adopt-without-rewriting)
+   with `-Scope workspace -IncludeHistory` and the selected relative config
+   path. Check the exact names before applying. Preserve earlier material.
+2. Keep the generated `tracking` section with version 1, foundation enabled
+   and the eight distinct kind/path pairs. Add only `scopeId` equal to the
+   workplace ID and `requiredDocuments` equal to `["README.md"]`.
+   Run the tracking and link checks. Keep private logs and runtime data
+   outside the authored files.
+3. Upgrade discovery in any installed adapters before changing the root.
+   From the reviewed VAW source, generate both files in a staging directory.
+   Compare the results before adopting them together with the documents.
+
+   ```powershell
+   . ./src/VoidAgent.Composition/Definition.ps1
+   . ./scripts/composition/Bootstrap.ps1
+   [IO.File]::WriteAllText((Join-Path $stage '.gitignore'), (Get-CompositionIgnoreText $folder))
+   [IO.File]::WriteAllBytes((Join-Path $stage 'Bootstrap.ps1'), (Get-CompositionBootstrapBytes))
+   ```
+
+4. Commit the reviewed set together. Run root audit and qualified inspection,
+   preview and verification at that commit. Check history and the archive
+   before publication. The original bootstrap remains valid only for the
+   seven-file layout. Revert the entire layout change before restoring an
+   older reader. Local indexing requires its own explicit review.
 
 ## Root migration
 

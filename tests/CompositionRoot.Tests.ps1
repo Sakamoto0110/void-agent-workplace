@@ -146,6 +146,51 @@ try {
         Assert-Result ($again.Changed.Count -eq 0) 'Repeated restore changed the layout.'
     }
     Assert-Result (!@(Invoke-TestGit $root @('status','--short')).Count) 'Root is dirty after the rehearsal.'
+
+    # Upgrade the original synthetic repository independently of the clone.
+    # Exercise both names used by new packs and existing Windows workspaces.
+    . "$runtime/scripts/composition/RootHistory.ps1"
+    . "$runtime/src/VoidAgent.Workplace/Root.ps1"
+    $script:pathComparison = [StringComparison]::OrdinalIgnoreCase
+    foreach ($pair in @(@($legacy,'Docs'),@($root,'docs'))) {
+        $target,$folder = $pair
+        $null = [IO.Directory]::CreateDirectory("$target/$folder")
+        $argsPack = @{RepositoryPath=$target; Scope='workspace'; IncludeHistory=$true; ConfigPath="$folder/tracking.json"}
+        $null = & "$runtime/scripts/documentation-pack.ps1" @argsPack -Apply
+        $config = Join-Path $target "$folder/tracking.json"
+        $choice = Read-CompositionJson ([IO.File]::ReadAllText($config))
+        $choice.scopeId = 'example'
+        $choice.requiredDocuments = @('README.md')
+        $content = $choice | ConvertTo-Json -Depth 8
+        [IO.File]::WriteAllText($config,$content)
+        [IO.File]::WriteAllText("$target/.gitignore",(Get-CompositionIgnoreText $folder))
+        [IO.File]::WriteAllText("$target/$folder/unselected.md",'local notes')
+        $tip = Save-TestCommit $target 'Select workspace records'
+        $inspection = & "$target/Bootstrap.ps1" -Revision $tip
+        Assert-Result ($inspection.Files.Count -eq 16 -and $inspection.Pins.Count -eq 1) 'Unexpected documented clone.'
+        $null = Assert-VoidAgentWorkspaceRoot $target
+        Assert-Result ((Read-CompositionDefinition $target $tip).Files.Count -eq 16) 'Root reader lost the pack.'
+        Invoke-TestGit $target @('check-ignore','-q','--',"$folder/unselected.md")
+        if ($target -eq $root) { Assert-Denied { Get-RootHistory $target } 'Unreviewed reference' }
+        Assert-Result ((Get-RootHistory $target -Audit).Head -ceq $tip) 'Incomplete history review.'
+        Assert-Denied { Assert-CompositionTracking ($content.Replace('example','other')) $folder 'example' } 'owner'
+        foreach ($fake in '"example"','"README.md"','"roadmap"') {
+            Assert-Denied { Assert-CompositionTracking ($content.Replace($fake,'true')) $folder 'example' } 'owner|kind'
+        }
+        Assert-Denied { Assert-CompositionPublicText 'Review .governance\databases\private' } 'private state'
+        Assert-Denied { Assert-CompositionTracking ($content.Replace('TODO.md','Extra.md')) $folder 'example' } 'tracking path'
+        Invoke-TestGit $target @('add','-f','--',"$folder/unselected.md")
+        Assert-Denied { Read-CompositionDefinition $target $tip } 'index'
+        Invoke-TestGit $target @('restore','--staged','--',"$folder/unselected.md")
+        $notes = Join-Path $target "$folder/FINDINGS.md"
+        [IO.File]::AppendAllText($notes,' /home/sample/private')
+        $privateTip = Save-TestCommit $target 'Synthetic rejected content'
+        Assert-Denied { Read-CompositionDefinition $target $privateTip } 'private state'
+        Assert-Denied { Assert-VoidAgentWorkspaceRoot $target } 'private state'
+        Invoke-TestGit $target @('restore',"--source=$tip",'--',"$folder/FINDINGS.md")
+        $null = Save-TestCommit $target 'Restore clean content'
+        Assert-Denied { Get-RootHistory $target -Audit } 'private state'
+    }
     [pscustomobject]@{ Assertions=$checks; WithTools=[bool]$WithTools; BootstrapBytes=$files['Bootstrap.ps1'].Length }
 } finally {
     $path = (Resolve-Path -LiteralPath $fixture).Path

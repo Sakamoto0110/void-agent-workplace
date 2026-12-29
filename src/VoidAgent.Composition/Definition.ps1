@@ -218,14 +218,77 @@ function Assert-CompositionRecipe($Recipe, $Definition) {
 function Assert-CompositionPublicText([string]$Text) {
     # Check common machine and credential markers in prose as well as data.
     # The content review of each portable file remains a separate decision.
-    if ($Text -match '(?im)(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|/(?:home|Users|private/var|mnt)/|https?://[^/\s]+@|-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:authorization:\s*bearer|password|api[_-]?key|access[_-]?token)\s*[:= ]\s*\S|\.governance/(?:state|databases|recovery|\.local)/|(?:^|[/\\])(?:bindings|activations)\.json\b)') {
+    if ($Text -match '(?im)(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|/(?:home|Users|private/var|mnt)/|https?://[^/\s]+@|-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:authorization:\s*bearer|password|api[_-]?key|access[_-]?token)\s*[:= ]\s*\S|\.governance[\\/](?:state|databases|recovery|\.local)[\\/]|(?:^|[/\\])(?:bindings|activations)\.json\b)') {
         throw 'Private state or a machine-specific value was found in portable content.'
     }
 }
 
-function Get-CompositionIgnoreText {
-    (@('/*','!/.gitattributes','!/.gitignore','!/Bootstrap.ps1','!/README.md','!/composition.json',
-        '!/workplace.json','!/recipes/','/recipes/*','!/recipes/solution.json','') -join [char]10)
+function Get-CompositionDocumentPaths([string]$Folder) {
+    if (!$Folder) { return }
+    if ($Folder -cnotin 'docs','Docs') { throw 'Invalid workspace documentation directory.' }
+    foreach ($name in 'CHANGELOG.md','FINDINGS.md','HISTORY.md','ISSUES.md','ROADMAP.md','TODO.md',
+                      'VALIDATIONS.md','VALIDATION_REQUIREMENTS.md','tracking.json') {
+        "$Folder/$name"
+    }
+}
+
+function Get-CompositionDocumentFolder([string[]]$Tree) {
+    # The package is all or nothing. The selection cannot nominate arbitrary paths.
+    if ($Tree.Count -eq 7) { return }
+    $folder = if ($Tree -cmatch '\tDocs/tracking\.json$') { 'Docs' } else { 'docs' }
+    $files = @(Get-CompositionDocumentPaths $folder)
+    if ($Tree.Count -ne (7 + $files.Count)) { throw 'Unexpected workspace root tree file count.' }
+    $folder
+}
+
+function Get-CompositionIgnoreText([string]$DocumentFolder) {
+    $lines = @('/*','!/.gitattributes','!/.gitignore','!/Bootstrap.ps1','!/README.md','!/composition.json',
+        '!/workplace.json','!/recipes/','/recipes/*','!/recipes/solution.json')
+    if ($DocumentFolder) {
+        $lines += "!/$DocumentFolder/", "/$DocumentFolder/*"
+        foreach ($name in (Get-CompositionDocumentPaths $DocumentFolder)) { $lines += "!/$name" }
+    }
+    ($lines + '') -join [char]10
+}
+
+function Test-CompositionLegacyBootstrap([string]$ObjectId, [string]$DocumentFolder) {
+    # Original generator output, before the opt-in document layout.
+    # It can only read the seven-file root. Never accept it for a document pack.
+    !$DocumentFolder -and $ObjectId -ceq '737bda3dec8a452ca74b46917f6a904808523a5c'
+}
+
+function Assert-CompositionTracking([string]$Text, [string]$Folder, [string]$Scope) {
+    $config = Read-CompositionJson $Text
+    Assert-CompositionShape $config @('tracking','scopeId','requiredDocuments')
+    if ($config.scopeId -isnot [string] -or $config.scopeId -cne $Scope -or
+        $config.requiredDocuments -isnot [array] -or $config.requiredDocuments.Count -ne 1 -or
+        $config.requiredDocuments[0] -isnot [string] -or $config.requiredDocuments[0] -cne 'README.md') {
+        throw 'Workspace documentation owner or entry point mismatch.'
+    }
+    $track = $config.tracking
+    Assert-CompositionShape $track @('version','foundation','documents')
+    $paths = @(Get-CompositionDocumentPaths $Folder | Where-Object { $_.EndsWith('.md') })
+    if ($track.version -isnot [long] -or $track.version -ne 1 -or $track.foundation -isnot [bool] -or
+        !$track.foundation -or $track.documents -isnot [array] -or $track.documents.Count -ne $paths.Count) {
+        throw 'Expected the complete workspace tracking selection.'
+    }
+    foreach ($doc in $track.documents) {
+        Assert-CompositionShape $doc @('kind','path')
+        if ($doc.path -isnot [string] -or $doc.path -cnotin $paths) { throw 'Unexpected workspace tracking path.' }
+        $kind = [IO.Path]::GetFileNameWithoutExtension($doc.path).ToLowerInvariant()
+        if ($kind -eq 'validation_requirements') { $kind = 'requirements' }
+        if ($doc.kind -isnot [string] -or $doc.kind -cne $kind) { throw 'Unexpected workspace tracking kind.' }
+        $paths = @($paths | Where-Object { $_ -cne $doc.path })
+    }
+}
+
+function Assert-CompositionDocumentDirectory([string]$Root, [string]$Folder) {
+    $dir = Get-Item -LiteralPath (Join-Path $Root $Folder) -Force -ErrorAction Stop
+    if (!$dir.PSIsContainer -or $dir.Name -cne $Folder -or
+        ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Test-Path -LiteralPath (Join-Path $dir.FullName '.git'))) {
+        throw 'Expected a workspace-owned documentation directory.'
+    }
 }
 
 function Assert-CompositionGitEnvironment {
@@ -276,10 +339,14 @@ function Read-CompositionDefinition {
     if ($LASTEXITCODE -or $head -cne $Revision) { throw 'The reviewed composition revision is not checked out.' }
     $expected = @('.gitattributes','README.md','composition.json','recipes/solution.json','workplace.json')
     $tree = @(& git --no-optional-locks --no-lazy-fetch --no-replace-objects -C $DefinitionRoot ls-tree -r --full-tree $Revision)
-    if ($LASTEXITCODE -or $tree.Count -notin 5,7) { throw 'Unexpected composition Git tree.' }
+    if ($LASTEXITCODE) { throw 'Unexpected composition Git tree.' }
     $identity = $null
-    if ($tree.Count -eq 7) {
+    $docFolder = $null
+    if ($tree.Count -ne 5) {
+        $docFolder = Get-CompositionDocumentFolder $tree
+        if ($docFolder) { Assert-CompositionDocumentDirectory $DefinitionRoot $docFolder }
         $expected += '.gitignore','Bootstrap.ps1'
+        $expected += @(Get-CompositionDocumentPaths $docFolder)
         $identity = Get-CompositionRootIdentity $DefinitionRoot
         $index = @(& git --no-optional-locks --no-lazy-fetch -C $DefinitionRoot ls-files --stage -v)
         $wanted = @($tree -creplace '^100644 blob ([a-f0-9]{40})\t',('H 100644 $1 0' + [char]9))
@@ -314,7 +381,8 @@ function Read-CompositionDefinition {
             if (!(Get-Command Get-CompositionBootstrapBytes -CommandType Function -ErrorAction SilentlyContinue)) {
                 . (Join-Path $PSScriptRoot '../../scripts/composition/Bootstrap.ps1')
             }
-            if ((Get-CompositionDigest $contents[$name]) -cne (Get-CompositionDigest (Get-CompositionBootstrapBytes))) {
+            if (!(Test-CompositionLegacyBootstrap $object $docFolder) -and
+                (Get-CompositionDigest $contents[$name]) -cne (Get-CompositionDigest (Get-CompositionBootstrapBytes))) {
                 throw 'Unrecognized workspace bootstrap.'
             }
         } else { Assert-CompositionPublicText ($utf8.GetString($contents[$name])) }
@@ -343,6 +411,7 @@ function Read-CompositionDefinition {
         foreach ($entry in $archive.Entries) {
             $name = $entry.FullName
             if ($name -ceq 'recipes/' -and !$entry.Length) { continue }
+            if ($docFolder -and $name -ceq "$docFolder/" -and !$entry.Length) { continue }
             if ($name -cnotin $expected -or $seen.ContainsKey($name) -or $entry.Length -ne $contents[$name].Length) {
                 throw "Unexpected or modified archive entry '$name'."
             }
@@ -363,8 +432,12 @@ function Read-CompositionDefinition {
     $definition = Read-CompositionJson ($utf8.GetString($contents['composition.json']))
     $recipe = Read-CompositionJson ($utf8.GetString($contents['recipes/solution.json']))
     $order = @(Get-CompositionOrder $workplace $definition)
-    if (($definition.schemaVersion -eq 2) -ne ($tree.Count -eq 7)) { throw 'Composition tree and layout disagree.' }
-    if ($identity -and $utf8.GetString($contents['.gitignore']) -cne (Get-CompositionIgnoreText)) {
+    if (($definition.schemaVersion -eq 2) -ne ($null -ne $identity)) { throw 'Composition tree and layout disagree.' }
+    if ($docFolder) {
+        if ($docFolder -in $definition.sources.folder) { throw 'A member cannot own the workspace document directory.' }
+        Assert-CompositionTracking ($utf8.GetString($contents["$docFolder/tracking.json"])) $docFolder $workplace.id
+    }
+    if ($identity -and $utf8.GetString($contents['.gitignore']) -cne (Get-CompositionIgnoreText $docFolder)) {
         throw 'Workspace root ignore policy differs from the approved list.'
     }
     Assert-CompositionRecipe $recipe $definition

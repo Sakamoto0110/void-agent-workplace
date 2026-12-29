@@ -42,3 +42,21 @@ out of published copy.
 
 **History:** [Workspace composition outcome](HISTORY.md#workspace-composition-outcome)
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-CHANGE-012" -->
+## Keep integration history at the workspace root
+
+**Record ID:** VAW-CHANGE-012
+
+**Scope:** vaw
+
+**Change ID:** VAW-EVENT-012
+
+**Date:** 29/12/2026 00:49 -03:00
+
+**Work:** [VAW-R12](ROADMAP.md#portable-workspace-root)
+
+**Summary:** Clone the workspace definition into the folder you intend to open. Review the pinned projects and shared documentation there. Projects keep their own Git histories and the local installation stays private.
+
+**History:** [Portable workspace root outcome](HISTORY.md#portable-workspace-root-outcome)
+<!-- vaw:end -->

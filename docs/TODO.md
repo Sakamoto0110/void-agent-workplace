@@ -657,9 +657,9 @@ Preview an explicit adoption of the eight English documents. Preserve existing f
 
 **Parent:** [Portable workspace root](ROADMAP.md#portable-workspace-root)
 
-**Status:** active
+**Status:** completed
 
-**Evidence:** [Root transition rehearsal](VALIDATIONS.md#root-transition-rehearsal) covers local preparation, isolation and recovery.
+**Evidence:** [Root transition rehearsal](VALIDATIONS.md#root-transition-rehearsal) and [root history and routing](VALIDATIONS.md#root-history-and-routing) cover the transfer, live authority checks and recovery.
 
 Classify root Git explicitly. Produce standalone preparation files from the
 shared reader. Verify the exact committed tree, archive, membership, activation

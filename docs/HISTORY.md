@@ -79,3 +79,33 @@ human exercise. That attribution was incorrect. VAW-R05 remains active.
 
 **Limitations:** Direct source reuse and independent solution planning were checked. Remote availability, provisioning a new machine, product builds and distribution remain separate. A dirty checkout is development-only.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-H04" -->
+## Portable workspace root outcome
+
+**Record ID:** VAW-H04
+
+**Entry kind:** closure
+
+**Scope:** vaw
+
+**Change ID:** VAW-EVENT-012
+
+**Date:** 29/12/2026 00:49 -03:00
+
+**Work:** [VAW-R12](ROADMAP.md#portable-workspace-root)
+
+**Summary:** The integration history can live at the workspace root. A reviewed documentation set can travel with the composition.
+
+**Reason:** A sibling definition required a separate checkout and left readers without a shared entry point for cross-project decisions.
+
+**Planning baseline:** VAW-T33 preserves prior commits, private governance, independent project origins and the ability to recover a partially completed transfer.
+
+**Outcome:** completed
+
+**Acceptance:** VAW-CR-R12-01 consolidates VAW-T33. Transfer and recovery checks passed, existing histories remained reachable and installed routing preserved the project identities. A clean local clone could inspect the reviewed inputs and repeat preparation without changes.
+
+**Evidence:** [Root transition rehearsal](VALIDATIONS.md#root-transition-rehearsal) and [root history and routing](VALIDATIONS.md#root-history-and-routing).
+
+**Limitations:** The clone rehearsal used local Git transport. Obtaining private dependencies on another machine, publishing changes and qualifying products are separate operations.
+<!-- vaw:end -->

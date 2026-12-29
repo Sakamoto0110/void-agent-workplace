@@ -37,7 +37,13 @@ function Get-VoidAgentWorkspaceRootRecord([string]$Root) {
     }
     $expected = @('.gitattributes','.gitignore','Bootstrap.ps1','README.md','composition.json','recipes/solution.json','workplace.json')
     $tree = @(& git @gitArgs ls-tree -r --full-tree $where[3])
-    if ($LASTEXITCODE -or $tree.Count -ne $expected.Count) { throw 'Unexpected workspace root tree.' }
+    if ($LASTEXITCODE) { throw 'Unexpected workspace root tree.' }
+    $docFolder = Get-CompositionDocumentFolder $tree
+    if ($docFolder) {
+        Assert-CompositionDocumentDirectory $rootPath $docFolder
+        $expected += @(Get-CompositionDocumentPaths $docFolder)
+        [Array]::Sort($expected, [StringComparer]::Ordinal)
+    }
     $index = @(& git @gitArgs ls-files --stage -v)
     if ($LASTEXITCODE -or $index.Count -ne $tree.Count) { throw 'Unexpected workspace root index.' }
     $bytes = @{}
@@ -64,12 +70,19 @@ function Get-VoidAgentWorkspaceRootRecord([string]$Root) {
         } finally { $hash.Dispose() }
     }
     $utf8 = [Text.UTF8Encoding]::new($false,$true)
-    if ($utf8.GetString($bytes['.gitignore']) -cne (Get-CompositionIgnoreText) -or
+    if ($utf8.GetString($bytes['.gitignore']) -cne (Get-CompositionIgnoreText $docFolder) -or
         $utf8.GetString($bytes['.gitattributes']).Trim() -cne '* -text') {
         throw 'The root repository does not protect private state and independent checkouts.'
     }
     $manifest = Read-CompositionJson ($utf8.GetString($bytes['composition.json']))
     $workplace = Read-CompositionJson ($utf8.GetString($bytes['workplace.json']))
+    if ($docFolder) {
+        if ($docFolder -in $manifest.sources.folder) { throw 'A member cannot own the workspace document directory.' }
+        foreach ($name in (Get-CompositionDocumentPaths $docFolder)) {
+            Assert-CompositionPublicText ($utf8.GetString($bytes[$name]))
+        }
+        Assert-CompositionTracking ($utf8.GetString($bytes["$docFolder/tracking.json"])) $docFolder $workplace.id
+    }
     $recipe = Read-CompositionJson ($utf8.GetString($bytes['recipes/solution.json']))
     $null = Get-CompositionOrder $workplace $manifest
     Assert-CompositionRecipe $recipe $manifest

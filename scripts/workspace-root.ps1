@@ -21,7 +21,7 @@ $script:rootPaths=@('.gitignore','.gitattributes','workplace.json','composition.
 if (!$IsWindows -or ![IO.Path]::IsPathFullyQualified($Root)) { throw 'Use an absolute Windows workspace path.' }
 $Root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
 if ($Action -in 'inspect','audit') {
-    $info=if ($Action -eq 'inspect') { Get-RootHistory "$Root.Composition" -Source } else { Get-RootHistory $Root }
+    $info=if ($Action -eq 'inspect') { Get-RootHistory "$Root.Composition" -Source } else { Get-RootHistory $Root -Audit }
     return [pscustomobject]@{State=$Action; Head=$info.Head; Refs=$info.Refs; Commits=$info.Commits
         Files=$info.Definition.Files; Membership=$info.Definition.Workplace.id}
 }

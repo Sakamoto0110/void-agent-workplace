@@ -133,8 +133,9 @@ matching installed packages. It does not compare commits, branches, product
 versions, or dependencies.
 
 An optional [root Git history](../contracts/binding/workspace-composition.md)
-stores the reviewed integration. Its seven portable files are independent of
-the private installation. Discovery checks the exact root and declaration
+stores the reviewed integration. The seven integration files and optional
+[shared documentation](../contracts/binding/workspace-composition.md#shared-documentation)
+are independent of the private installation. Discovery checks the exact root and declaration
 before resolving members. The root has no product binding. Private
 `.governance` remains excluded, including any historical local Git repository.
 Other immediate child folders containing `.git` are the member candidates. A

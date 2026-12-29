@@ -469,9 +469,9 @@ work, access boundaries and shared consumers.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
 
-**Evidence:** [Root migration](../contracts/binding/workspace-composition.md#root-migration) defines the layout, transition and recovery checks.
+**Evidence:** [Report VAW-CR-R12-01](HISTORY.md#portable-workspace-root-outcome) covers the transfer, recovery and optional shared documents. See [root migration](../contracts/binding/workspace-composition.md#root-migration) for the procedure.
 
 Give the workspace its own integration history in the directory the user
 clones. Preserve each product's independent history and the private
@@ -481,5 +481,5 @@ installation boundary. Keep legacy histories readable.
 A populated installation can adopt the new layout and reverse an interrupted
 transfer without losing local authority, product changes or prior commits.
 
-**Child report:** none
+**Child report:** VAW-CR-R12-01
 <!-- vaw:end -->

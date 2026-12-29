@@ -15,10 +15,11 @@ function Get-RootObjectDigest($Value) {
     Get-RootDigest ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 30 -Compress)))
 }
 
-function Get-RootRefs([string]$Directory) {
+function Get-RootRefs([string]$Directory, [switch]$IncludeRemoteTracking) {
     $refs = @(Invoke-RootGit $Directory @('for-each-ref','--format=%(objectname) %(refname)'))
+    $pattern = if ($IncludeRemoteTracking) { '^[0-9a-f]{40} refs/(heads|tags|remotes)/' } else { '^[0-9a-f]{40} refs/(heads|tags)/' }
     foreach ($ref in $refs) {
-        if ($ref -cnotmatch '^[0-9a-f]{40} refs/(heads|tags)/' -or
+        if ($ref -cnotmatch $pattern -or
             (Invoke-RootGit $Directory @('cat-file','-t',"$($ref.Split(' ')[0])^{}")) -cne 'commit') {
             throw "Unreviewed reference in '$Directory'."
         }
@@ -41,7 +42,7 @@ function Assert-RootGitContext {
 
 function Get-RootHistory {
     [CmdletBinding()]
-    param([string]$Directory, [switch]$Source)
+    param([string]$Directory, [switch]$Source, [switch]$Audit)
     Assert-RootGitContext
     $git = Join-Path $Directory '.git'
     $lease = [VoidAgent.CompositionLease]::Open($git,$true,0)
@@ -64,7 +65,9 @@ function Get-RootHistory {
         $branch = Invoke-RootGit $Directory @('symbolic-ref','HEAD')
         $tip = Invoke-RootGit $Directory @('rev-parse','HEAD')
         if ($branch -cne 'refs/heads/main') { throw 'Review the composition branch before migration.' }
-        $refs = @(Get-RootRefs $Directory)
+        # Audit all remote-tracking history of a clone. The offline migration
+        # and its bundle comparison still require local branches and tags.
+        $refs = @(Get-RootRefs $Directory -IncludeRemoteTracking:($Audit -and !$Source))
         $null = Invoke-RootGit $Directory @('fsck','--full','--no-dangling','--no-progress')
         $names = @('.gitattributes','README.md','composition.json','recipes/solution.json','workplace.json')
         $allowed = @($names + @('.gitignore','Bootstrap.ps1'))
@@ -73,7 +76,12 @@ function Get-RootHistory {
         foreach ($rev in $revisions) {
             if ($rev -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit identity.' }
             $tree = @(Invoke-RootGit $Directory @('ls-tree','-r','--full-tree',$rev))
-            $expected = if ($tree.Count -eq 5 -and ($Source -or $rev -cne $tip)) { $names } else { $allowed }
+            $docFolder = $null
+            if ($Source -or ($tree.Count -eq 5 -and $rev -cne $tip)) { $expected = $names }
+            else {
+                $docFolder = Get-CompositionDocumentFolder $tree
+                $expected = $allowed + @(Get-CompositionDocumentPaths $docFolder)
+            }
             if ($tree.Count -ne $expected.Count) { throw "Unexpected file count at $rev." }
             $seen = @{}
             foreach ($line in $tree) {
@@ -83,16 +91,17 @@ function Get-RootHistory {
                 $oid = $Matches[1]
                 $path = $Matches[2]
                 $seen.Add($path,$oid)
-                $key = "$path/$oid"
+                $key = "$docFolder/$path/$oid"
                 if ($scanned.ContainsKey($key)) { continue }
                 $size = [int64](Invoke-RootGit $Directory @('cat-file','-s',$oid))
                 if ($size -gt 256KB) { throw "Oversized portable file '$path'." }
                 if ($path -ceq 'Bootstrap.ps1') {
-                    if ($oid -cne (Get-RootBlobId (Get-CompositionBootstrapBytes))) {
+                    if (!(Test-CompositionLegacyBootstrap $oid $docFolder) -and
+                        $oid -cne (Get-RootBlobId (Get-CompositionBootstrapBytes))) {
                         throw 'Bootstrap is not the approved generator output.'
                     }
                 } elseif ($path -ceq '.gitignore') {
-                    if ($oid -cne (Get-RootBlobId ([Text.Encoding]::UTF8.GetBytes((Get-CompositionIgnoreText))))) {
+                    if ($oid -cne (Get-RootBlobId ([Text.Encoding]::UTF8.GetBytes((Get-CompositionIgnoreText $docFolder))))) {
                         throw 'Unexpected root ignore policy.'
                     }
                 } else {
@@ -104,7 +113,8 @@ function Get-RootHistory {
         }
         # Reject forced staging, including masked index flags. Validate the exported archive separately.
         $tracked = @(Invoke-RootGit $Directory @('ls-files','-v','--stage'))
-        $exact = if ($Source) { $names } else { $allowed }
+        $tipTree = @(Invoke-RootGit $Directory @('ls-tree','-r','--full-tree',$tip))
+        $exact = if ($Source) { $names } else { $allowed + @(Get-CompositionDocumentPaths (Get-CompositionDocumentFolder $tipTree)) }
         if ($tracked.Count -ne $exact.Count) { throw 'Unexpected root index size.' }
         foreach ($row in $tracked) {
             if ($row -cnotmatch '^H 100644 [a-f0-9]{40} 0\t(.+)$' -or $Matches[1] -cnotin $exact) {
@@ -120,7 +130,8 @@ function Get-RootHistory {
             (!$Source -and $definition.Definition.schemaVersion -ne 2)) { throw 'Unexpected layout version.' }
         if (!$Source) {
             foreach ($exclude in @('.governance/state/example','.local/example','SDKs/example','Worktrees/example',
-                    '.codex-attachments/example','Integration/example','recipes/unapproved.json') + @($definition.Definition.sources.folder)) {
+                    '.codex-attachments/example','Integration/example','recipes/unapproved.json','Docs/unapproved.md',
+                    'docs/unapproved.json') + @($definition.Definition.sources.folder)) {
                 $null = Invoke-RootGit $Directory @('check-ignore','--no-index','-q','--',$exclude)
             }
         }

@@ -56,6 +56,12 @@ An explicit `-TrackingOnly` check needs no Git repository at the workspace
 root. Automatic file discovery and the managed review have their own Git
 requirements. Creating guides never grants access or enrolls documents.
 
+For a versioned workspace root, check the
+[portable file list](../binding/workspace-composition.md#shared-documentation)
+before applying the pack. Keep a single owner for shared decisions. Link
+member records from the workspace and retain the member's own scope ID.
+Review [local indexing](../../tools/databases/README.md) separately.
+
 ## From a suspicion to a report
 
 Use [tracking version 1](tracking-records.md) with the Boolean
