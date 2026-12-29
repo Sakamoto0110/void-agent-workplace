@@ -132,7 +132,12 @@ also requires identical capability selections and, when package roots are given,
 matching installed packages. It does not compare commits, branches, product
 versions, or dependencies.
 
-Immediate child folders containing `.git` are the folder's repositories. A
+An optional [root Git history](../contracts/binding/workspace-composition.md)
+stores the reviewed integration. Its seven portable files are independent of
+the private installation. Discovery checks the exact root and declaration
+before resolving members. The root has no product binding. Private
+`.governance` remains excluded, including any historical local Git repository.
+Other immediate child folders containing `.git` are the member candidates. A
 repository that is not a declared member blocks the workplace, while an ordinary
 folder is ignored. The local registry pins remote identities, never a folder path,
 so the folder can move.

@@ -461,3 +461,25 @@ work, access boundaries and shared consumers.
 
 **Child report:** VAW-CR-R11-01
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-R12" -->
+## Portable workspace root
+
+**Work ID:** VAW-R12
+
+**Parent:** none
+
+**Status:** active
+
+**Evidence:** [Root migration](../contracts/binding/workspace-composition.md#root-migration) defines the layout, transition and recovery checks.
+
+Give the workspace its own integration history in the directory the user
+clones. Preserve each product's independent history and the private
+installation boundary. Keep legacy histories readable.
+
+**Acceptance:** A fresh clone can reconstruct its reviewed composition.
+A populated installation can adopt the new layout and reverse an interrupted
+transfer without losing local authority, product changes or prior commits.
+
+**Child report:** none
+<!-- vaw:end -->

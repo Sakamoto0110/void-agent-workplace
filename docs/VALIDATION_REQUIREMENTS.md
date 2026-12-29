@@ -165,3 +165,23 @@ A change in acceptance gets a new ID. Earlier results retain their meaning.
 
 **Acceptance:** Verify prior identities and shared inputs after recovery and retain a precise record of incomplete work.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-009" -->
+## Independent workspace root history
+
+**Record ID:** VAW-VALREQ-009
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 22:15 -03:00
+
+**Target:** Workspace root migration
+
+**Scenario:** Reconstruct an isolated workspace from independent sources and move reviewed integration history into the existing root. Interrupt transfer and recovery.
+
+**Expected:** Preserve the original commits, private data and member identities across transfer, repeat verification and recovery.
+
+**Expected failures:** Refuse extra index entries, private historical paths, occupied destinations, changed origins and concurrent operations.
+
+**Acceptance:** Verify the root and its source independently, check a clean bootstrap and prove recovery after a terminated process.
+<!-- vaw:end -->

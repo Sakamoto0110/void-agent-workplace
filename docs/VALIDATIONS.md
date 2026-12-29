@@ -38,6 +38,38 @@ prior attempts when a fix makes the same scenario pass.
 **Gaps:** none
 <!-- vaw:end -->
 
+<!-- vaw:block id="VAW-RUN-011" -->
+## Root transition rehearsal
+
+**Record ID:** VAW-RUN-011
+
+**Scope:** vaw
+
+**Date:** 28/12/2026 22:15 -03:00
+
+**Requirement:** [VAW-VALREQ-009](VALIDATION_REQUIREMENTS.md#independent-workspace-root-history)
+
+**Environment:** Windows, PowerShell 7.6.9 and Git 2.56.0.
+
+**Revision:** ecf33f56e8ad8f6c4e1a8169a123fa005505d242 with local workspace root changes.
+
+**Tree state:** dirty
+
+**Seed:** Disposable Git repositories, a two-commit definition with an extra branch and tag, a private marker, an occupied target and a later withdrawn private path.
+
+**Replay:** Run [transfer](../tests/RootMigration.Tests.ps1), [discovery](../tests/WorkspaceRootDiscovery.Tests.ps1) and [standalone preparation](../tests/CompositionRoot.Tests.ps1) with the last suite's WithTools switch.
+
+**Expected:** Preserve the original commits, private data and member identities across transfer, repeat verification and recovery.
+
+**Actual:** The root retained both commits and refused forced staging. Fresh preparation repeated without changes. Recovery restored the original layout after process termination during transfer and reverse recovery.
+
+**Evidence:** Eight move boundaries tested in each direction. Two child processes exited at controlled checkpoints. Standalone preparation passed 28 checks including a failed acquisition and retry through local Git transport. The scope excludes hosted publication, external Git services, physical disk failure and product compilation.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->
+
 <!-- vaw:block id="VAW-RUN-002" -->
 ## Investigation lifecycle
 

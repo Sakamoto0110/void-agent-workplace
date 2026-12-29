@@ -176,8 +176,11 @@ each one with `-Replace`, and stop passing a removed member's package to `-Packa
 | `workplace_revision_mismatch` | 6 | The definition revision differs from the pin. |
 | `workplace_misaligned` | 9 | One or more `findings` are listed. |
 
-Invalid input, a missing or invalid definition, and a folder that is itself a Git
-repository return `error` with exit 1.
+Invalid input, a missing or invalid definition and an ordinary Git repository
+selected as a workplace return `error` with exit 1. A [version 2 integration
+root](workspace-composition.md) must match its committed declaration, exact
+index, worktree bytes, membership and approved product origins. The root has
+no product identity. A declaration cannot be used as a standalone binding.
 
 `workplace_misaligned` blocks all work in the workplace, on every member, until the
 owner resolves it. It reports every finding rather than stopping at the first. Each

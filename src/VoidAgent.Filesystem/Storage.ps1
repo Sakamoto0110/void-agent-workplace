@@ -32,6 +32,25 @@ function Get-VawProjectState([string]$Root) {
     Get-VawStateDirectory -Root (Join-Path $Root '.governance') -Kind Project
 }
 
+# This is only a routing hint. A broken or incomplete declaration still cannot
+# be promoted to a standalone product. Workplace validates the actual Git tree.
+function Test-VawWorkspaceDeclaration([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'workplace.json') -ErrorAction Stop) { return $true }
+    $manifest = Join-Path $Root 'composition.json'
+    if (!(Test-Path -LiteralPath $manifest -ErrorAction Stop)) { return $false }
+    $file = Get-Item -LiteralPath $manifest -Force -ErrorAction Stop
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 256KB) {
+        return $true
+    }
+    return [IO.File]::ReadAllText($manifest) -match '"layout"\s*:\s*"workspace-root"'
+}
+
+function Assert-VawNoRootMigration([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root '.governance/state/root-migration/pending.json') -ErrorAction Stop) {
+        throw 'Finish or recover the pending workspace root migration before changing this installation.'
+    }
+}
+
 function Assert-PlainGenerationPath([string]$Path) {
     for ($part=$Path; $part; $part=[IO.Path]::GetDirectoryName($part)) {
         if ([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) {

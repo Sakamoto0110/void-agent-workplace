@@ -167,6 +167,9 @@ function Get-VoidAgentRepositoryContext {
 
     $rootOutput = @(Invoke-VoidAgentGit -RepositoryPath $RepositoryPath -Arguments @('rev-parse', '--show-toplevel'))
     $root = [IO.Path]::GetFullPath([string]$rootOutput[0])
+    if (Test-VawWorkspaceDeclaration $root) {
+        throw "Select Workspace for '$root'. A workspace definition cannot be bound as a product."
+    }
     $remoteNames = @(Invoke-VoidAgentGit -RepositoryPath $root -Arguments @('remote'))
     $remotes = @()
 

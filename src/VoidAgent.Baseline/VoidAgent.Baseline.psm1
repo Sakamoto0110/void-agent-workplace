@@ -331,6 +331,23 @@ function Get-BaselineSource {
             if (-not $excluded) { $dirty=$true }
         }
     }
+    # The root index intentionally ignores product directories. Bind each
+    # declared checkout independently so its edits cannot hide behind an
+    # unchanged integration commit or an empty root status.
+    $members = @()
+    if (Test-Path -LiteralPath (Join-Path $Root 'workplace.json')) {
+        Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Scope Local
+        $layout = Resolve-VoidAgentGovernanceLayout -Root $Root -Type Workspace
+        $composition = Read-BaselineJson (Join-Path $Root 'composition.json')
+        if ($layout.members.Count -ne $composition.sources.Count) { throw 'baseline_workspace_member_missing' }
+        foreach ($declared in $composition.sources) {
+            $path = Join-Path $Root $declared.folder
+            if ($path -cnotin $layout.members.root) { throw 'baseline_workspace_member_mismatch' }
+            $observed = Get-BaselineSource $path $null $ExcludeRoots
+            if ($observed.dirty -or $observed.head -cne $declared.commit) { $dirty = $true }
+            $members += @{ id=$declared.id; head=$observed.head; remoteIdentity=$observed.remoteIdentity; contentId=$observed.contentId }
+        }
+    }
     if ($null -ne $Anchor) {
         if ($Anchor.remoteIdentity -and $identity -cne $Anchor.remoteIdentity) { throw 'baseline_repository_identity_mismatch' }
         $ancestry = Invoke-BaselineProcess 'git' @('--no-optional-locks','-C',$Root,'merge-base','--is-ancestor',$Anchor.commit,$head.stdout.Trim()) $Root
@@ -347,7 +364,9 @@ function Get-BaselineSource {
         if (Test-Path -LiteralPath $absolute -PathType Leaf) { $entry=Get-BaselineFile $absolute; @{path=$relative;sha256=$entry.sha256} }
         else { @{path=$relative;sha256=$null} }
     }
-    return @{head=$head.stdout.Trim();branch=$branch.stdout.Trim();remoteIdentity=$identity;dirty=$dirty;contentId=(Get-BaselineDigest @($files))}
+    $contentId = Get-BaselineDigest @($files)
+    if ($members.Count) { $contentId = Get-BaselineDigest @{ root=$contentId; members=$members } }
+    return @{head=$head.stdout.Trim();branch=$branch.stdout.Trim();remoteIdentity=$identity;dirty=$dirty;contentId=$contentId}
 }
 
 function Assert-BaselineDurablePath {

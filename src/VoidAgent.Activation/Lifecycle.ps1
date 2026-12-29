@@ -119,6 +119,7 @@ function Invoke-VoidAgentActivationLifecycle {
     }
     $governance = Get-ActivationPath (Join-Path $root '.governance')
     $removing = $Action -in 'delete','purge'
+    if ($removing) { Assert-VawNoRootMigration $root }
     if (!$removing -and ($selected['deleted'] -or $selected['deletionId'])) {
         throw "Activation '$id' was deleted or is being deleted."
     }
@@ -182,6 +183,7 @@ function Invoke-VoidAgentActivationLifecycle {
             throw 'The activation changed during the operation. Resolve it again before retrying.'
         }
         if ($removing) {
+            Assert-VawNoRootMigration $root
             $rules = @((Get-VoidAgentOwnerPolicy -RuntimeRoot $infrastructure -Path $root).effective)
             if ($current.type -ceq 'workspace') {
                 if ($current['memberPolicies']) {

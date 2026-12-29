@@ -7,6 +7,8 @@ param([string[]]$Root = @(), [switch]$FullInventory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $runtime = Split-Path -Parent $PSScriptRoot
+. (Join-Path $runtime 'src/VoidAgent.Composition/Transaction.ps1')
+. (Join-Path $runtime 'src/VoidAgent.Composition/Definition.ps1')
 . (Join-Path $runtime 'src/VoidAgent.Composition/Authority.ps1')
 . (Join-Path $runtime 'src/VoidAgent.Composition/FreshSources.ps1')
 $count = 0

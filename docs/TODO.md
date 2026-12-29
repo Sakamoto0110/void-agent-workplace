@@ -650,6 +650,28 @@ Preview an explicit adoption of the eight English documents. Preserve existing f
 **Child report:** none
 <!-- vaw:end -->
 
+<!-- vaw:block id="VAW-T33" -->
+## Transfer the integration history
+
+**Work ID:** VAW-T33
+
+**Parent:** [Portable workspace root](ROADMAP.md#portable-workspace-root)
+
+**Status:** active
+
+**Evidence:** [Root transition rehearsal](VALIDATIONS.md#root-transition-rehearsal) covers local preparation, isolation and recovery.
+
+Classify root Git explicitly. Produce standalone preparation files from the
+shared reader. Verify the exact committed tree, archive, membership, activation
+and recovery boundary before adopting a root. Keep member integration separate.
+
+**Acceptance:** Prove historical continuity, exact source reuse, private
+exclusions, safe recovery and independent worktree operation in the selected
+runtime. Check live routing separately from the isolated rehearsal.
+
+**Child report:** none
+<!-- vaw:end -->
+
 <!-- vaw:block id="VAW-T26" -->
 ## Trace investigations and validation
 

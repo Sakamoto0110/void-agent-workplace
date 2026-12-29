@@ -54,9 +54,15 @@ function Assert-CompositionRelative($Path) {
 
 function Get-CompositionOrder($Workplace, $Definition) {
     Assert-CompositionShape $Workplace @('schemaVersion','displayName','governance','id','members','platformVersion','profileRevision','revision')
-    Assert-CompositionShape $Definition @('schemaVersion','workplaceSha256','recipeSha256','sources','dependencies','packages')
-    foreach ($item in $Workplace,$Definition) {
-        if ($item.schemaVersion -isnot [long] -or $item.schemaVersion -ne 1) { throw 'Unsupported composition or workplace revision.' }
+    Assert-CompositionShape $Definition @('schemaVersion','workplaceSha256','recipeSha256','sources','dependencies','packages') @('layout')
+    if ($Workplace.schemaVersion -isnot [long] -or $Workplace.schemaVersion -ne 1 -or
+        $Definition.schemaVersion -isnot [long] -or $Definition.schemaVersion -notin 1,2) {
+        throw 'Unsupported composition or workplace revision.'
+    }
+    if ($Definition.schemaVersion -eq 2) {
+        Assert-CompositionName $Definition['layout'] '^workspace-root\z'
+    } elseif ($Definition.Contains('layout')) {
+        throw 'A legacy composition cannot declare a root layout.'
     }
     Assert-CompositionName $Workplace.id
     Assert-CompositionName $Workplace.displayName '^[\p{L}\d][\p{L}\d ._-]{0,95}\z'
@@ -93,6 +99,7 @@ function Get-CompositionOrder($Workplace, $Definition) {
         Assert-CompositionName $s.repository '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?/[\w-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*\.git\z'
         Assert-CompositionName $s.commit '^[0-9a-f]{40}\z'
         if ($s.id -cnotin $pending.Keys -or $s.folder -in 'Integration','SDKs','Worktrees','Evidence','artifacts' -or
+            ($Definition.schemaVersion -eq 2 -and $s.folder -in 'recipes','workplace.json','composition.json','README.md','Bootstrap.ps1') -or
             $folders.ContainsKey($s.folder) -or $origins.ContainsKey($s.repository) -or $s.id -in $folders.Values) {
             throw "Ambiguous repository owner or path for '$($s.id)'."
         }
@@ -144,7 +151,7 @@ function Assert-CompositionRecipe($Recipe, $Definition) {
     Assert-CompositionShape $Recipe @('schemaVersion','name','configurations','requiredFiles','managed','native') @('groups','baseline','catalogDigests','referenceProperties')
     if ($Recipe.schemaVersion -ne 1 -or $Recipe.managed -isnot [array] -or $Recipe.native -isnot [array]) { throw 'Invalid solution recipe.' }
     Assert-CompositionName $Recipe.name
-    $allowed = $Definition.sources.id
+    $allowed = @($Definition.sources.id)
     $uses = @{}
     foreach ($source in $Recipe.managed + $Recipe.native) {
         if ($source.member -cnotin $allowed) { throw 'Unknown solution member.' }
@@ -210,25 +217,83 @@ function Assert-CompositionRecipe($Recipe, $Definition) {
 
 function Assert-CompositionPublicText([string]$Text) {
     # Check common machine and credential markers in prose as well as data.
-    # The content review of the five files remains a separate decision.
+    # The content review of each portable file remains a separate decision.
     if ($Text -match '(?im)(?:\b[a-z]:[\\/]|\\\\[^\\\s]+\\|/(?:home|Users|private/var|mnt)/|https?://[^/\s]+@|-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:authorization:\s*bearer|password|api[_-]?key|access[_-]?token)\s*[:= ]\s*\S|\.governance/(?:state|databases|recovery|\.local)/|(?:^|[/\\])(?:bindings|activations)\.json\b)') {
         throw 'Private state or a machine-specific value was found in portable content.'
     }
+}
+
+function Get-CompositionIgnoreText {
+    (@('/*','!/.gitattributes','!/.gitignore','!/Bootstrap.ps1','!/README.md','!/composition.json',
+        '!/workplace.json','!/recipes/','/recipes/*','!/recipes/solution.json','') -join [char]10)
+}
+
+function Assert-CompositionGitEnvironment {
+    for ($i=0; $i -lt [int]$env:GIT_CONFIG_COUNT; $i++) {
+        if ([Environment]::GetEnvironmentVariable("GIT_CONFIG_KEY_$i") -notmatch '^(credential|http)\.') {
+            throw 'Conflicting injected Git configuration.'
+        }
+    }
+    foreach ($key in 'GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY',
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_CONFIG_PARAMETERS','GIT_TEMPLATE_DIR','GIT_SHALLOW_FILE',
+        'GIT_REPLACE_REF_BASE','GIT_NAMESPACE','GIT_PREFIX') {
+        if ([Environment]::GetEnvironmentVariable($key)) { throw "Conflicting Git context ($key)." }
+    }
+}
+
+function Get-CompositionRootIdentity([string]$Root) {
+    Assert-CompositionGitEnvironment
+    $rootPath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
+    $gitPath = Join-Path $rootPath '.git'
+    $identity = [ordered]@{}
+    foreach ($path in $rootPath,$gitPath) {
+        $lease = [VoidAgent.CompositionLease]::Open($path,$true,0)
+        if (!$lease) { throw 'Missing workspace or Git metadata directory.' }
+        try { $identity[$path] = $lease.Id } finally { $lease.Dispose() }
+    }
+    foreach ($name in 'HEAD','config','index') {
+        $file = Join-Path $gitPath $name
+        $stamp = Get-CompositionStamp $file
+        if ($stamp -eq 'absent') { throw "Missing workspace Git $name." }
+        # The index file's stat cache can be refreshed independently. Bind
+        # the staged Git entries below instead of its mutable file stamp.
+        if ($name -ne 'index') { $identity[$name] = $stamp }
+    }
+    $context = @(& git --no-optional-locks --no-lazy-fetch --no-replace-objects -C $rootPath rev-parse --show-toplevel --absolute-git-dir --path-format=absolute --git-common-dir)
+    if ($LASTEXITCODE -or $context.Count -ne 3 -or [IO.Path]::GetFullPath($context[0]) -ine $rootPath -or
+        [IO.Path]::GetFullPath($context[1]) -ine $gitPath -or [IO.Path]::GetFullPath($context[2]) -ine $gitPath) {
+        throw 'Expected independent root Git metadata.'
+    }
+    $identity
 }
 
 function Read-CompositionDefinition {
     param([string]$DefinitionRoot, [string]$Revision)
     Set-StrictMode -Version Latest
     Assert-CompositionName $Revision '^[a-f0-9]{40}\z'
-    $head = & git --no-optional-locks --no-lazy-fetch -C $DefinitionRoot rev-parse --verify HEAD
+    Assert-CompositionGitEnvironment
+    $head = & git --no-optional-locks --no-lazy-fetch --no-replace-objects -C $DefinitionRoot rev-parse --verify HEAD
     if ($LASTEXITCODE -or $head -cne $Revision) { throw 'The reviewed composition revision is not checked out.' }
     $expected = @('.gitattributes','README.md','composition.json','recipes/solution.json','workplace.json')
-    $tree = @(& git --no-optional-locks --no-lazy-fetch -C $DefinitionRoot ls-tree -r --full-tree $Revision)
-    if ($LASTEXITCODE -or $tree.Count -ne $expected.Count) { throw 'Unexpected composition Git tree.' }
+    $tree = @(& git --no-optional-locks --no-lazy-fetch --no-replace-objects -C $DefinitionRoot ls-tree -r --full-tree $Revision)
+    if ($LASTEXITCODE -or $tree.Count -notin 5,7) { throw 'Unexpected composition Git tree.' }
+    $identity = $null
+    if ($tree.Count -eq 7) {
+        $expected += '.gitignore','Bootstrap.ps1'
+        $identity = Get-CompositionRootIdentity $DefinitionRoot
+        $index = @(& git --no-optional-locks --no-lazy-fetch -C $DefinitionRoot ls-files --stage -v)
+        $wanted = @($tree -creplace '^100644 blob ([a-f0-9]{40})\t',('H 100644 $1 0' + [char]9))
+        if ($LASTEXITCODE -or $index.Count -ne $wanted.Count -or
+            ($index -join [char]10) -cne ($wanted -join [char]10)) {
+            throw 'Workspace root index differs from the approved tree.'
+        }
+        $identity.Index = Get-CompositionObjectDigest $index
+    }
     $contents = @{}
     $utf8 = [Text.UTF8Encoding]::new($false,$true)
     foreach ($item in $tree) {
-        if ($item -cnotmatch '^100644 blob ([a-f0-9]{40})\t(.+)\z' -or $Matches[2] -cnotin $expected) {
+        if ($item -cnotmatch '^100644 blob ([a-f0-9]{40})\t(.+)\z' -or $Matches[2] -cnotin $expected -or
+            $contents.ContainsKey($Matches[2])) {
             throw 'Unapproved file or link in composition tree.'
         }
         $name = $Matches[2]
@@ -236,9 +301,23 @@ function Read-CompositionDefinition {
         $lease = [VoidAgent.CompositionLease]::Open([IO.Path]::GetFullPath($name,$DefinitionRoot),$false,256KB)
         if (!$lease) { throw "Missing portable input '$name'." }
         try { $contents[$name] = $lease.ReadBytes() } finally { $lease.Dispose() }
-        $fileId = & git --no-optional-locks --no-lazy-fetch -C $DefinitionRoot hash-object --no-filters -- $name
-        if ($LASTEXITCODE -or $fileId -cne $object) { throw "Changed Git input '$name'." }
-        Assert-CompositionPublicText ($utf8.GetString($contents[$name]))
+        # Verify the leased bytes, without reopening the path or applying Git filters.
+        $hash = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA1)
+        try {
+            $hash.AppendData([Text.Encoding]::ASCII.GetBytes("blob $($contents[$name].Length)" + [char]0))
+            $hash.AppendData($contents[$name])
+            if ([Convert]::ToHexString($hash.GetHashAndReset()) -ine $object) { throw "Changed Git input '$name'." }
+        } finally { $hash.Dispose() }
+        if ($name -ceq 'Bootstrap.ps1') {
+            # The generic script itself contains private-path rejection rules.
+            # Compare its entire payload with the trusted runtime generator.
+            if (!(Get-Command Get-CompositionBootstrapBytes -CommandType Function -ErrorAction SilentlyContinue)) {
+                . (Join-Path $PSScriptRoot '../../scripts/composition/Bootstrap.ps1')
+            }
+            if ((Get-CompositionDigest $contents[$name]) -cne (Get-CompositionDigest (Get-CompositionBootstrapBytes))) {
+                throw 'Unrecognized workspace bootstrap.'
+            }
+        } else { Assert-CompositionPublicText ($utf8.GetString($contents[$name])) }
     }
     # Compare raw blobs in the archive to the files we will actually parse.
     $proc = [Diagnostics.Process]::new()
@@ -246,7 +325,7 @@ function Read-CompositionDefinition {
     $proc.StartInfo.WorkingDirectory = $DefinitionRoot
     $proc.StartInfo.UseShellExecute = $false
     $proc.StartInfo.RedirectStandardOutput = $true
-    foreach ($arg in '--no-lazy-fetch','archive','--format=zip',$Revision) { $proc.StartInfo.ArgumentList.Add($arg) }
+    foreach ($arg in '--no-replace-objects','--no-lazy-fetch','archive','--format=zip',$Revision) { $proc.StartInfo.ArgumentList.Add($arg) }
     $stream = [IO.MemoryStream]::new()
     $archive = $null
     try {
@@ -284,9 +363,20 @@ function Read-CompositionDefinition {
     $definition = Read-CompositionJson ($utf8.GetString($contents['composition.json']))
     $recipe = Read-CompositionJson ($utf8.GetString($contents['recipes/solution.json']))
     $order = @(Get-CompositionOrder $workplace $definition)
+    if (($definition.schemaVersion -eq 2) -ne ($tree.Count -eq 7)) { throw 'Composition tree and layout disagree.' }
+    if ($identity -and $utf8.GetString($contents['.gitignore']) -cne (Get-CompositionIgnoreText)) {
+        throw 'Workspace root ignore policy differs from the approved list.'
+    }
     Assert-CompositionRecipe $recipe $definition
     if ($definition.workplaceSha256 -cne $seen['workplace.json'] -or $definition.recipeSha256 -cne $seen['recipes/solution.json']) {
         throw 'Unreviewed workplace or recipe projection.'
     }
-    [pscustomobject]@{ Revision=$Revision; Workplace=$workplace; Definition=$definition; Order=$order; Recipe=$recipe; Files=$seen }
+    [pscustomobject]@{ Revision=$Revision; Workplace=$workplace; Definition=$definition; Order=$order; Recipe=$recipe; Files=$seen; Identity=$identity }
+}
+
+function Assert-CompositionSelection([string]$Root, $Selection) {
+    $current = Read-CompositionDefinition $Root $Selection.Revision
+    if ((Get-CompositionObjectDigest $current.Identity) -cne (Get-CompositionObjectDigest $Selection.Identity)) {
+        throw 'Workspace Git identity changed after review.'
+    }
 }

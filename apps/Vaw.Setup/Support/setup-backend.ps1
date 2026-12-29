@@ -408,8 +408,9 @@ try {
                 $layout = Invoke-Vaw 'Activate.ps1' @{Type='Workspace'; Root=$folder; ResolveOnly=$true}
                 if ($layout.status -ne 'resolved') { $layout; break }
                 $memberRoots = @($layout.members | ForEach-Object root)
+                $gitWorkspace = Test-Path -LiteralPath (Join-Path $folder '.git')
                 $layout.folders = @(Get-ChildItem -LiteralPath $folder -Directory | Where-Object {
-                    !$_.Name.StartsWith('.') -and $_.FullName -notin $memberRoots -and
+                    !$gitWorkspace -and !$_.Name.StartsWith('.') -and $_.FullName -notin $memberRoots -and
                         ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0
                 } | ForEach-Object FullName)
                 $layout.definitions = @(Get-ChildItem -LiteralPath (Join-Path $folder '.governance/workplaces') -Directory -ErrorAction SilentlyContinue |
@@ -436,6 +437,10 @@ try {
                 $layout
             } else {
                 $repo = Get-RepositoryRoot $folder
+                if ($repo -and (Get-Command Test-VawWorkspaceDeclaration -ErrorAction SilentlyContinue) -and
+                    (Test-VawWorkspaceDeclaration $repo)) {
+                    throw "Select Workspace and discover '$repo'. Its Git repository describes the workspace."
+                }
                 @{status=$(if ($repo) { 'repository' } else { 'git_required' }); root=$folder; repositoryRoot=$repo}
             }
         }

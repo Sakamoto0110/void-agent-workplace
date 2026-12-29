@@ -14,12 +14,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$standalone = $false
 $runtimePath = [IO.Path]::GetDirectoryName($PSScriptRoot)
 foreach ($part in 'Transaction','Definition','Authority','FreshSources','Requirements') {
     . (Join-Path $runtimePath "src/VoidAgent.Composition/$part.ps1")
 }
 . (Join-Path $PSScriptRoot 'composition/Solutions.ps1')
+. (Join-Path $PSScriptRoot 'composition/Bootstrap.ps1')
 
+# Shared workspace entry point
 function Get-WorkspaceDirectory([string]$Path) {
     if (!$IsWindows -or $Path -notmatch '^[A-Za-z]:[\\/].' -or $Path -match '(?:^|[\\/])\.\.?(?:[\\/]|$)') {
         throw 'Supply an absolute local Windows path.'
@@ -48,10 +51,14 @@ function Test-InstalledWorkplace([string]$Path) {
 
 function Get-WorkspaceReview($Context) {
     $inputSet = Read-CompositionDefinition $Context.Repo $Context.Revision
-    $sources = @(Get-CompositionSources -Root $Context.Root -Definition $inputSet.Definition)
+    if (($inputSet.Definition.schemaVersion -eq 2) -ne ($Context.Root -ieq $Context.Repo)) {
+        throw 'The composition does not match this workspace layout.'
+    }
+    $sources = @(Get-CompositionSources -Root $Context.Root -Definition $inputSet.Definition -Revision $Context.Revision)
     $memberRoots = Get-CompositionMemberMap $inputSet $sources $Context.Mode
     $fingerprint = 'unregistered'
     if (Test-InstalledWorkplace $Context.Root) {
+        if ($standalone) { throw 'Use the installed VAW runtime to prepare this workspace.' }
         $installed = Get-CompositionAuthority -Root $Context.Root -RuntimeRoot $Context.Runtime
         $null = Get-CompositionMemberMap $inputSet $installed.Members $Context.Mode
         $activeFile = [IO.Path]::GetFullPath(".governance/workplaces/$($inputSet.Workplace.id)/workplace.json",$Context.Root)
@@ -85,7 +92,7 @@ function Get-WorkspaceReview($Context) {
         if ($member.Commit -cne $pin.commit -or $member.Dirty) { $member.Id }
     })
     $observation = [ordered]@{
-        Context=$Context; Authority=$fingerprint; Sources=$sources; Packages=$packages
+        Context=$Context; RootIdentity=$inputSet.Identity; Authority=$fingerprint; Sources=$sources; Packages=$packages
         Inputs=$solution.Inputs; Tools=$solution.Tools; Outputs=$digests
     }
     [pscustomobject]@{
@@ -96,26 +103,38 @@ function Get-WorkspaceReview($Context) {
 }
 
 $Root = Get-WorkspaceDirectory $Root
+Assert-CompositionGitEnvironment
+if ($standalone -and $Action -ne 'inspect' -and (Test-InstalledWorkplace $Root)) {
+    throw 'This workspace has a private installation. Run the operation through VAW.'
+}
 if ($Action -eq 'restore') {
     if (!$OperationId) { throw 'Specify the exact composition OperationId to restore.' }
     return Undo-CompositionWrite -Root $Root -OperationId $OperationId
 }
+if (!$DefinitionRoot) { $DefinitionRoot = $Root }
 $DefinitionRoot = Get-WorkspaceDirectory $DefinitionRoot
-if ($Root -ieq $DefinitionRoot -or [IO.Path]::GetDirectoryName($Root) -ine [IO.Path]::GetDirectoryName($DefinitionRoot)) {
-    throw 'Keep the independent definition repository beside the workspace root.'
-}
-foreach ($key in 'GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_CONFIG_PARAMETERS','GIT_TEMPLATE_DIR') {
-    if ([Environment]::GetEnvironmentVariable($key)) { throw "Conflicting Git context ($key)." }
+if ($Root -ine $DefinitionRoot -and [IO.Path]::GetDirectoryName($Root) -ine [IO.Path]::GetDirectoryName($DefinitionRoot)) {
+    throw 'Use the workspace Git root or a legacy sibling definition.'
 }
 if ($Action -in 'inspect','acquire') {
+    if (!$Revision -and $Action -eq 'inspect') { $Revision = (Get-CompositionGitState $DefinitionRoot).Commit }
     $definition = Read-CompositionDefinition $DefinitionRoot $Revision
+    if (($definition.Definition.schemaVersion -eq 2) -ne ($Root -ieq $DefinitionRoot)) {
+        throw 'The composition does not match this workspace layout.'
+    }
     if ($Action -eq 'acquire' -and ((Test-InstalledWorkplace $Root) -or !$SourceBytes)) {
         throw 'Acquisition needs an unregistered destination and a separate nonzero SourceBytes budget.'
     }
-    $members = @(Get-CompositionSources -Root $Root -Definition $definition.Definition -Acquire:($Action -eq 'acquire') -RequireClean:($Mode -eq 'qualified') -MaxBytes $SourceBytes)
-    $null = Get-CompositionMemberMap $definition $members $Mode
-    return [pscustomobject]@{ State='inspected'; Revision=$Revision; Members=$members; Order=$definition.Order; Files=$definition.Files }
+    $showMissing = $Action -eq 'inspect' -and $definition.Definition.schemaVersion -eq 2
+    $members = @(Get-CompositionSources -Root $Root -Definition $definition.Definition -Acquire:($Action -eq 'acquire') -RequireClean:($Mode -eq 'qualified') -MaxBytes $SourceBytes -Revision $Revision -ReportMissing:$showMissing)
+    $missing = @($members | Where-Object { !$_.Commit } | ForEach-Object { $_.Id })
+    if (!$missing.Count) { $null = Get-CompositionMemberMap $definition $members $Mode }
+    $state = if ($missing.Count) { 'missing_sources' } else { 'inspected' }
+    return [pscustomobject]@{
+        State=$state; Revision=$Revision; Members=$members; Missing=$missing; Order=$definition.Order
+        Pins=$definition.Definition.sources; Packages=$definition.Definition.packages
+        Files=$definition.Files; SourceByteBudget=$SourceBytes
+    }
 }
 
 $reviewContext = [ordered]@{

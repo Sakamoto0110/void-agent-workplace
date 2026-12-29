@@ -35,12 +35,12 @@ documentation links is normal and must not block the build.
 
 ## Repository boundary
 
-Prefer an independent integration repository beside the materialized workspace.
-The current [discovery implementation](../src/VoidAgent.Workplace/VoidAgent.Workplace.psm1)
-rejects Git at the workspace root. A fifth immediate child with Git is an
-unexpected member. The reserved governance directory is excluded from discovery
-but contains private state and is subject to permanent uninstall. Neither an
-ignore file nor a private remote makes that directory portable.
+The original five-file layout used a separate repository beside the workspace.
+The [root migration](../contracts/binding/workspace-composition.md#root-migration)
+continues that history at the workspace root. Discovery accepts only a verified
+integration declaration there. An unexpected Git child still blocks discovery.
+Private governance remains outside the integration index and can be removed by
+permanent uninstall. Keep its historical repositories private.
 
 Distribute only generic contracts, templates, validators and preparation
 scripts from VAW. The product owner decides which authored integration files

@@ -164,6 +164,13 @@ function Register-VoidAgentLocalActivation {
         throw 'A local profile binding requires a project, profile ID, and revision.'
     }
     $root = Get-ActivationPath $Root
+    if ($type -ceq 'project' -and (Test-VawWorkspaceDeclaration $root)) {
+        throw 'Select Workspace for a portable workspace definition.'
+    }
+    if ($type -ceq 'workspace' -and (Test-Path -LiteralPath (Join-Path $root '.git'))) {
+        Import-Module (Join-Path $PSScriptRoot '../VoidAgent.Workplace/VoidAgent.Workplace.psm1') -Scope Local
+        Assert-VoidAgentWorkspaceRoot -Root $root
+    }
     $vaw = Get-ActivationPath $InfrastructureRoot
     Assert-VawWritableGeneration $vaw
     $indexDirectory = Get-ActivationPath (Get-VawStateDirectory $vaw Registry)
@@ -175,6 +182,8 @@ function Register-VoidAgentLocalActivation {
     Protect-ActivationFiles $indexDirectory @($indexPath,$indexLock)
     $indexLease = [IO.File]::Open($indexLock,'OpenOrCreate','ReadWrite','None')
     try {
+        Assert-VawNoRootMigration $root
+        if ($type -ceq 'project') { Assert-VawNoRootMigration ([IO.Path]::GetDirectoryName($root)) }
         $index = Read-ActivationIndex $indexPath
         if (!$Id) {
             $existing = @($index.activations.Keys | Where-Object {

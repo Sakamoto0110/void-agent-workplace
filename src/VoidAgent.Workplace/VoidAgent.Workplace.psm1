@@ -9,6 +9,7 @@ Import-Module (Join-Path $PSScriptRoot '..\VoidAgent.Filesystem\VoidAgent.Filesy
 
 $script:infrastructureRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $script:governanceDirectoryName = '.governance'
+. (Join-Path $PSScriptRoot 'Root.ps1')
 $script:pathComparison = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
     [StringComparison]::OrdinalIgnoreCase
 } else { [StringComparison]::Ordinal }
@@ -169,7 +170,7 @@ function Get-VoidAgentWorkplaceProfileAlignment {
 }
 
 function Get-VoidAgentWorkplaceRepositories {
-    param([Parameter(Mandatory = $true)][string]$WorkplacePath)
+    param([Parameter(Mandatory = $true)][string]$WorkplacePath, [ref]$Declaration)
 
     # A folder that could not be listed must not read as having no repositories.
     $ErrorActionPreference = 'Stop'
@@ -177,14 +178,29 @@ function Get-VoidAgentWorkplaceRepositories {
     if (-not (Test-Path -LiteralPath $root -PathType Container)) {
         throw "Workplace folder '$root' does not exist."
     }
+    $manifest = $null
     if (Test-Path -LiteralPath (Join-Path $root '.git')) {
-        throw "Workplace folder '$root' is itself a Git repository. Use a project binding for it."
+        $manifest = Get-VoidAgentWorkspaceRootRecord $root
+    } elseif ((Test-Path -LiteralPath (Join-Path $root 'composition.json')) -and
+        (Test-Path -LiteralPath (Join-Path $root 'workplace.json'))) {
+        throw 'The declared workspace is missing its root Git repository.'
     }
+    if ($Declaration) { $Declaration.Value = $manifest }
 
     return @(foreach ($child in @(Get-ChildItem -LiteralPath $root -Directory -Force | Sort-Object Name)) {
         if ($child.Name.Equals($script:governanceDirectoryName, $script:pathComparison)) { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $child.FullName '.git'))) { continue }
-        $repository = [pscustomobject]@{ Name = $child.Name; Root = $child.FullName; Remotes = @(); Error = $null }
+        if ($manifest) {
+            $source = @($manifest.sources | Where-Object folder -CEQ $child.Name)
+            if ($source.Count -ne 1 -or ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                !(Test-Path -LiteralPath (Join-Path $child.FullName '.git') -PathType Container) -or
+                ([IO.File]::GetAttributes((Join-Path $child.FullName '.git')) -band [IO.FileAttributes]::ReparsePoint) -or
+                ([IO.File]::GetAttributes((Join-Path $child.FullName '.git/config')) -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Unexpected or linked workspace member '$($child.Name)'."
+            }
+        }
+        $repository = [pscustomobject]@{ Name = $child.Name; Root = $child.FullName; Remotes = @(); Error = $null
+            DeclaredId = if ($manifest) { $source[0].id } }
         try {
             # A broken .git would otherwise resolve to an enclosing repository and adopt its identity.
             $relativeToTop = @(& git -C $child.FullName rev-parse --show-cdup 2>$null)
@@ -192,6 +208,13 @@ function Get-VoidAgentWorkplaceRepositories {
                 throw "Folder '$($child.FullName)' contains .git but is not a repository root."
             }
             $context = Get-VoidAgentRepositoryContext -RepositoryPath $child.FullName
+            if ($manifest) {
+                $urls = @(& git --no-optional-locks --no-lazy-fetch -C $child.FullName remote get-url --all origin 2>$null)
+                if ($LASTEXITCODE -or $urls.Count -ne 1 -or !$context.Root.Equals($child.FullName,$script:pathComparison) -or
+                    ($urls[0] -creplace '\.git$','') -cne ($source[0].repository -creplace '\.git$','')) {
+                    throw "The checkout for '$($child.Name)' differs from the declared owner."
+                }
+            }
             $repository.Root = $context.Root
             $repository.Remotes = @($context.Remotes)
         }
@@ -287,6 +310,7 @@ function Get-VoidAgentWorkplaceMembershipFindings {
     foreach ($member in @($Members | Where-Object { $null -ne $_.Record })) {
         $accepted = @($member.Record.Value.acceptedRemoteIdentities)
         $candidates = @(foreach ($repository in @($Repositories)) {
+            if ($repository.DeclaredId -and $repository.DeclaredId -cne $member.ProfileId) { continue }
             $remote = @($repository.Remotes | Where-Object { $_.Name -ceq $member.RemoteName -and $accepted -ccontains $_.Identity })
             if ($remote.Count -eq 1) {
                 [pscustomobject]@{ Repository = $repository; Identity = [string]$remote[0].Identity }
@@ -457,7 +481,8 @@ function Resolve-VoidAgentWorkplaceBinding {
         [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
     )
 
-    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath)
+    $manifest = $null
+    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath -Declaration ([ref]$manifest))
     $present = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($repository in @($repositories)) {
         foreach ($remote in @($repository.Remotes)) { [void]$present.Add("$($remote.Name)`n$($remote.Identity)") }
@@ -487,6 +512,9 @@ function Resolve-VoidAgentWorkplaceBinding {
     $entry = $selected[0]
 
     $definitionRecord = Read-VoidAgentWorkplaceDefinition -WorkplacesPath $WorkplacesPath -WorkplaceId ([string]$entry.workplaceId)
+    if ($manifest -and $manifest.workplaceSha256 -cne $definitionRecord.Sha256) {
+        throw 'The active workplace projection differs from the committed workspace declaration.'
+    }
     $definition = $definitionRecord.Value
     if ([string]$definition.revision -cne [string]$entry.workplaceRevision) {
         return [pscustomobject]@{
@@ -594,6 +622,7 @@ function Resolve-VoidAgentWorkplaceBinding {
 function Get-VoidAgentWorkplaceRegistrationCheck {
     param(
         [Parameter(Mandatory = $true)]$Definition,
+        [string]$DefinitionSha256,
         [Parameter(Mandatory = $true)][string]$WorkplacePath,
         [Parameter(Mandatory = $true)][string]$BindingsPath,
         [Parameter(Mandatory = $true)][string]$ProfilesPath,
@@ -602,7 +631,11 @@ function Get-VoidAgentWorkplaceRegistrationCheck {
         [Parameter(Mandatory = $true)][string]$CompatibilityScope
     )
 
-    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath)
+    $manifest = $null
+    $repositories = @(Get-VoidAgentWorkplaceRepositories -WorkplacePath $WorkplacePath -Declaration ([ref]$manifest))
+    if ($manifest -and $manifest.workplaceSha256 -cne $DefinitionSha256) {
+        throw 'Review the Git workspace declaration and its installed projection before changing membership.'
+    }
     $alignment = Get-VoidAgentWorkplaceProfileAlignment -Definition $Definition -ProfilesPath $ProfilesPath `
         -PlatformVersion (Get-VoidAgentRuntimePlatformVersion)
     $members = $alignment.Members
@@ -717,12 +750,13 @@ function Register-VoidAgentWorkplaceBinding {
         [ValidateSet('All', 'Common')][string]$CompatibilityScope = 'All'
     )
 
-    $definition = (Read-VoidAgentWorkplaceDefinition -WorkplacesPath $WorkplacesPath -WorkplaceId $WorkplaceId).Value
+    $record = Read-VoidAgentWorkplaceDefinition -WorkplacesPath $WorkplacesPath -WorkplaceId $WorkplaceId
+    $definition = $record.Value
     if ([string]$definition.revision -cne $WorkplaceRevision) {
         throw "Workplace '$WorkplaceId' revision is '$($definition.revision)', not requested revision '$WorkplaceRevision'."
     }
     $check = Get-VoidAgentWorkplaceRegistrationCheck -Definition $definition -WorkplacePath $WorkplacePath `
-        -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -PackageRoot $PackageRoot -Force:$Force `
+        -BindingsPath $BindingsPath -ProfilesPath $ProfilesPath -PackageRoot $PackageRoot -Force:$Force -DefinitionSha256 $record.Sha256 `
         -CompatibilityScope $CompatibilityScope
     if (@($check.Findings).Count -gt 0) {
         return [pscustomobject]@{
@@ -940,6 +974,7 @@ function Get-VoidAgentWorkplacePackagePlan {
 }
 
 Export-ModuleMember -Function @(
+    'Assert-VoidAgentWorkspaceRoot',
     'Add-VoidAgentWorkplaceMember',
     'Get-VoidAgentWorkplacePackagePlan',
     'Register-VoidAgentWorkplaceBinding',

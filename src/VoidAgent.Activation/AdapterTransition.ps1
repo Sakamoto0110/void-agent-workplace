@@ -633,6 +633,7 @@ function Invoke-VoidAgentWorkspaceAdapterUpdate {
             }
             Add-AdapterLock $leases (Join-Path $target.root '.governance/state/activation.lock')
             Add-AdapterLock $leases (Join-Path $target.root '.governance/state/project-setup.lock')
+            Assert-VawNoRootMigration $target.root
         }
         $journal=Get-AdapterJournal $context.journal
         if ($journal.status -cin 'applying','rolling_back' -and $Mode -ne 'Recover') {

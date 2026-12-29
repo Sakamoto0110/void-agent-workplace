@@ -161,11 +161,29 @@ function Open-CompositionSession([string]$Root, [string]$OperationId) {
             $ancestor = [IO.Path]::Combine($ancestor, $part)
             $session.RootId = Get-CompositionDirectory $session $ancestor -Required
         }
-        if (Test-Path -LiteralPath "$Root\.git" -ErrorAction Stop) { throw 'A workspace root cannot be a Git checkout.' }
         $created = $false
         $mutex = [Threading.Mutex]::new($true, "Global\VAW-Composition-$($session.RootId)", [ref]$created)
         if (!$created) { $mutex.Dispose(); throw 'Another composition transaction is active.' }
         $session.Mutex = $mutex
+        if (Test-Path -LiteralPath "$Root\.governance\state\root-migration\pending.json" -ErrorAction Stop) {
+            throw 'Resolve the pending workspace root migration before using composition operations.'
+        }
+        if (Test-Path -LiteralPath "$Root\.git" -ErrorAction Stop) {
+            if (!(Get-Command Read-CompositionDefinition -CommandType Function -ErrorAction SilentlyContinue)) {
+                . (Join-Path $PSScriptRoot 'Definition.ps1')
+            }
+            foreach ($part in $session.Pins.Keys) {
+                if ($part -ine $Root -and (Test-Path -LiteralPath (Join-Path $part '.git'))) {
+                    throw 'Workspace is inside another Git checkout.'
+                }
+            }
+            $null = Get-CompositionDirectory $session "$Root\.git" -Required
+            Assert-CompositionGitEnvironment
+            $head = & git --no-optional-locks --no-lazy-fetch -C $Root rev-parse --verify HEAD
+            if ($LASTEXITCODE -or (Read-CompositionDefinition $Root $head).Definition.schemaVersion -ne 2) {
+                throw 'A Git checkout requires a verified workspace root definition.'
+            }
+        }
         $session.Journal = [IO.Path]::Combine($session.Store, $session.OperationId)
         $session.Staging = [IO.Path]::Combine($session.Store, "staging-$($session.OperationId)")
         return $session

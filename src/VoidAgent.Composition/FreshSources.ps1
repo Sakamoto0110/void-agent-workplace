@@ -128,11 +128,16 @@ function Get-CompositionSources {
         [Parameter(Mandatory)][Collections.IDictionary]$Definition,
         [switch]$Acquire,
         [switch]$RequireClean,
+        [string]$Revision,
+        [switch]$ReportMissing,
         [long]$MaxBytes = 4GB
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
-    . (Join-Path $PSScriptRoot 'Authority.ps1')
+    if (!(Get-Command Get-CompositionGitState -CommandType Function -ErrorAction SilentlyContinue)) {
+        . (Join-Path $PSScriptRoot 'Authority.ps1')
+    }
+    if ($ReportMissing -and $Acquire) { throw 'Inspection cannot acquire sources.' }
     if (![IO.Path]::IsPathFullyQualified($Root) -or $Root -match '^[\\/]{2}' -or $MaxBytes -lt 0) {
         throw 'Expected a local absolute workspace root and a nonnegative byte budget.'
     }
@@ -141,9 +146,28 @@ function Get-CompositionSources {
         if ([Environment]::GetEnvironmentVariable($key)) { throw "Conflicting Git context ($key)." }
     }
     $Root = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
+    $rootGit = Test-Path -LiteralPath (Join-Path $Root '.git')
     for ($part=$Root; $part; $part=[IO.Path]::GetDirectoryName($part)) {
         if (([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) -or
-            (Test-Path -LiteralPath (Join-Path $part '.git'))) { throw 'Linked or Git-owned workspace root.' }
+            ($part -ine $Root -and (Test-Path -LiteralPath (Join-Path $part '.git')))) { throw 'Linked or Git-owned workspace root.' }
+    }
+    if ($rootGit) {
+        if (!(Test-Path -LiteralPath (Join-Path $Root 'composition.json') -PathType Leaf)) {
+            throw 'Linked or Git-owned workspace root.'
+        }
+        if (!$Revision) {
+            if ($Acquire) { throw 'Acquisition requires the reviewed root revision.' }
+            $Revision = (Get-CompositionGitState $Root).Commit
+        }
+        $approved = Read-CompositionDefinition $Root $Revision
+        if ($approved.Definition.schemaVersion -ne 2 -or
+            ($Definition.Contains('schemaVersion') -and
+             (Get-CompositionObjectDigest $Definition) -cne (Get-CompositionObjectDigest $approved.Definition))) {
+            throw 'Git-owned workspace root must match its reviewed composition.'
+        }
+        if ($Acquire -and !$Definition.Contains('schemaVersion')) { throw 'Acquisition needs the complete reviewed definition.' }
+    } elseif ($Definition['schemaVersion'] -eq 2) {
+        throw 'Missing workspace root Git metadata.'
     }
     $sources = @($Definition.sources)
     if (!$sources.Count -or $sources.Count -gt 256) { throw 'Invalid number of source definitions.' }
@@ -156,6 +180,7 @@ function Get-CompositionSources {
             $source.id -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\z' -or
             $source.folder -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_.-]{0,119}(?<!\.)\z' -or
             $source.folder -in 'Integration','SDKs','Worktrees','Evidence','artifacts' -or
+            ($rootGit -and $source.folder -in 'recipes','workplace.json','composition.json','README.md','Bootstrap.ps1') -or
             $source.folder -match '^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)' -or
             $source.repository -cnotmatch '\Ahttps://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?/[\w-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*\.git\z' -or
             $source.commit -cnotmatch '\A[0-9a-f]{40}\z') {
@@ -185,10 +210,23 @@ function Get-CompositionSources {
         if ($Acquire -and $checkout.Commit -cne $source.commit) { throw "An existing commit differs for '$($source.id)'." }
         $existing[$source.id] = $checkout
     })
-    if (!$missing.Count) { foreach ($source in $sources) { $existing[$source.id] }; return }
+    if ($ReportMissing -or !$missing.Count) {
+        foreach ($source in $sources) {
+            if ($existing.ContainsKey($source.id)) { $existing[$source.id] }
+            else {
+                [pscustomobject]@{
+                    Id=$source.id; Folder=$source.folder; Root=(Join-Path $Root $source.folder)
+                    Remote=$source.repository; Commit=$null; Dirty=$false
+                }
+            }
+        }
+        return
+    }
     if (!$Acquire) { throw "Missing source members: $($missing.id -join ', ')." }
     if (!$IsWindows) { throw 'Acquiring missing members requires Windows directory leases.' }
-    . (Join-Path $PSScriptRoot 'Transaction.ps1')
+    if (!(Get-Command Open-CompositionSession -CommandType Function -ErrorAction SilentlyContinue)) {
+        . (Join-Path $PSScriptRoot 'Transaction.ps1')
+    }
     $session = Open-CompositionSession $Root ([guid]::NewGuid().ToString('D'))
     try {
         Assert-CompositionStoreReady $session
@@ -204,6 +242,7 @@ function Get-CompositionSources {
             $limit = [Math]::Min($MaxBytes, ($available - 64MB))
             if ($limit -lt 1MB) { throw 'Insufficient source budget or free space.' }
             if (Test-Path -LiteralPath $target) { throw 'An acquisition destination appeared.' }
+            if ($rootGit) { Assert-CompositionSelection $Root $approved }
             $stage = Join-Path $local ('composition-source-' + [guid]::NewGuid().ToString('N'))
             [VoidAgent.CompositionLease]::CreateDirectory($stage)
             try {
@@ -211,10 +250,11 @@ function Get-CompositionSources {
                 if (!$lease) { throw 'Missing stage.' }
                 try { $MaxBytes -= New-CompositionSourceStage $stage $source $limit }
                 finally { $lease.Dispose() }
+                if ($rootGit) { Assert-CompositionSelection $Root $approved }
                 [IO.Directory]::Move($stage,$target)
             } catch { throw "Source acquisition stopped at '$stage'. $($_.Exception.Message)" }
         }
-        $checked = @(Get-CompositionSources -Root $Root -Definition $Definition -RequireClean:$RequireClean)
+        $checked = @(Get-CompositionSources -Root $Root -Definition $Definition -RequireClean:$RequireClean -Revision $Revision)
         foreach ($item in $checked) {
             if ($item.Commit -cne $folders[$item.Folder].commit) { throw 'Source changed during acquisition.' }
         }

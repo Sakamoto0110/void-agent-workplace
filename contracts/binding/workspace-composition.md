@@ -1,6 +1,6 @@
 # Workspace composition
 
-Contract ID `void.workspace-composition/1` · [Plan](../../docs/workspace-composition-plan.md) · [Command](../../scripts/workspace-composition.ps1)
+Contract IDs `void.workspace-composition/2` and legacy `void.workspace-composition/1` · [Plan](../../docs/workspace-composition-plan.md) · [Command](../../scripts/workspace-composition.ps1)
 
 A composition restores **how to open independent sources together**. An
 installation supplies governance. A [baseline](../../docs/baseline.md)
@@ -10,15 +10,18 @@ of those decisions.
 
 ## Who owns each input
 
-Keep an independent definition repository beside the non-Git workspace
-directory. Each member keeps its Git root, history, branches and remotes.
-A standalone checkout with the same name cannot join by name. A fifth Git
-child changes [discovery](workplace-binding-contract.md). Keep the definition
-outside the workspace, outside every member and outside the private governance
-repository.
+Version 2 keeps the integration history at the root of the workspace.
+Each product retains its own Git directory, branches and remotes. Root Git
+has no product permissions. A v2 declaration requires `schemaVersion: 2`
+and `layout: "workspace-root"` in composition.json. The sole membership
+file is still workplace.json. A legacy v1 definition remains in a separate
+repository beside a non-Git workspace until explicitly converted.
 
-Start with an empty Git index. Review the content and provenance of each
-file. A v1 tree contains exactly five regular files. Each file is at most
+Review content and provenance before publishing. A v1 tree contains exactly
+five regular files. Version 2 adds exactly the generated `.gitignore` and
+`Bootstrap.ps1`. The ignore list excludes all other paths by default,
+including private governance, independent member sources, worktrees and
+build outputs. Check each member's own exclusions separately. Each file is at most
 256 KiB. Verify the actual tree and ZIP against the checked-out bytes, including
 the readme and attributes. Never copy an installation or depend on its
 `.git/info/exclude`. A local commit alone does not make a revision available
@@ -47,7 +50,7 @@ The reader checks the selected tree and archive. It cannot approve the
 meaning of prose, the trustworthiness of a remote or the contents of older
 commits.
 
-## Version 1 fields
+## Definition fields
 
 The [definition reader](../../src/VoidAgent.Composition/Definition.ps1)
 implements the field checks. Write JSON in UTF-8 without a byte order mark.
@@ -55,7 +58,8 @@ Use forward slashes in relative paths. Compute lowercase SHA-256 on the
 actual bytes. Review and commit changes to a recipe or projection together
 with the corresponding digest.
 
-- `schemaVersion` is the integer 1. `workplaceSha256` and `recipeSha256`
+- `schemaVersion` is the integer 1 or 2. Only version 2 declares the root layout.
+  `workplaceSha256` and `recipeSha256`
   bind the reviewed declaration and solution recipe.
 - `sources[]` resolves every member exactly once with `id` equal to its
   profile key, a single `folder`, a credential-free HTTPS Git
@@ -87,6 +91,15 @@ reads supported CMake forms and direct MSBuild project references. It does
 not evaluate a complete native build or a restore graph.
 
 ## Use the existing checkouts or provision a new machine
+
+For v2 clone the workspace repository directly into its final directory.
+Review the root revision and script first. On a clean machine run
+`./Bootstrap.ps1` to inspect the selection without an installed VAW. Supply
+the reviewed revision and explicit acquisition budget to fetch missing
+members. Use the script's preview, prepare and verify actions as below.
+Provision SDKs independently. A bootstrap cannot install the VAW, recover
+private state or publish a product. For installed workspaces use the VAW
+command with the same path for both roots.
 
 Use PowerShell 7.5+ on Windows, Git, Visual Studio 2026 with x64 C++,
 MSBuild and CMake 4.2+, Python 3 and the .NET SDK required by the members.
@@ -145,6 +158,53 @@ Before compilation, [register the build and its seed](../cleanup/build-artifacts
 and set `CompositionBuildRoot` to its existing absolute output directory.
 The generated native wrappers check that location. They cannot grant or
 verify the producer's authorization.
+
+## Root migration
+
+Use [workspace-root.ps1](../../scripts/workspace-root.ps1) on a quiescent,
+installed Windows workspace with an existing state directory. First qualify a
+compatible runtime and update all adapters through the supported transition.
+Keep the sibling repository on its reviewed main commit, with a clean index,
+full history and no shared object store or other checkout. Protect the
+original until recovery and acceptance are complete.
+
+```powershell
+$move = './scripts/workspace-root.ps1'
+$inspection = & $move -Action inspect -Root $workspace
+# Compare the reported commit, refs and file set with the reviewed source.
+$draft = & $move -Action stage -Root $workspace -SourceRevision $approvedSource
+$draft | Format-List
+$request = @{
+    Root = $workspace
+    OperationId = $draft.OperationId
+    PlanId = $draft.PlanId
+}
+# Only after reviewing this exact migration
+& $move -Action apply @request
+& $move -Action verify @request
+& $move -Action audit -Root $workspace
+```
+
+Staging writes private recovery data, a complete local Git bundle and an
+independent candidate below `.governance/state/root-migration/`. The new
+commit descends directly from the original main. The source repository stays
+intact. Apply revalidates the preview and installs the approved entries by
+no-overwrite moves, with Git metadata last. Run the ordinary qualified
+composition verification, binding and installation checks again afterwards.
+
+If interrupted, stop other writers. Read the pending record and the original
+review. Run `& $move -Action recover @request` with the same two IDs.
+Recovery withdraws only owned entries into the private candidate. A changed
+file, foreign addition to the recipes directory or advanced Git ref requires
+review. Do not use this operation to revert product changes. Once the
+workspace is accepted and the original sibling is retired, preserve later
+history by making forward changes. Source retirement requires its own
+decision. No operation here publishes a ref.
+
+Audit is a local structural check of the conversion, including local
+branches and tags, current index, reachable trees, approved generator
+bytes and selected archive. Review the actual destination, outgoing refs,
+authorship, history and data policy separately before any publication.
 
 ## Recovery
 
