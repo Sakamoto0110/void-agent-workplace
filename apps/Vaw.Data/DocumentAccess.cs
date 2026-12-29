@@ -29,10 +29,11 @@ internal static class DocumentAccess
         if (schema != "3" || store?.Owner == null)
             throw new InvalidDataException("Documentation requires a local project or workspace instance.");
 
+        var roster = store.DocumentRoster(tx);
         foreach (var scope in selected)
         {
-            string? root = db.Value("""
-                SELECT root FROM document_scopes WHERE scope COLLATE BINARY=$p0 AND repository=$p1
+            string? root = db.Value($"""
+                SELECT root FROM {roster} WHERE scope COLLATE BINARY=$p0 AND repository=$p1
                 """, tx, scope.Id, scope.Repository);
             if (root == null || !Path.IsPathFullyQualified(scope.Root) ||
                 !string.Equals(root, Path.TrimEndingDirectorySeparator(Path.GetFullPath(scope.Root)),

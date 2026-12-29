@@ -52,13 +52,21 @@ public static partial class DocumentIndex
         """;
 
     public static IndexReport Refresh(DataStore store, IReadOnlyList<SearchScope> authorized,
-        bool full = false, CancellationToken token = default)
+        bool full = false, CancellationToken token = default) =>
+        RefreshCore(store, authorized, full, token, false);
+
+    public static IndexReport EnrollWorkspace(DataStore store, IReadOnlyList<SearchScope> authorized,
+        CancellationToken token = default) => RefreshCore(store, authorized, false, token, true);
+
+    private static IndexReport RefreshCore(DataStore store, IReadOnlyList<SearchScope> authorized,
+        bool full, CancellationToken token, bool enroll)
     {
         List<string> notices = [];
         IndexReport? result = null;
         store.UpdateIndex((writer, tx) =>
         {
             var db = writer.Db;
+            if (enroll) store.EnrollDocuments(tx, authorized);
             var selected = DocumentAccess.Check(db, tx, authorized, store);
             db.Exec(Schema, tx);
             var old = InventoryRows(db, tx).ToArray();
@@ -66,6 +74,8 @@ public static partial class DocumentIndex
             // every byte range moves. Old projections lack these pins entirely.
             var raw = BlockPins(db, tx);
             var pending = Material.Collect(selected, notices, token, out int sourceReads, retainMarkdown: true);
+            if (enroll && (notices.Count != 0 || pending.Count != selected.Sum(s => s.Sources.Length)))
+                throw new InvalidDataException("Cannot enroll an incomplete workspace pack.");
             int documents = pending.Count, removed = 0, repinned = 0;
             foreach (var (id, pin, previous) in old)
             {

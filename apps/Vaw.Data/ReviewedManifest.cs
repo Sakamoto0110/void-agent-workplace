@@ -17,7 +17,7 @@ public static class ReviewedManifest
     public static SearchScope[] Load(InstanceDefinition definition, string reviewFolder)
     {
         var spec = definition.Checked();
-        if (spec.Kind == "global" || spec.Scopes.Length == 0)
+        if (spec.Kind == "global" || spec.DocumentRoots.Length == 0)
             throw new InvalidDataException("A document review requires a local installation with registered scopes.");
         string folder = RecoveryFiles.Folder(reviewFolder);
         // The review also contains inventory and rehearsal measurements. Consume
@@ -25,11 +25,11 @@ public static class ReviewedManifest
         var options = new JsonSerializerOptions(SearchScope.Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
         var review = JsonSerializer.Deserialize<Review>(SearchScope.ReadBytes(folder, "review.json"), options)
             ?? throw new InvalidDataException("Missing document review.");
-        if (review.Installation != spec.Id || review.Scopes.Length != spec.Scopes.Length ||
+        if (review.Installation != spec.Id || review.Scopes.Length != spec.DocumentRoots.Length ||
             review.Pins.Any(p => p == null || !p.Matches))
             throw new InvalidDataException("The review does not cover the current installation and its catalog pins.");
 
-        var bindings = spec.Scopes.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        var bindings = spec.DocumentRoots.ToDictionary(s => s.Id, StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<SearchScope>();
         foreach (var item in review.Scopes)
@@ -41,23 +41,75 @@ public static class ReviewedManifest
             var scope = SearchScope.LoadWorkspace(staging, item.Revision, item.State, item.ManifestHash);
             if (scope.Id != binding.Id || scope.Repository != binding.Repository ||
                 scope.Sources.Length != item.Entries || item.Entries == 0 ||
+                item.Hashes.Values.Any(string.IsNullOrEmpty) ||
                 scope.Sources.Any(s => !item.Hashes.ContainsKey(s.Path)))
                 throw new InvalidDataException("The selected documents do not match the reviewed repository.");
 
             // Verify every input to the review, including the checker and registry.
             // Pointer bodies never enter the index. The regular source reader
             // checks the approved bytes again during refresh and retrieval.
-            foreach (var (relative, digest) in item.Hashes)
+            if (spec.WorkspaceDocuments.Length != 0)
+                CheckPack(scope, binding, item);
+            else
             {
-                if (string.IsNullOrEmpty(digest)) throw new InvalidDataException("Missing source digest.");
                 // An installed review retains only the selection and its digests.
                 // The disposable rehearsal copy is never a source of authority.
-                SearchScope.ReadBytes(binding.Root, relative, digest);
+                foreach (var (relative, digest) in item.Hashes)
+                    SearchScope.ReadBytes(binding.Root, relative, digest);
             }
             CheckRevision(binding.Root, item);
             result.Add(scope with { Root = binding.Root, ReviewedHashes = item.Hashes });
         }
         return [.. result];
+    }
+
+    // Enrollment covers the explicitly tracked documents only. A private
+    // review cannot expand the roster by supplying extra source paths.
+    private static void CheckPack(SearchScope scope, ScopeBinding binding, Member review)
+    {
+        if (review.State != "clean") throw new InvalidDataException("A workspace pack needs clean checkouts.");
+        var config = review.Hashes.Keys.Single(p => p is "Docs/tracking.json" or "docs/tracking.json");
+        using var doc = JsonDocument.Parse(SearchScope.ReadBytes(binding.Root, config, review.Hashes[config]),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var root = doc.RootElement;
+        var selection = root.GetProperty("tracking");
+        if (root.GetProperty("scopeId").GetString() != binding.Id ||
+            !root.GetProperty("requiredDocuments").EnumerateArray().Any(p => p.GetString() == "README.md") ||
+            selection.GetProperty("version").GetInt32() != 1 || !selection.GetProperty("foundation").GetBoolean())
+            throw new InvalidDataException("Tracking scope or document pack version differs.");
+        var kinds = new HashSet<string>(["roadmap","todo","findings","issues","requirements","validations","changelog","history"]);
+        var paths = new HashSet<string>(StringComparer.Ordinal) { "README.md" };
+        foreach (var item in selection.GetProperty("documents").EnumerateArray())
+        {
+            string path = item.GetProperty("path").GetString()!;
+            string kind = item.GetProperty("kind").GetString()!;
+            string name = kind == "requirements" ? "VALIDATION_REQUIREMENTS.md" : kind.ToUpperInvariant() + ".md";
+            if (!kinds.Remove(kind) || Path.GetFileName(path) != name || !paths.Add(path))
+                throw new InvalidDataException("Unexpected tracking item or duplicate path.");
+        }
+        if (kinds.Count != 0 || scope.Sources.Any(s => s.Kind != "doc") ||
+            !paths.SetEquals(scope.Sources.Select(s => s.Path)) || !paths.Add(config) || !paths.SetEquals(review.Hashes.Keys))
+            throw new InvalidDataException("The review must cover exactly the tracked document pack.");
+        // Lowercase stage tags and 'S' can hide changes from Git status.
+        string[] tracked = Git(binding.Root, ["ls-files", "-v", "--stage", "-z", "--", .. paths])
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var entry in tracked)
+        {
+            int split = entry.IndexOf('\t');
+            if (split < 0 || !entry.StartsWith("H 100644 ", StringComparison.Ordinal) ||
+                !entry[..split].EndsWith(" 0", StringComparison.Ordinal) || !paths.Remove(entry[(split + 1)..]))
+                throw new InvalidDataException("Expected ordinary tracked document pack sources.");
+        }
+        if (paths.Count != 0) throw new InvalidDataException("Untracked document pack sources.");
+        foreach (var source in scope.Sources)
+        {
+            var lines = SearchScope.Text(binding.Root, source.Path, review.Hashes[source.Path]).Split('\n');
+            string Value(string field) => lines.Single(l => l.StartsWith(field, StringComparison.Ordinal))[field.Length..].Trim();
+            if (Value("**Indexing:**") != "include" || Value("**Document ID:**") != source.Id ||
+                Value("**Lifecycle:**") != source.Lifecycle || Value("**Authority role:**") != source.Authority ||
+                lines.Any(l => l.Trim() == "**Indexing:** exclude"))
+                throw new InvalidDataException("The source metadata does not authorize this document selection.");
+        }
     }
 
     private static void CheckRevision(string root, Member member)

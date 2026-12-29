@@ -14,7 +14,9 @@ try
 {
     var request = JsonSerializer.Deserialize<Request>(Console.In.ReadToEnd(), json)
         ?? throw new InvalidDataException("Expected a resolved instance plan on stdin.");
-    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact, scope, recordId, full) = request;
+    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact, scope, recordId, full, enrollWorkspace) = request;
+    if (enrollWorkspace && (action != "index" || full))
+        throw new InvalidDataException("Enrollment is a separate initial index action.");
     if (full && action != "index") throw new InvalidDataException("Full refresh requires the index action.");
     if ((action is "index" or "find" or "blocks" or "read-block") != (review != null) ||
         (action == "find") != (query != null) || (action == "read-block") != (scope != null) ||
@@ -37,9 +39,10 @@ try
         using var db = DataStore.OpenDocuments(directory, definition);
         result = action switch
         {
+            "index" when enrollWorkspace => DocumentIndex.EnrollWorkspace(db, scopes),
             "index" => DocumentIndex.Refresh(db, scopes, full: full),
             "find" => DocumentIndex.Find(db, scopes, new DocumentQuery(query!)),
-            "blocks" => DocumentIndex.ListBlocks(db, scopes, definition.Scopes.Select(s => s.Id).ToArray()),
+            "blocks" => DocumentIndex.ListBlocks(db, scopes, definition.DocumentRoots.Select(s => s.Id).ToArray()),
             "read-block" => DocumentIndex.ReadBlock(db, scopes, scope!, recordId!),
             _ => throw new InvalidDataException("Unknown document operation.")
         };
@@ -52,7 +55,7 @@ try
     else result = InstanceLifecycle.Execute(action, directory, definition, backup, confirmation);
     Console.WriteLine(JsonSerializer.Serialize(new {
         action, installation = definition.Id, kind = definition.Kind, slots = definition.Slots,
-        routes = definition.Routes.Length, scopes = definition.Scopes.Length, result
+        routes = definition.Routes.Length, scopes = review == null ? definition.Scopes.Length : definition.DocumentRoots.Length, result
     }, json));
     return 0;
 }
@@ -65,4 +68,4 @@ catch (Exception error)
 internal sealed record Request(string Action, string Directory, InstanceDefinition Definition,
     string? Backup = null, string? Confirmation = null, bool Preview = false,
     string? Review = null, string? Query = null, ArtifactProject? Project = null, JsonElement? Artifact = null,
-    string? Scope = null, string? RecordId = null, bool Full = false);
+    string? Scope = null, string? RecordId = null, bool Full = false, bool EnrollWorkspace = false);

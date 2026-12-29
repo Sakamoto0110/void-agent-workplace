@@ -3,6 +3,29 @@
 . "$PSScriptRoot/PrivateStorage.ps1"
 . "$PSScriptRoot/../../scripts/bridge-maintenance.ps1"
 
+function Assert-VawWorkspaceDocumentPack {
+    param([Parameter(Mandatory)]$Definition)
+    $ErrorActionPreference = 'Stop'
+    $roster = $Definition.workspaceDocuments
+    $owner = $roster[0]
+    $root = $owner.root
+    # Use the trusted reader, never the consumer's copy of Bootstrap.ps1.
+    # This verifies the committed tree, bootstrap, archive, source pins,
+    # tracking manifest and all independent Git origins without acquisition.
+    $view = & "$PSScriptRoot/../../scripts/workspace-composition.ps1" -Root $root -Action inspect -Mode qualified
+    if ($view.State -cne 'inspected' -or $view.Files.Count -ne 16 -or $view.Members.Count + 1 -ne $roster.Count) {
+        throw 'Expected a complete workspace-root documentation pack and all registered members.'
+    }
+    $workplace = Join-Path $root ".governance/workplaces/$($owner.id)/workplace.json"
+    if ((Get-FileHash -LiteralPath $workplace).Hash -ine $view.Files['workplace.json']) {
+        throw 'The active workplace projection differs from the selected root.'
+    }
+    foreach ($member in $view.Members) {
+        $match = @($roster | Where-Object { $_.id -ceq $member.Id -and $_.root -ieq $member.Root })
+        if ($match.Count -ne 1) { throw 'The registered member roots do not match the composition.' }
+    }
+}
+
 function Invoke-VawInstance {
     [CmdletBinding()]
     param(
@@ -11,7 +34,7 @@ function Invoke-VawInstance {
         [string]$RuntimeRoot = [IO.Path]::GetFullPath("$PSScriptRoot/../.."),
         [string]$Backup, [string]$Confirmation, [switch]$Preview, [string]$Review, [string]$Query,
         $Lease, [guid]$InterruptedOperation, [string]$ProjectRoot, $ArtifactEvent,
-        [string]$Scope, [string]$RecordId, [switch]$Full
+        [string]$Scope, [string]$RecordId, [switch]$Full, [switch]$EnrollWorkspace
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -28,6 +51,9 @@ function Invoke-VawInstance {
     $lock = Join-Path $runtime 'mcp/bridge.lock'
     $pause = Join-Path $runtime 'installations/bridge.pause'
     $online = $Action -in 'index','find','blocks','read-block','artifact'
+    if ($EnrollWorkspace -and ($Action -ne 'index' -or $Full -or !$plan.definition.Contains('workspaceDocuments'))) {
+        throw 'Enrollment requires an initial workspace index with no legacy bindings.'
+    }
     $operation = [guid]::NewGuid()
     $interrupted = $PSBoundParameters.ContainsKey('InterruptedOperation')
     if ($interrupted) {
@@ -66,6 +92,10 @@ function Invoke-VawInstance {
         foreach ($warning in $plan.warnings) { Write-Warning $warning }
         $plan.definition.routes = $plan.routes
         $request = [ordered]@{action=$Action; directory=$plan.directory; definition=$plan.definition; preview=$Preview.IsPresent}
+        if ($Review -and $plan.definition.Contains('workspaceDocuments')) {
+            Assert-VawWorkspaceDocumentPack $plan.definition
+            if ($EnrollWorkspace) { $request.enrollWorkspace = $true }
+        }
         if ($Full) { $request.full = $true }
         if ($Action -eq 'artifact') {
             $main = Join-Path $plan.directory 'main.sqlite'

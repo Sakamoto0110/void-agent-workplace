@@ -42,8 +42,11 @@ public sealed partial class DataStore
     // A cold inventory check would reject a legitimate concurrent SQLite WAL.
     public static DataStore OpenDocuments(string directory, InstanceDefinition definition)
     {
-        if (definition.Scopes.Length == 0)
+        if (definition.DocumentRoots.Length == 0)
             throw new InvalidDataException("No local document namespaces.");
+        if (definition.WorkspaceDocuments.Length != 0 && !StringComparer.OrdinalIgnoreCase.Equals(
+                Path.GetFullPath(directory), Path.GetFullPath(".governance/databases", definition.WorkspaceDocuments[0].Root)))
+            throw new InvalidDataException("Workspace projection points to another installation.");
         return OpenLocal(directory, definition);
     }
 

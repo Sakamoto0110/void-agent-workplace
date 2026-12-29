@@ -232,6 +232,23 @@ function Resolve-VawDatabasePlan {
     $directory = Join-Path $target.root '.governance/databases'
     $null = Test-OrdinaryLocation $directory -Directory
     $definition = [ordered]@{kind=$target.kind; id=$target.id; scopes=@($scopes.Values)}
+    # The owner and buffer bindings above are immutable. A workspace that
+    # originally had no scopes can have a separate, explicitly enrolled
+    # projection. This roster is only a ceiling on access. It never reads a
+    # review, creates a grant or changes the database during discovery.
+    if ($target.kind -eq 'workspace' -and $target.namespace -and !$scopes.Count -and
+        $target.members.Count -gt 0 -and !$PSBoundParameters.ContainsKey('ProjectRoot')) {
+        # Legacy folder names and registration IDs were not constrained by
+        # the search schema. Never make an optional candidate break a backup.
+        $ids = @{}
+        $candidate = @(foreach ($owner in $selected) {
+            $leaf = [IO.Path]::GetFileName($owner.root)
+            if ($leaf -cnotmatch $namePattern -or $ids.ContainsKey($owner.namespace)) { break }
+            $ids[$owner.namespace] = $true
+            [ordered]@{id=$owner.namespace; repository=$leaf; root=$owner.root}
+        })
+        if ($candidate.Count -eq $selected.Count) { $definition.workspaceDocuments = $candidate }
+    }
     # Only a completed, scoped transition establishes a Bridge identity.
     # Never invent a new UUID on repair, restore or explicit recreation.
     $catalog = Read-RouteMap (Join-Path $runtime 'mcp/bridge-scopes.json') -Optional

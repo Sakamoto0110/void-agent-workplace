@@ -95,6 +95,7 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
 
     private bool WorkspaceDocument(string path)
     {
+        if (path.StartsWith("Docs/", StringComparison.Ordinal)) return true;
         string prefix = $"workplaces/{Id}/";
         if (path.StartsWith(prefix, StringComparison.Ordinal))
         {

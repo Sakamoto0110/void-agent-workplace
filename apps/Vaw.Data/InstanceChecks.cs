@@ -59,11 +59,14 @@ public sealed partial class DataStore
             VerifyArtifactLedger(db, spec);
             if (db.Value("SELECT 1 FROM events WHERE installation<>$p0 LIMIT 1", null, spec.Id) != null)
                 throw new InvalidDataException("Foreign event in local instance.");
-            if (db.Value("SELECT name FROM sqlite_schema WHERE name='doc_inventory'") != null)
+            bool pack = HasPack(db, null);
+            if (pack) VerifyPack(db, null, spec);
+            if (pack || db.Value("SELECT name FROM sqlite_schema WHERE name='doc_inventory'") != null)
             {
-                if (db.Value("""
+                var roster = pack ? PackTable : "document_scopes";
+                if (db.Value($"""
                     SELECT 1 FROM doc_inventory d WHERE NOT EXISTS (
-                      SELECT 1 FROM document_scopes s WHERE d.scope=s.scope AND d.repository=s.repository)
+                      SELECT 1 FROM {roster} s WHERE d.scope=s.scope AND d.repository=s.repository)
                     LIMIT 1
                     """) != null || db.Value("SELECT count(*) FROM doc_search") != db.Value("SELECT count(*) FROM doc_passage"))
                     throw new InvalidDataException("Invalid local documentation projection.");

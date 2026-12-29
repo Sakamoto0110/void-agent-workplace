@@ -98,7 +98,7 @@ public static partial class DocumentIndex
             // without returning any names from undisclosed scopes.
             if (expectedScopes == null)
             {
-                string catalog = db.Value("PRAGMA user_version", tx) == "3" ? "document_scopes" : "doc_inventory";
+                string catalog = db.Value("PRAGMA user_version", tx) == "3" ? store.DocumentRoster(tx) : "doc_inventory";
                 if (db.Value($"SELECT 1 FROM {catalog} WHERE scope NOT IN (SELECT value FROM json_each($p0)) LIMIT 1",
                     tx, JsonSerializer.Serialize(ids)) != null)
                     notices.Add("Some document scopes were omitted or revoked.");

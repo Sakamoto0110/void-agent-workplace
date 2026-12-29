@@ -163,6 +163,25 @@ $review = 'C:\Work\Team\.governance\database-reviews\initial'
 ./tools/databases/Find-Document.ps1 -InstallationId team -Review $review -Query 'How are edits applied?'
 ```
 
+### Enroll a workspace that has no document scopes
+
+For an existing workspace with zero original scopes, finish the portable
+documentation pack on the workspace Git root and every registered member.
+Commit the reviewed sources and update the composition pins. Keep private
+review files under governance. Include the root README, all eight records
+from each tracking selection and the tracking file's digest. Every document
+must declare its ID, lifecycle, authority role and explicit indexing consent.
+
+Run `./tools/databases/Update-DocumentIndex.ps1 -InstallationId team -Review $review -EnrollWorkspace`
+once. The command checks the registered roots, installed workplace, Git trees
+and review. It records the complete local roster and initial search index in
+one transaction. Failure leaves the previous state intact. The owner identity,
+Bridge and buffer bindings remain unchanged.
+
+Use a regular refresh on subsequent reviews and on installations that already
+have document scopes. Reads cannot enroll roots. Membership or path changes
+require a separate review, and a refresh cannot replace the enrolled roster.
+
 Use a reviewed workspace selection to list [marked records](../../contracts/documentation/documentation-foundation.md#exact-reads)
 across members. Inspect the notices before relying on the results. Use
 the returned scope and ID together to read one record.

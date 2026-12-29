@@ -95,6 +95,18 @@ try {
     if ((Resolve-VawDatabasePlan $runtime team).definition.Contains('bridgeId')) {
         throw 'A legacy Bridge must stay separate.'
     }
+    # Unenrolled legacy installs may have folder names that are not legal
+    # search IDs. They must not gain a partial candidate during maintenance.
+    $other = Join-Path $sandbox 'Other'
+    Add-RouteFixture $other other team-docs workspace
+    Add-RouteFixture (Join-Path $other 'Member With Spaces') other-member old-profile
+    Write-RouteFixture (Join-Path $other '.governance/workplaces/team-docs/workplace.json') @{
+        id='team-docs'; members=@(@{profileId='old-profile'})
+    }
+    Write-RouteFixture $registry $index
+    $legacy = Resolve-VawDatabasePlan $runtime other
+    if ($legacy.definition.scopes.Count -or $legacy.definition.Contains('workspaceDocuments') -or
+        $team.definition.Contains('workspaceDocuments')) { throw 'Invalid candidate roster for existing bindings.' }
     $edges[0].path = '../../Engine'
     Write-RouteFixture $checker @{scopeId='shared'; scopes=$edges}
     Assert-RouteRejected team 'Unexpected documentation route'
