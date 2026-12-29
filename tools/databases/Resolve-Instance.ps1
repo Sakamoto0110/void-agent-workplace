@@ -249,6 +249,15 @@ function Resolve-VawDatabasePlan {
         })
         if ($candidate.Count -eq $selected.Count) { $definition.workspaceDocuments = $candidate }
     }
+    # Only a registered standalone owner may nominate the project root.
+    # The private review has no authority to choose the namespace or folder.
+    if ($target.kind -eq 'project' -and !$target.parentId -and !$scopes.Count -and
+        !$PSBoundParameters.ContainsKey('ProjectRoot')) {
+        $leaf = [IO.Path]::GetFileName($target.root)
+        if ($leaf -cmatch $namePattern) {
+            $definition.projectDocuments = @([ordered]@{id=$target.namespace; repository=$leaf; root=$target.root})
+        }
+    }
     # Only a completed, scoped transition establishes a Bridge identity.
     # Never invent a new UUID on repair, restore or explicit recreation.
     $catalog = Read-RouteMap (Join-Path $runtime 'mcp/bridge-scopes.json') -Optional

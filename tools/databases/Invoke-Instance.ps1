@@ -34,7 +34,7 @@ function Invoke-VawInstance {
         [string]$RuntimeRoot = [IO.Path]::GetFullPath("$PSScriptRoot/../.."),
         [string]$Backup, [string]$Confirmation, [switch]$Preview, [string]$Review, [string]$Query,
         $Lease, [guid]$InterruptedOperation, [string]$ProjectRoot, $ArtifactEvent,
-        [string]$Scope, [string]$RecordId, [switch]$Full, [switch]$EnrollWorkspace
+        [string]$Scope, [string]$RecordId, [switch]$Full, [switch]$EnrollWorkspace, [switch]$EnrollProject
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -53,6 +53,9 @@ function Invoke-VawInstance {
     $online = $Action -in 'index','find','blocks','read-block','artifact'
     if ($EnrollWorkspace -and ($Action -ne 'index' -or $Full -or !$plan.definition.Contains('workspaceDocuments'))) {
         throw 'Enrollment requires an initial workspace index with no legacy bindings.'
+    }
+    if ($EnrollProject -and ($Action -ne 'index' -or $Full -or !$plan.definition.Contains('projectDocuments'))) {
+        throw 'Enrollment requires an initial standalone project index with no legacy bindings.'
     }
     $operation = [guid]::NewGuid()
     $interrupted = $PSBoundParameters.ContainsKey('InterruptedOperation')
@@ -96,6 +99,7 @@ function Invoke-VawInstance {
             Assert-VawWorkspaceDocumentPack $plan.definition
             if ($EnrollWorkspace) { $request.enrollWorkspace = $true }
         }
+        if ($EnrollProject) { $request.enrollProject = $true }
         if ($Full) { $request.full = $true }
         if ($Action -eq 'artifact') {
             $main = Join-Path $plan.directory 'main.sqlite'

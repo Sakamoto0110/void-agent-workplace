@@ -14,8 +14,9 @@ try
 {
     var request = JsonSerializer.Deserialize<Request>(Console.In.ReadToEnd(), json)
         ?? throw new InvalidDataException("Expected a resolved instance plan on stdin.");
-    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact, scope, recordId, full, enrollWorkspace) = request;
-    if (enrollWorkspace && (action != "index" || full))
+    var (action, directory, definition, backup, confirmation, preview, review, query, project, artifact, scope, recordId, full, enrollWorkspace, enrollProject) = request;
+    if ((enrollWorkspace || enrollProject) && (action != "index" || full || enrollWorkspace == enrollProject ||
+        (enrollWorkspace ? definition.WorkspaceDocuments : definition.ProjectDocuments).Length == 0))
         throw new InvalidDataException("Enrollment is a separate initial index action.");
     if (full && action != "index") throw new InvalidDataException("Full refresh requires the index action.");
     if ((action is "index" or "find" or "blocks" or "read-block") != (review != null) ||
@@ -40,6 +41,7 @@ try
         result = action switch
         {
             "index" when enrollWorkspace => DocumentIndex.EnrollWorkspace(db, scopes),
+            "index" when enrollProject => DocumentIndex.EnrollProject(db, scopes),
             "index" => DocumentIndex.Refresh(db, scopes, full: full),
             "find" => DocumentIndex.Find(db, scopes, new DocumentQuery(query!)),
             "blocks" => DocumentIndex.ListBlocks(db, scopes, definition.DocumentRoots.Select(s => s.Id).ToArray()),
@@ -68,4 +70,4 @@ catch (Exception error)
 internal sealed record Request(string Action, string Directory, InstanceDefinition Definition,
     string? Backup = null, string? Confirmation = null, bool Preview = false,
     string? Review = null, string? Query = null, ArtifactProject? Project = null, JsonElement? Artifact = null,
-    string? Scope = null, string? RecordId = null, bool Full = false, bool EnrollWorkspace = false);
+    string? Scope = null, string? RecordId = null, bool Full = false, bool EnrollWorkspace = false, bool EnrollProject = false);

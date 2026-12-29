@@ -34,7 +34,9 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
     // Only an explicitly reviewed migration can use native workspace paths.
     // The manifest cannot opt an ordinary VAW snapshot into this layout.
     private bool WorkspaceLayout { get; init; }
+    private bool ProjectLayout { get; init; }
     internal IReadOnlyDictionary<string, string>? ReviewedHashes { get; init; }
+    internal IReadOnlyDictionary<string, byte[]>? CommittedSources { get; init; }
 
     public static SearchScope Load(string root, string revision, string state) =>
         Load(root, revision, state, false);
@@ -42,7 +44,11 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
     internal static SearchScope LoadWorkspace(string root, string revision, string state, string? manifestHash = null) =>
         Load(root, revision, state, true, manifestHash);
 
-    private static SearchScope Load(string root, string revision, string state, bool workspace, string? manifestHash = null)
+    internal static SearchScope LoadProject(string root, string revision, string state, string manifestHash) =>
+        Load(root, revision, state, false, manifestHash, project: true);
+
+    private static SearchScope Load(string root, string revision, string state, bool workspace,
+        string? manifestHash = null, bool project = false)
     {
         string folder = RecoveryFiles.Folder(Path.GetFullPath(root));
         var definition = JsonSerializer.Deserialize<Manifest>(Text(folder, "docs/search-scope.json", manifestHash), Options)
@@ -51,7 +57,7 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
         var scope = new SearchScope(definition.Scope, definition.Repository, folder, revision, state, definition.Sources)
         {
             Glossary = new(definition.Glossary ?? [], StringComparer.OrdinalIgnoreCase),
-            WorkspaceLayout = workspace
+            WorkspaceLayout = workspace, ProjectLayout = project
         };
         scope.Validate();
         return scope;
@@ -77,6 +83,12 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
                 entry.Lifecycle is not ("current" or "historical") || entry.Line is <= 0)
                 throw new InvalidDataException("Invalid or duplicate source.");
             string path = entry.Path;
+            if (ProjectLayout)
+            {
+                if (entry.Kind != "doc" || !ReviewedManifest.ProjectPaths.Contains(path, StringComparer.Ordinal))
+                    throw new InvalidDataException("Expected an approved standalone document path.");
+                continue;
+            }
             CheckPath(path);
             bool valid = entry.Kind switch {
                 "doc" or "adr" or "policy" => path.EndsWith(".md", StringComparison.Ordinal) &&
@@ -138,6 +150,21 @@ public sealed record SearchScope(string Id, string Repository, string Root, stri
             return stream;
         }
         catch { stream.Dispose(); throw; }
+    }
+
+    internal Stream OpenCurrent(string folder, string path) => ProjectLayout
+        ? new MemoryStream(ApprovedBlob(path), writable: false) : OpenSource(folder, path);
+
+    internal byte[] ReadCurrent(string folder, string path) => ProjectLayout
+        ? ApprovedBlob(path) : ReadBytes(folder, path, ReviewedHashes?[path]);
+
+    private byte[] ApprovedBlob(string path)
+    {
+        if (CommittedSources == null || !CommittedSources.TryGetValue(path, out var bytes) ||
+            ReviewedHashes == null || !ReviewedHashes.TryGetValue(path, out var digest) ||
+            !Convert.ToHexString(SHA256.HashData(bytes)).Equals(digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Missing approved Git document.");
+        return bytes;
     }
 
     internal static byte[] ReadBytes(string root, string relative, string? expected = null)
@@ -205,7 +232,7 @@ internal sealed record Material(SearchScope Scope, SearchSource Source, string T
                     {
                         // Check raw bytes again inside the operation. A stale review
                         // must never replace the last good projection.
-                        var bytes = SearchScope.ReadBytes(folder, source.Path, scope.ReviewedHashes?[source.Path]);
+                        var bytes = scope.ReadCurrent(folder, source.Path);
                         text = SearchScope.Decode(bytes);
                         if (retainMarkdown && MarkdownBlocks.Eligible(source)) markdown = bytes;
                         sourceReads++;

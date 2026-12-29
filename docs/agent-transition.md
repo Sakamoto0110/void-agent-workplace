@@ -11,8 +11,10 @@ From a configured runtime checkout, use PowerShell 7:
 ./operations/installation.ps1
 ```
 
-The local `.local/installation.json` points to the canonical workplace activation;
-it does not duplicate its revisions or package set. The command reports the
+The runtime selector `installations/installation.json` points to the canonical
+workplace activation. It does not duplicate its revisions or package set.
+Use the registration for the requested owner when checking another installation.
+Never copy the runtime selector into a workspace. The command reports the
 actual root, revisions, workplace, bindings, packages and this guide. It is a
 read-only routing observation, not content qualification or acceptance.
 
@@ -37,11 +39,17 @@ registration keeps its ID. Activation runs the VAW resolver and returns the
 resolved target in the same response. Use `vaw.ps1 activation resolve <id>`
 for subsequent lookups.
 
-The index at `.local/activations.json` points to each target's
-`.governance/.local/activation.json`. That file records the absolute target
+The index at `registry/activations.json` points to each target's
+`.governance/state/activation.json`. That file records the absolute target
 and infrastructure roots. A qualified workplace keeps its existing activation
 file. `-RegisterOnly` records the standalone project location. Full project
 activation also binds the profile and installs the adapters.
+
+Older installations can still select an existing legacy state directory.
+The [state resolver](../src/VoidAgent.Filesystem/Storage.ps1) checks each
+family independently. It refuses competing state or a setup receipt without
+its activation. Stop and inspect the registered paths on a conflict. Never
+create a second selector, receipt or registry to work around a missing path.
 
 Both records and their write locks are outside version control. Registration
 checks Git tracking and ignore rules in enclosing repositories before writing.
@@ -61,8 +69,6 @@ Run these from inside the project or workspace, or pass `-Id <id>` from elsewher
 ./vaw.ps1 uninstall                           # preview
 ./vaw.ps1 uninstall -IncludeGovernance        # preview permanent removal
 ./vaw.ps1 relocate -To <new-folder>             # preview a move of the installation's folder
-./vaw.ps1 relocate -To <new-folder> -Apply      # move it; requires pause -All
-./vaw.ps1 relocate -Undo                        # move it back
 ```
 
 Read-only operations keep working while paused. Confirm removal in VAW Setup
@@ -101,17 +107,19 @@ there, they look in the project's `.governance/profiles` directory. An existing
 binding still pins the profile's ID and revision. Pass `-ProfilesPath` to choose
 a specific profile directory.
 
-The packages go under the project's ignored `.governance/.local/packages`
+The packages go under the project's ignored `.governance/state/packages`
 by default. To target a native skill discovery directory, pass
 `-CodexDestination` or `-ClaudeDestination` with an already ignored
 directory inside the checkout. The backend checks the installed catalog
 through each selected adapter. It records completed adapters in the local
-setup receipt and revalidates them on retry. Use `-ReplaceAdapters` when
+setup receipt `.governance/state/project-setup.json` and revalidates them
+on retry. Resolve each agent's `commandPath` from that receipt.
+Use `-ReplaceAdapters` when
 changing the capability selection of an installed package. Hosted worktree
 delivery and PR following require a separately authorized hosted binding.
 
-To move a registered project or workspace, use `vaw.ps1 relocate`. It moves the
-folder and rewrites the VAW and installation references together. See the
+Use `vaw.ps1 relocate` to preview a move. Applying or undoing a move is
+suspended during stabilization. See the
 [installation lifecycle contract](../contracts/binding/installation-lifecycle.md#relocate).
 If a project folder was already moved by hand, use `-Relocate` once the previous
 activation path is gone. A moved locator supplies its original ID, or the caller

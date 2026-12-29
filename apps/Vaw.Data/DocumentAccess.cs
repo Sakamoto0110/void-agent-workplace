@@ -29,7 +29,7 @@ internal static class DocumentAccess
         if (schema != "3" || store?.Owner == null)
             throw new InvalidDataException("Documentation requires a local project or workspace instance.");
 
-        var roster = store.DocumentRoster(tx);
+        var roster = store.DocumentRoster(tx, selected);
         foreach (var scope in selected)
         {
             string? root = db.Value($"""
@@ -39,6 +39,7 @@ internal static class DocumentAccess
                 !string.Equals(root, Path.TrimEndingDirectorySeparator(Path.GetFullPath(scope.Root)),
                     StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The document scope, repository or root does not match this installation.");
+            if (scope.CommittedSources != null) ReviewedManifest.CheckCommit(scope.Root, scope.Revision);
         }
         return selected;
     }

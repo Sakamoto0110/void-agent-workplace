@@ -5,7 +5,8 @@ param(
     [string]$RuntimeRoot,
     [Parameter(Mandatory)][string]$Review,
     [switch]$Full,
-    [switch]$EnrollWorkspace
+    [switch]$EnrollWorkspace,
+    [switch]$EnrollProject
 )
 . "$PSScriptRoot/Invoke-Instance.ps1"
 Invoke-VawInstance -Action index @PSBoundParameters

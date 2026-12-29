@@ -180,7 +180,7 @@ public static partial class DocumentIndex
 
         // Keep a single read-shared handle from the raw file check through the
         // last seek. The enclosing file can change without moving the record.
-        using var stream = SearchScope.OpenSource(folder, source.Path);
+        using var stream = scope.OpenCurrent(folder, source.Path);
         if (Convert.ToHexString(SHA256.HashData(stream)) != raw) return null;
         List<BlockPointer> result = [];
         const string query = "SELECT record_id,heading,offset,length,range_pin FROM doc_block WHERE scope=$p0 AND identity=$p1";

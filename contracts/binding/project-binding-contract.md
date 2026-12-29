@@ -11,7 +11,7 @@ mismatch fails closed until the binding is explicitly updated. Every declared
 project path must be relative and contained within the repository root.
 
 An activated standalone Git checkout can also bind a profile with
-`allowLocalBinding: true`. Its ignored `.governance/.local/activation.json`
+`allowLocalBinding: true`. Its ignored `.governance/state/activation.json`
 pins the profile ID and exact revision. Resolution verifies the checkout and
 its reciprocal VAW activation index. Adding a remote leaves the existing
 local binding in effect. Remote and local results identify their source with

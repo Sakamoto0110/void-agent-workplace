@@ -80,8 +80,9 @@ structural check does not authorize product implementation, resume or publicatio
 
 ## Installation transitions
 
-When `.local/installation.json` exists, run `./operations/installation.ps1` with
-PowerShell 7 before installation work. It reports the selected root and revisions.
+When `installations/installation.json` or the legacy `.local/installation.json`
+exists, run `./operations/installation.ps1` with PowerShell 7 before installation
+work. It reports the selected root and revisions. Stop if the selectors conflict.
 A retained copy or paused transition is an expected state, not a reason to repair
 bindings. Read [the transition guide](docs/agent-transition.md), preserve pending
 work and reconcile the active instructions. Never rewrite checkpoint pins, run an

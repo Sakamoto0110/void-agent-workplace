@@ -44,9 +44,9 @@ public sealed partial class DataStore
     {
         if (definition.DocumentRoots.Length == 0)
             throw new InvalidDataException("No local document namespaces.");
-        if (definition.WorkspaceDocuments.Length != 0 && !StringComparer.OrdinalIgnoreCase.Equals(
-                Path.GetFullPath(directory), Path.GetFullPath(".governance/databases", definition.WorkspaceDocuments[0].Root)))
-            throw new InvalidDataException("Workspace projection points to another installation.");
+        if (definition.ProjectionRoots.Length != 0 && !StringComparer.OrdinalIgnoreCase.Equals(
+                Path.GetFullPath(directory), Path.GetFullPath(".governance/databases", definition.ProjectionRoots[0].Root)))
+            throw new InvalidDataException("Document projection points to another installation.");
         return OpenLocal(directory, definition);
     }
 

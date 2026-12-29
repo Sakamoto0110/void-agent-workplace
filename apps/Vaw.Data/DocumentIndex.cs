@@ -56,7 +56,13 @@ public static partial class DocumentIndex
         RefreshCore(store, authorized, full, token, false);
 
     public static IndexReport EnrollWorkspace(DataStore store, IReadOnlyList<SearchScope> authorized,
-        CancellationToken token = default) => RefreshCore(store, authorized, false, token, true);
+        CancellationToken token = default) => authorized.Count >= 2 ? RefreshCore(store, authorized, false, token, true)
+            : throw new InvalidOperationException("Expected a workspace and its members.");
+
+    public static IndexReport EnrollProject(DataStore store, IReadOnlyList<SearchScope> authorized,
+        CancellationToken token = default) => authorized.Count == 1 && authorized[0].CommittedSources != null
+            ? RefreshCore(store, authorized, false, token, true)
+            : throw new InvalidOperationException("Expected a reviewed standalone commit.");
 
     private static IndexReport RefreshCore(DataStore store, IReadOnlyList<SearchScope> authorized,
         bool full, CancellationToken token, bool enroll)
@@ -75,7 +81,7 @@ public static partial class DocumentIndex
             var raw = BlockPins(db, tx);
             var pending = Material.Collect(selected, notices, token, out int sourceReads, retainMarkdown: true);
             if (enroll && (notices.Count != 0 || pending.Count != selected.Sum(s => s.Sources.Length)))
-                throw new InvalidDataException("Cannot enroll an incomplete workspace pack.");
+                throw new InvalidDataException("Cannot enroll an incomplete document pack.");
             int documents = pending.Count, removed = 0, repinned = 0;
             foreach (var (id, pin, previous) in old)
             {

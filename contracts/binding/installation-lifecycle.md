@@ -29,7 +29,8 @@ requests for individual skills fail with `skills_disabled`. Native skill links
 of the installation are swapped to a package whose only skill explains how to
 resume. A native skill link is a `.agents/skills` or `.claude/skills` junction
 under the root or a workspace member whose target is a package under the
-infrastructure's `.local`. The command reports any skill folder it cannot swap,
+infrastructure's selected installation directory (normally `installations/`).
+The command reports any skill folder it cannot swap,
 for example a plain directory, under `nativeExposure.unmanaged`.
 
 `vaw.ps1 resume` undoes either level. It restores the swapped links to the
@@ -133,11 +134,13 @@ for workspace activators that need it.
 ## Relocate
 
 An installation works only while two absolute references mirror each other.
-VAW finds the installation through its activation index entry and, when it is
-the selected installation, through `.local/installation.json`. The
+VAW finds the installation through its entry in `registry/activations.json`
+and, when selected, through `installations/installation.json`. The
 installation finds VAW through its own activation record, which names
 `infrastructureRoot`, its packages and its registries. `vaw.ps1 relocate`
-moves the installation's folder and changes both directions together.
+previews the folder and both directions of the change. The write operations
+described below remain suspended during stabilization. For legacy state,
+follow the [transition guide](../../docs/agent-transition.md#read-the-active-selection).
 
 `vaw.ps1 relocate -To <folder>` is read-only. It reports the following:
 
@@ -161,7 +164,7 @@ selected package files that name the old folder.
 
 `-Apply` requires `pause -All` on the installation and takes the update lock.
 It records a journal with a copy of every control it will change under
-`.local/relocations/<id>-<time>`. It then moves the folder with a single rename
+`installations/relocations/<id>-<time>`. It then moves the folder with a single rename
 on the same volume. It never copies. It rewrites the planned files and
 repairs every worktree connection in both directions. Finally it verifies the
 result:

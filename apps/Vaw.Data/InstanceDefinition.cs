@@ -11,8 +11,10 @@ public sealed record InstanceDefinition(string Kind, string Id, ScopeBinding[] S
     // Candidate roots from the installation registry, never from a review.
     // They do not participate in the immutable owner or ring slot bindings.
     public ScopeBinding[] WorkspaceDocuments { get; init; } = [];
+    public ScopeBinding[] ProjectDocuments { get; init; } = [];
+    internal ScopeBinding[] ProjectionRoots => ProjectDocuments.Length > 0 ? ProjectDocuments : WorkspaceDocuments;
     [System.Text.Json.Serialization.JsonIgnore]
-    public ScopeBinding[] DocumentRoots => WorkspaceDocuments.Length == 0 ? Scopes : WorkspaceDocuments;
+    public ScopeBinding[] DocumentRoots => ProjectionRoots.Length == 0 ? Scopes : ProjectionRoots;
     public int Slots => Kind == "global" ? 5 : 3;
     internal string? Owner => Kind == "global" ? null : Id;
 
@@ -31,8 +33,11 @@ public sealed record InstanceDefinition(string Kind, string Id, ScopeBinding[] S
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var bindings = new List<ScopeBinding>();
         bool workspacePack = WorkspaceDocuments.Length != 0;
+        bool projectPack = ProjectDocuments.Length != 0;
         if (workspacePack && (Scopes.Length != 0 || Kind != "workspace" || WorkspaceDocuments.Length < 2))
             throw new InvalidDataException("A root documentation pack requires an unbound workspace and its members.");
+        if (projectPack && (Scopes.Length != 0 || Kind != "project" || ProjectDocuments.Length != 1))
+            throw new InvalidDataException("A standalone pack requires one unbound project.");
         foreach (var scope in DocumentRoots)
         {
             DataStore.CheckId(scope.Id);
@@ -42,12 +47,12 @@ public sealed record InstanceDefinition(string Kind, string Id, ScopeBinding[] S
                 throw new InvalidDataException("Ambiguous document binding.");
             bindings.Add(scope with { Root = root });
         }
-        if (workspacePack)
+        if (workspacePack || projectPack)
         {
             var owner = bindings[0].Root;
             if (bindings.Any(b => b.Repository != Path.GetFileName(b.Root)) ||
                 bindings.Skip(1).Any(b => !StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(b.Root), owner)))
-                throw new InvalidDataException("Expected the workspace root followed by direct member roots.");
+                throw new InvalidDataException("Expected registered repository names, root and direct members only.");
         }
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "global" };
         var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,8 +65,9 @@ public sealed record InstanceDefinition(string Kind, string Id, ScopeBinding[] S
                 route.ParentId != null && (route.Kind != "project" || !workspaces.Contains(route.ParentId)))
                 throw new InvalidDataException("Invalid or duplicate installation route.");
         }
-        return this with { Scopes = workspacePack ? [] : [.. bindings.OrderBy(s => s.Id, StringComparer.Ordinal)],
+        return this with { Scopes = workspacePack || projectPack ? [] : [.. bindings.OrderBy(s => s.Id, StringComparer.Ordinal)],
             WorkspaceDocuments = workspacePack ? [.. bindings] : [],
+            ProjectDocuments = projectPack ? [.. bindings] : [],
             Routes = [.. Routes.OrderBy(r => r.Id, StringComparer.Ordinal)] };
     }
 }

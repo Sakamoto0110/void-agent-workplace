@@ -163,6 +163,29 @@ $review = 'C:\Work\Team\.governance\database-reviews\initial'
 ./tools/databases/Find-Document.ps1 -InstallationId team -Review $review -Query 'How are edits applied?'
 ```
 
+### Enroll a standalone project with active edits
+
+For a registered standalone project with zero original scopes, prepare a
+private review of the current Git commit. Select `README.md`, `ROADMAP.md`,
+`.governance/tracking/TODO.md` and the six tracking files in `docs/`.
+Each must opt into indexing and declare its ID, lifecycle and authority.
+Keep the root folder name and registered project namespace in the review.
+Use `source: "committed"` in the scope entry. Its `state` is `clean` and its
+`statusHash` is the SHA-256 of empty bytes. Both describe the selected
+commit only. The working tree and staging area may contain unrelated edits
+or newer drafts of the same documents.
+
+Hash the raw Git blobs for the nine documents, the tracker at
+`.governance/tracking/checkdocs.json` and the adjacent `GUIDE.md` when the
+tracker requires it. Only the nine documents enter search. A read or refresh
+uses the selected commit, including its original line endings, and stops
+when HEAD changes. Review the new commit before a regular refresh.
+
+Run `./tools/databases/Update-DocumentIndex.ps1 -InstallationId sample -Review $review -EnrollProject`
+once with the project's private review directory. The approved scope and
+first index share a transaction. The command preserves pending changes and
+the existing installation and buffer identities.
+
 ### Enroll a workspace that has no document scopes
 
 For an existing workspace with zero original scopes, finish the portable
