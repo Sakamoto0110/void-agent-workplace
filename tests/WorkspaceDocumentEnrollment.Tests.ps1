@@ -1,5 +1,6 @@
 #Requires -Version 7.5
 # Run after tools/databases/Build.ps1. All roots and registrations are synthetic.
+param([switch]$WithLicense)
 if (!$IsWindows) { return 'SKIP Windows workspace integration.' }
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -76,7 +77,8 @@ function Save-Pack($Folder,$Scope,$Kind) {
         $composition.workplaceSha256=(Get-FileHash "$root/workplace.json").Hash.ToLowerInvariant()
         Save-DocumentFixture "$root/composition.json" $composition
         Save-DocumentFixture "$root/.gitattributes" '* -text'
-        Save-DocumentFixture "$root/.gitignore" (Get-CompositionIgnoreText $docs)
+        if ($WithLicense) { Save-DocumentFixture "$root/LICENSE" 'Synthetic license' }
+        Save-DocumentFixture "$root/.gitignore" (Get-CompositionIgnoreText $docs -WithLicense:$WithLicense)
         [IO.File]::WriteAllBytes("$root/Bootstrap.ps1",(Get-CompositionBootstrapBytes))
     }
     Save-DocumentFixture $activation $state

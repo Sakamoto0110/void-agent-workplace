@@ -152,6 +152,19 @@ try {
     . "$runtime/scripts/composition/RootHistory.ps1"
     . "$runtime/src/VoidAgent.Workplace/Root.ps1"
     $script:pathComparison = [StringComparison]::OrdinalIgnoreCase
+    $plainReader = '737bda3dec8a452ca74b46917f6a904808523a5c'
+    $documentReader = '55b999c520685790df96b2e798fc2e585c0a0a28'
+    $licenseReader = '978b60318582ac34d68bd9d57ab38dc9cbb4097f'
+    $combinedReader = '72d625c2f90d123092bbb42892cabece1dc97727'
+    Assert-Result ((Test-CompositionLegacyBootstrap $plainReader) -and
+        !(Test-CompositionLegacyBootstrap $plainReader -WithLicense)) 'Original reader accepted the licensed layout.'
+    Assert-Result ((Test-CompositionLegacyBootstrap $documentReader 'Docs') -and
+        !(Test-CompositionLegacyBootstrap $documentReader 'Docs' -WithLicense)) 'Document reader accepted a license.'
+    Assert-Result ((Test-CompositionLegacyBootstrap $licenseReader -WithLicense) -and
+        !(Test-CompositionLegacyBootstrap $licenseReader 'Docs' -WithLicense)) 'License reader accepted a document pack.'
+    Assert-Result ((Test-CompositionLegacyBootstrap $combinedReader 'Docs' -WithLicense) -and
+        !(Test-CompositionLegacyBootstrap $combinedReader 'Docs')) 'Combined reader must require a license.'
+    Assert-Result (!(Test-CompositionLegacyBootstrap ('0' * 40) 'Docs' -WithLicense)) 'Unknown reader accepted.'
     [IO.File]::WriteAllText("$legacy/LICENSE",'Synthetic license')
     [IO.File]::WriteAllText("$legacy/.gitignore",(Get-CompositionIgnoreText -WithLicense))
     $licensedTip = Save-TestCommit $legacy 'Add a root license'

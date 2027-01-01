@@ -262,6 +262,7 @@ function Test-CompositionLegacyBootstrap([string]$ObjectId, [string]$DocumentFol
         '737bda3dec8a452ca74b46917f6a904808523a5c' { return !$DocumentFolder -and !$WithLicense }
         '55b999c520685790df96b2e798fc2e585c0a0a28' { return !$WithLicense }
         '978b60318582ac34d68bd9d57ab38dc9cbb4097f' { return !$DocumentFolder -and $WithLicense }
+        '72d625c2f90d123092bbb42892cabece1dc97727' { return [bool]$WithLicense }
         default { return $false }
     }
 }

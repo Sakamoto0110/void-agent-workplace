@@ -13,7 +13,10 @@ function Assert-VawWorkspaceDocumentPack {
     # This verifies the committed tree, bootstrap, archive, source pins,
     # tracking manifest and all independent Git origins without acquisition.
     $view = & "$PSScriptRoot/../../scripts/workspace-composition.ps1" -Root $root -Action inspect -Mode qualified
-    if ($view.State -cne 'inspected' -or $view.Files.Count -ne 16 -or $view.Members.Count + 1 -ne $roster.Count) {
+    # The composition reader validates the full pack. Its manifest identifies
+    # shared documentation independently of the optional root license.
+    if ($view.State -cne 'inspected' -or @($view.Files.Keys -cmatch '^(Docs|docs)/tracking\.json\z').Count -ne 1 -or
+        $view.Members.Count + 1 -ne $roster.Count) {
         throw 'Expected a complete workspace-root documentation pack and all registered members.'
     }
     $workplace = Join-Path $root ".governance/workplaces/$($owner.id)/workplace.json"
