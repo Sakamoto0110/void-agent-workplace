@@ -134,7 +134,7 @@ Repeat with the revised [checker](../scripts/checkdocs.ps1).
 
 **Trigger:** Run the [unseen question set](../tests/fixtures/search/unseen.json) against a clean VAW snapshot and compare each expected path and heading with the returned rows.
 
-**Report:** The two questions about registering folders with the same name placed the target sixth. Two Portuguese questions had no match for the expected section among the returned rows. The available headings remained reachable by direct navigation.
+**Report:** The two questions about registering folders with the same name placed the target sixth on the initial snapshot. After the release notes were indexed at `24a50b3`, the English result remained sixth and the Portuguese result moved to seventh. The same four questions still missed the first five. Two Portuguese questions had no match for the expected section among the returned rows. The available headings remained reachable by direct navigation.
 
 **Evidence:** At `dc83bca` the original set returned 18 of 18 targets in the first five, the holdout returned 10 of 10 and the unseen set returned 8 of 12. All eight exact identifier questions ranked first. The test found no wrong scope or duplicate among the first five results.
 
@@ -144,7 +144,7 @@ Repeat with the revised [checker](../scripts/checkdocs.ps1).
 | --- | --- | --- |
 | `duplicate-test-files-pt` | No matching row | [Adoption of shared inputs](../contracts/validation-workspace/shared-input-contract.md#adoption) |
 | `same-folder-name-en` | 6 | [Use an explicit registration ID](agent-transition.md#find-a-local-project-or-workplace-by-id) |
-| `same-folder-name-pt` | 6 | [Use an explicit registration ID](agent-transition.md#find-a-local-project-or-workplace-by-id) |
+| `same-folder-name-pt` | 6, then 7 | [Use an explicit registration ID](agent-transition.md#find-a-local-project-or-workplace-by-id) |
 | `shared-bug-pt` | No matching row | [One owner for a shared issue](../contracts/documentation/tracking-records.md#ownership-and-identity) |
 
 To reproduce in a clean checkout, choose an unused absolute output directory
