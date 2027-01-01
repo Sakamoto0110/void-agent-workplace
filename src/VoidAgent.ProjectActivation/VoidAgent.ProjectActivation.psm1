@@ -260,6 +260,34 @@ function Assert-StandaloneUpdateExposure([string]$Root) {
     }
 }
 
+# The manifest describes the selected capabilities. Include actual input bytes
+# as well, so the same selection cannot approve a different implementation.
+function Get-ProjectUpdateTreeHash([string]$Root) {
+    Assert-PlainGenerationPath $Root
+    $entries = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($Root)
+    while ($pending.Count) {
+        $directory = $pending.Pop()
+        foreach ($entry in [IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos()) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "A linked update input requires a separate review: '$($entry.FullName)'."
+            }
+            $relative = [IO.Path]::GetRelativePath($Root,$entry.FullName).Replace('\','/')
+            if ($entry -is [IO.DirectoryInfo]) {
+                $pending.Push($entry.FullName)
+                $entries.Add("$relative/", '')
+                continue
+            }
+            $stream = [IO.File]::Open($entry.FullName, 'Open', 'Read', 'Read')
+            try { $entries.Add($relative, [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))) }
+            finally { $stream.Dispose() }
+        }
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($entries | ConvertTo-Json -Compress))
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
+
 # Standalone adapter upgrades never change a binding, workspace selection or
 # profile. Check the exact reviewed inputs again under the setup lock and after
 # candidate verification. An active receipt is the only publication point.
@@ -301,6 +329,17 @@ function Get-VoidAgentProjectUpdateToken {
     $fingerprint = [ordered]@{
         root=$repo; id=$ActivationId; version=$version; runtime=$platformRoot; rules=@($scope.rules | Sort-Object)
         receipt=Get-VoidAgentFileHash $state
+        source=@(
+            foreach ($name in 'adapters','capabilities','contracts','schemas','src','scripts','examples/documentation') {
+                Get-ProjectUpdateTreeHash (Join-Path $platformRoot $name)
+            }
+            Get-ProjectUpdateTreeHash (Split-Path -Parent $Plan.profilePath)
+            foreach ($name in 'vaw.ps1','version.json') {
+                $inputPath = Join-Path $platformRoot $name
+                Assert-PlainGenerationPath $inputPath
+                Get-VoidAgentFileHash $inputPath
+            }
+        )
         selected=@($Plan.capabilities | Where-Object selected | ForEach-Object { "$($_.id)/$($_.version)" } | Sort-Object)
         files=@(foreach ($file in $scope.activationPath,(Join-Path $repo '.governance/profile.json'),
             $Plan.profilePath,$bound.compositionPath,$bound.adapterRegistryPath,(Join-Path $platformRoot 'capabilities/registry.json')) {
@@ -353,7 +392,8 @@ function Get-VoidAgentProjectUpdateToken {
                     throw "The update cannot enable the excluded capability '$($cap.id)' for '$agent'."
                 }
             }
-            [ordered]@{agent=$agent; manifest=Get-VoidAgentFileHash $manifestPath; locator=Get-VoidAgentFileHash $locatorPath
+            [ordered]@{agent=$agent; installed=Get-ProjectUpdateTreeHash $package
+                manifest=Get-VoidAgentFileHash $manifestPath; locator=Get-VoidAgentFileHash $locatorPath
                 adapter=Get-VoidAgentFileHash (Join-Path $platformRoot "adapters/$agent/manifest.json")
                 skills=@($choice.skills | Sort-Object); capabilities=@($choice.capabilityIds | Sort-Object)}
         })

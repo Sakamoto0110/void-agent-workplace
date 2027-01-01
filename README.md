@@ -9,7 +9,7 @@ The project locator lives in the consumer's `.governance/profile.json`. Private
 definitions belong under `profiles/<profile-id>/` in the selected runtime.
 Keep existing workspace pins intact. See the [storage and identity contract](docs/stabilization-017.md).
 
-**VAW 1.0.0** is the first stable Windows x64 release. The canonical
+**[VAW 1.0.0](docs/release-1.0.md)** is the first stable Windows x64 release. The canonical
 version is `1.0.0.0`. Read the [compatibility promise](docs/versioning.md#the-1x-compatibility-promise)
 before upgrading. For new installations, use a clean checkout or the
 portable package in a new folder. Keep existing installations on their

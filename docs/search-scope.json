@@ -94,6 +94,8 @@
     {"id":"documentation-search","kind":"policy","path":"docs/policies/documentation-search.md"},
     {"id":"context-reinjection","kind":"policy","path":"docs/policies/context-reinjection.md","symbol":"vaw::context-reinjection","heading":"Resume in place"},
     {"id":"context-reinjection-guide","kind":"doc","path":"docs/context-reinjection.md"},
+    {"id":"release-1.0","kind":"doc","path":"docs/release-1.0.md","authority":"Stable installation and recovery limits"},
+    {"id":"release-candidate-2","kind":"doc","path":"docs/release-candidate-2.md","authority":"Private candidate qualification","lifecycle":"historical"},
     {"id":"release-notes-review","kind":"doc","path":"docs/release-notes-review.md","authority":"Planning or evidence"},
     {"id":"research-pilot","kind":"doc","path":"docs/research-pilot.md","authority":"Planning or evidence"},
     {"id":"search-review","kind":"doc","path":"docs/search-review.md","authority":"Planning or evidence"},
@@ -153,7 +155,7 @@
     {"id":"schema.records.workflow-state-record","kind":"schema","path":"schemas/records/workflow-state-record.schema.json"},
     {"id":"bridge-listening-handoff","kind":"handoff","path":"docs/agent/bridge-listening.json","decision":"bridge-listening"},
     {"id":"bridge-connect","kind":"pointer","path":"apps/Vaw.Bridge/Program.cs","symbol":"bridge_connect","heading":"bridge_connect","line":114,"authority":"MCP declaration"},
-    {"id":"setup-resume","kind":"pointer","path":"apps/Vaw.Setup/README.md","symbol":"setup-resume","heading":"Resume or end a conversation","line":303,"authority":"Legacy navigation"},
+    {"id":"setup-resume","kind":"pointer","path":"apps/Vaw.Setup/README.md","symbol":"setup-resume","heading":"Resume or end a conversation","line":338,"authority":"Legacy navigation"},
     {"id":"bridge-participant-observation","kind":"pointer","path":"Installed/Bridge/Pairings","symbol":"vaw::bridge-participant-observation","heading":"Pairings","authority":"Observation required"}
   ]
 }
