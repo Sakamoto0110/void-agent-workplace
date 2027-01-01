@@ -2,6 +2,29 @@
 
 [Implementation tasks](TODO.md) · [Architecture](architecture.md) · [Storage and recovery](stabilization-017.md#authority-and-recovery)
 
+## RC2 scope
+
+[VAW 1.0 RC2](release-candidate-2.md) is a private development milestone.
+The [canonical product version](../version.json) remains `0.17.0.0`.
+The candidate builds on [scoped artifact release](#build-artifact-lifecycle),
+the [documentation foundation](#documentation-foundation) and
+[workspace composition](#workspace-composition) with a
+[portable root](#portable-workspace-root). The old global cleanup sweep stays retired.
+
+All 18 tasks under R01–R07 have completion evidence. Each parent remains
+active pending a separate [acceptance decision](../contracts/documentation/planning-and-closure.md#closure).
+Experimental features and work beyond the checks below stay outside RC2.
+
+| Objective | What the child report establishes | Remaining limit |
+| --- | --- | --- |
+| [R01 Bridge storage](#bridge-storage) | T01–T03 verified [owner isolation and recovery](bridge-storage-rehearsal.md) on copies. | The rehearsal predates the [current catalog and managed stores](../tools/databases/README.md#ownership-and-privacy). |
+| [R02 VAW data](#vaw-data) | T13, T04 and T05 traced usage, rebuilt catalogs and [restored selected stores](data-recovery-review.md) in isolation. | The laboratory results await owner review. Production adoption is separate. |
+| [R03 Documentation search](#documentation-search) | T06, T08 and T09 verified [exact lookup and bounded retrieval](search-review.md#follow-up-on-search-quality). | Some paraphrases missed the first five results. Broader search quality remains open. |
+| [R04 Database access](#database-access) | T07 exercised the [isolated application](search-review.md#isolated-application). | The data laboratory remains experimental and excluded from standard Setup and RC2. |
+| [R05 Documentation policy](#documentation-policy) | T14, T10 and T11 covered both handoff directions. The owner [closed T10 for the VAW pilot](context-reinjection.md#t10-decision). | Independent use by a first-time reader and account quota savings remain unverified. |
+| [R06 Changelog](#changelog) | T12 reconciled [synthetic releases and local Git ranges](release-notes-review.md#qualification-and-limits). | The public format awaits owner review. Publication requires separate evidence. |
+| [R07 Documentation migration](#documentation-migration) | T15–T18 reproduced the index and exercised changes, access loss and rollback in a [workspace rehearsal](search-review.md#workspace-rehearsal). | Coverage applies to the reviewed snapshots. Each live migration needs an approved inventory and scope mapping. |
+
 ## RC1 checkpoint
 
 The owner closed the **v1.0-rc1** development milestone on 2026-12-20 at

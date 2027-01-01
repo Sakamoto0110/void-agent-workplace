@@ -217,6 +217,13 @@ automatic registration, a force bind, a second scheduler or repeated repair loop
 
 ## Preservation and boundaries
 
+The [RC2 reader check](release-candidate-2.md) covers the exact pairs
+`0.17.0.0` reading `0.16.0.0` and `1.0.0.0` reading `0.17.0.0`. On
+`inspection_only`, keep the original reader and selection together.
+An inventory check cannot upgrade a package or authorize a database write.
+Use the matching runtime for normal operation. A mismatch outside those
+pairs requires investigation.
+
 Existing records, identities, dates and original checkpoint pins remain intact.
 New selected segments use their declared tracking configuration; other modules
 keep their existing owners. Runtime relocation does not adopt all project scopes.

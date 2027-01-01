@@ -70,7 +70,9 @@ Run `tests/Recovery/Stabilization.Tests.ps1 -Fixture <new-private-folder>` in Po
 
 A 0.17.0.0 host can inspect a 0.16.0.0 selection. Setup keeps the current registry,
 package owner and revisions. The selector reports both versions. Every review
-remains read-only. No other cross-version pair is qualified. Run
+remains read-only. The [RC2 rehearsal](release-candidate-2.md) separately
+checks a 1.0.0.0 reader against a 0.17.0.0 selection. Neither pair grants
+access to earlier generations through an intermediate version. Run
 `tests/Recovery/Generation.Tests.ps1 -Fixture <new-private-folder>` to exercise
 the version and integrity guards. For a workspace, the reader verifies the pinned
 inventory digest and manifest hashes before resolving membership. The inspection

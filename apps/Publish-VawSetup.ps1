@@ -23,7 +23,9 @@ $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw "The output already exists: '$output'." }
 . "$PSScriptRoot/Toolchain.ps1"
 . "$PSScriptRoot/RuntimePayload.ps1"
-$inputs = @(Get-VawRuntimeInputs -Root $root)
+$revision = & git -C $root rev-parse --verify HEAD
+if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the VAW revision.' }
+$null = Get-VawRuntimeInputs -Root $root -Revision $revision
 if ($UseInstalledPowerShell) {
     if ($PowerShellArchive) { throw 'Choose one source for PowerShell.' }
     $shell = Join-Path $root 'tools/powershell'
@@ -56,14 +58,7 @@ if ($UseInstalledPowerShell) {
 }
 
 $runtime = Join-Path $output 'runtime'
-[IO.Directory]::CreateDirectory($runtime) | Out-Null
-foreach ($relative in $inputs) {
-    $source = Join-Path $root $relative
-    Assert-VawLocalPath $source
-    $target = Join-Path $runtime $relative
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-    [IO.File]::Copy($source,$target)
-}
+Export-VawRuntimeInputs -Root $root -Revision $revision -Destination $runtime
 [IO.Directory]::CreateDirectory((Join-Path $runtime 'policies/frozen-capabilities')) | Out-Null
 $protections = [ordered]@{
     'worktree-closure' = 'Permanently retired worktree-closure/1. Preserve this protection.'
@@ -90,6 +85,8 @@ if ($IsWindows) {
 }
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Vaw.Setup/README.md') -Destination (Join-Path $output 'README.md')
+& git --no-optional-locks -C $root diff --quiet --no-ext-diff $revision -- apps
+if ($LASTEXITCODE -or (git -C $root rev-parse HEAD) -cne $revision) { throw 'The application sources or revision changed during publication.' }
 $zipPath = $null
 if ($Zip) {
     $zipPath = $output + '.zip'

@@ -24,7 +24,7 @@ function Assert-PayloadRejected([string]$Reason) {
 Invoke-FixtureGit init -q -b main
 $allowed = @('version.json','docs/guide.md','scripts/read.ps1','operations/installation.ps1',
     'contracts/worktrees/worktree-release.md','profiles/managed-project/profile.json')
-$private = @('docs/workspace-relocation-plan.md','docs/search-scope.json','profiles/custom/profile.json',
+$private = @('docs/workspace-relocation-plan.md','docs/search-scope.json','docs/deployment-1-plan.md','profiles/custom/profile.json',
     'operations/tracking/history.md','workplaces/sample/workplace.json','policies/deployment/owner-release')
 foreach ($name in $allowed + $private) { Add-FixtureInput $name }
 Invoke-FixtureGit add -f .
@@ -33,6 +33,12 @@ Add-FixtureInput 'examples/local-note.md'
 Add-FixtureInput 'scripts/local-output.json'
 $actual = @(Get-VawRuntimeInputs $root)
 if (Compare-Object $allowed $actual -CaseSensitive) { throw 'Runtime package membership differs from the fixture.' }
+$destination = Join-Path $root 'output'
+Export-VawRuntimeInputs -Root $root -Revision (git -C $root rev-parse HEAD) -Destination $destination
+$exported = @(Get-ChildItem -LiteralPath $destination -File -Recurse -Force | ForEach-Object {
+    [IO.Path]::GetRelativePath($destination,$_.FullName).Replace('\','/')
+})
+if (Compare-Object $allowed $exported -CaseSensitive) { throw 'Unexpected runtime export.' }
 [IO.File]::AppendAllText("$root/docs/guide.md",'dirty')
 Assert-PayloadRejected 'runtime source changes'
 Add-FixtureInput 'docs/guide.md'

@@ -40,7 +40,11 @@ The executable and its windows use the shared vD-Resources app icon
 
 Use [`tools/Build.ps1`](../../tools/Build.ps1) to install all three tools
 in a clone. The separate command below produces a portable Setup and Bridge
-archive. It requires a VAW source checkout, the .NET 10 SDK and PowerShell 7.
+archive. It requires a Git checkout with clean runtime sources, the .NET 10
+SDK and PowerShell 7. The package selects committed runtime inputs and the
+two generic profile templates. It creates its own protection markers.
+Local policies, relocation records and private workplace definitions stay
+with the original installation.
 
 ```powershell
 pwsh -ExecutionPolicy Bypass -File ./apps/Publish-VawSetup.ps1 -Zip
@@ -289,9 +293,9 @@ reasoning are outside this log.
 
 The MCP Bridge is stable for the RC1 workflows. A successful tool check
 confirms discovery. Use **Diagnostics** to confirm that each chat received
-and answered a message. Activity is stored in the VAW runtime.
-[Collection in each workspace or standalone project](../../docs/ROADMAP.md#bridge-storage)
-is planned.
+and answered a message. Managed installations store conversations in
+[each workspace or standalone project](../../docs/ROADMAP.md#bridge-storage).
+The runtime stores routing information and administrative events.
 
 **MCP** shows installation access switches, an independent server check
 and local client registration controls. Access can be turned off without

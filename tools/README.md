@@ -148,8 +148,11 @@ NuGet restore still needs a package source or a populated cache.
 Close Setup and any clients running the installed Bridge, then rerun the
 build after pulling changes. Keep private data outside the packaged directories.
 The build checks the installed files against the inventory and stops on
-unexpected changes. On the first update of an older installation without an
-inventory, it preserves the previous desktop files in
+unexpected changes. A legacy installation without an inventory may still
+contain source-only plans excluded from RC2. When the build reports an
+extra file, stop and review it locally. Keep the previous installation for
+recovery and qualify a fresh clone separately. The first compatible update
+of a legacy installation preserves the previous desktop files in
 `recovery/tooling-legacy.zip`. If an update is interrupted, inspect
 `recovery/tooling-update/` and `registry/deployment-host/current.json`
 before retrying.
