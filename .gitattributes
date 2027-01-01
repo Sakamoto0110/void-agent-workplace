@@ -1,0 +1,12 @@
+# Source archives omit private maintenance inputs, historical installation
+# plans and the deployment lab. Keep all originals in the private Git history.
+/operations/profiles export-ignore
+/operations/tracking export-ignore
+/tests/Deployment export-ignore
+/docs/deployment-1-plan.md export-ignore
+/docs/deployment-1-qualification.md export-ignore
+/docs/installation-commands-plan.md export-ignore
+/docs/upgrade-0.8.md export-ignore
+/docs/workspace-relocation-plan.md export-ignore
+/docs/workspace-write-boundary-plan.md export-ignore
+/docs/search-scope.json export-ignore

@@ -421,3 +421,73 @@ prior attempts when a fix makes the same scenario pass.
 
 **Gaps:** none
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-014" -->
+## Initial stable transition checks
+
+**Record ID:** VAW-RUN-014
+
+**Scope:** vaw
+
+**Date:** 01/01/2027 02:59 -03:00
+
+**Requirement:** [VAW-VALREQ-011](VALIDATION_REQUIREMENTS.md#stable-package-transition)
+
+**Environment:** Windows x64, PowerShell 7.6.9, .NET SDK 10.0.402 and Python 3.15.
+
+**Revision:** de6e25da648ef054cb1b16951d863fe27e5f74b2 with the new regression and transition tests under development.
+
+**Tree state:** dirty
+
+**Seed:** Separate RC2 and 1.0 builds with disposable project, two-member workspace, temporary native client profiles and synthetic data.
+
+**Replay:** Run the [standalone update regression](../apps/Vaw.Setup.Tests/update-smoke.py) against the first 1.0 build. Change only the installed command bytes after reviewing the two-adapter selection.
+
+**Expected:** A clean 1.0 install identifies its source and exposes both agent catalogs. An older selection allows inspection only. A matching 1.0 selection accepts writes. The offline return preserves newer user work, policy and committed data, original packages and protection markers.
+
+**Actual:** The command changed but the review token stayed the same. The reader and offline transition checks passed after correcting two test inputs.
+
+**Evidence:** [Review drift](ISSUES.md#standalone-review-missed-changed-command-bytes) blocked acceptance. The first test also expected a remote binding file for a local project. Local binding uses the activation record. The scoped storage test needs the fixture executable instead of a direct DLL launch. Both corrected invocations passed.
+
+**Result:** failed
+
+**Gaps:** Repeat with content-bound reviews and a complete two-reader rehearsal.
+<!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-015" -->
+## Stable transition replay
+
+**Record ID:** VAW-RUN-015
+
+**Scope:** vaw
+
+**Date:** 01/01/2027 03:08 -03:00
+
+**Requirement:** [VAW-VALREQ-011](VALIDATION_REQUIREMENTS.md#stable-package-transition)
+
+**Environment:** Windows x64, PowerShell 7.6.9, .NET SDK 10.0.402 for desktop builds, Git 2.56.0 and Python 3.15.
+
+**Revision:** dc83bcacc23a368fcb357d573bf719e33a4f5359. The preceding 1.0 build at de6e25d supplied the unchanged native application sources for the WPF and native discovery tests. The previous distribution used bdf5112.
+
+**Tree state:** clean
+
+**Seed:** Independent build clone, two unpacked readers, disposable local project and two-repository workspace, both adapter types, temporary client homes and generated stores.
+
+**Replay:** Run the [stable procedure](release-1.0.md#repeat-the-private-qualification) and the [WPF and transport tests](../apps/Vaw.Setup.Tests/README.md). Compare the desktop file inventory, inspect the exported runtime, then rehash the portable files after a ZIP round trip. Repeat the [ranking cases](ISSUES.md#four-paraphrases-miss-their-expected-section) independently.
+
+**Expected:** A clean 1.0 install identifies its source and exposes both agent catalogs. An older selection allows inspection only. A matching 1.0 selection accepts writes. The offline return preserves newer user work, policy and committed data, original packages and protection markers.
+
+**Actual:** Both installed readers passed the cold rehearsal. Setup kept exclusions and the previous receipt. Changing either an installed command or a source module invalidated the review. A workspace mismatch refused writes. The matching candidate ran all four catalogs and changed a member rule. The previous reader retained the new rule, project edits and committed rows after return.
+
+**Evidence:** The test interrupted both directions for each installation type. The build verified 313 desktop entries and 305 runtime files. All 972 entries in the portable preflight archive matched. The Codex app server listed five tools and Claude Code connected in a disposable home. Native peers exchanged messages in both directions. Independent tests covered swapped and missing stores, interrupted recovery, backup, access loss and post-write rollback refusal. WPF checks covered two widths per installation view.
+
+**Result:** passed
+
+**Gaps:** none
+
+This result covers the defined offline Windows scope. The exact integrated
+archive has its own build identity, asset digest and publication record.
+The rehearsal does not establish live adoption, hardware failure tolerance,
+or general workspace switching. See the [open search issue](ISSUES.md#four-paraphrases-miss-their-expected-section)
+for the separate ranking limitation.
+<!-- vaw:end -->

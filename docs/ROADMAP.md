@@ -2,17 +2,32 @@
 
 [Implementation tasks](TODO.md) · [Architecture](architecture.md) · [Storage and recovery](stabilization-017.md#authority-and-recovery)
 
+## Stable 1.0 scope
+
+[VAW 1.0.0](release-1.0.md) accepts the documented stable Windows x64
+interfaces under the [1.x commitment](versioning.md#the-1x-compatibility-promise).
+The [history](HISTORY.md) records the six technical decisions since RC2.
+All 33 implementation tasks have evidence. Eleven roadmap objectives are
+complete. [Database access](#database-access) stays open for a later
+decision because its laboratory views are experimental. The execution
+controller also remains experimental.
+
+[Search ranking](ISSUES.md#four-paraphrases-miss-their-expected-section)
+has a known limitation. A cold transition between the two real readers
+was rehearsed on disposable installations. Live adoption and general
+workspace switching remain separate decisions.
+
 ## RC2 scope
 
 [VAW 1.0 RC2](release-candidate-2.md) is a private development milestone.
-The [canonical product version](../version.json) remains `0.17.0.0`.
-The candidate builds on [scoped artifact release](#build-artifact-lifecycle),
+The candidate used product version `0.17.0.0`.
+The candidate built on [scoped artifact release](#build-artifact-lifecycle),
 the [documentation foundation](#documentation-foundation) and
 [workspace composition](#workspace-composition) with a
 [portable root](#portable-workspace-root). The old global cleanup sweep stays retired.
 
-All 18 tasks under R01–R07 have completion evidence. Each parent remains
-active pending a separate [acceptance decision](../contracts/documentation/planning-and-closure.md#closure).
+At RC2, all 18 tasks under R01–R07 had completion evidence. Each parent
+awaited a separate [acceptance decision](../contracts/documentation/planning-and-closure.md#closure).
 Experimental features and work beyond the checks below stay outside RC2.
 
 | Objective | What the child report establishes | Remaining limit |
@@ -45,7 +60,7 @@ cover their own revisions. The integration review added
 [workspace removal](../apps/Vaw.Setup/README.md#uninstall-a-workspace) with one
 confirmation for the workspace and its listed projects.
 
-## What comes next
+## Original review sequence
 
 **VAW is the first consumer of its documentation policy.** The first five
 blocks qualified the individual workflows. [Block 7](#documentation-migration)
@@ -116,7 +131,9 @@ Adding all three numbers would overstate the model input.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R01-01](HISTORY.md#local-bridge-conversations) records the stable scope and its limits.
 
 The [installation boundary](bridge-storage-boundary.md) defines table ownership
 and store selection. The [isolated rehearsal](bridge-storage-rehearsal.md)
@@ -153,7 +170,9 @@ Neither path should revive a deleted chat or restore a pairing on reinstall.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R02-01](HISTORY.md#data-and-recovery) records the stable scope and its limits.
 
 **Acceptance:** An operator can trace an operation to its installation and source revision, inspect research usage with its measurement limits, rebuild catalog views, export a selected scope and verify a recovery copy in isolation.
 
@@ -192,7 +211,9 @@ results. The group passed at `c1ed104` in isolation. Owner review remains open.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R03-01](HISTORY.md#scoped-documentation-search) records the stable scope and its limits.
 
 The [search pilot](search-review.md#search-results) qualified exact declarations.
 The [follow-up](search-review.md#follow-up-on-search-quality) improved top-five
@@ -236,6 +257,8 @@ that semantic retrieval improves those results within the same access rules.
 The [isolated application](search-review.md#isolated-application) passed T07.
 The owner chose to retain the experimental usage view. The standard Setup
 build excludes the laboratory. Product integration and acceptance remain open.
+The 1.0 release defers this objective. To close it, qualify selection, search
+and a scope-limited export from the standard application.
 
 **Acceptance:** From the main VAW application, an operator can choose the global store or one installation, inspect its health and contents, search documentation and export only the displayed scope.
 
@@ -256,7 +279,9 @@ before writing.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R05-02](HISTORY.md#documentation-handoff) records the stable scope and its limits.
 
 The [Bridge guide](bridge-listening.md) and its [agent handoff](agent/bridge-listening.json)
 led the owner and an independent reader to the same decision and revision.
@@ -306,7 +331,9 @@ stale handoffs. Authors should only have to update the decision once.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R06-01](HISTORY.md#release-notes) records the stable scope and its limits.
 
 The [release rehearsal](release-notes-review.md) covers the synthetic release,
 local Git ranges and agent packages. The [changelog contract](../contracts/changelog/changelog-contract.md)
@@ -330,7 +357,9 @@ RC1 contained only the proposal. The command and optional skills follow RC1.
 
 **Parent:** none
 
-**Status:** active
+**Status:** completed
+
+**Evidence:** [VAW-CR-R07-01](HISTORY.md#documentation-inventory) records the stable scope and its limits.
 
 Preserve the existing canonical files, document IDs, links, revisions and
 history. Give people and agents the appropriate view of the same decision.

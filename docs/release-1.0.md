@@ -30,6 +30,12 @@ archive bytes. It does not establish who produced the archive. The separate
 [build procedure](../tools/README.md) also builds the deployment host.
 An installation needs its own authorization before it can deploy a product.
 
+Use the portable ZIP to install. Automatically generated source archives
+omit historical installation plans, private maintenance inputs, the deployment
+laboratory and the corresponding source inventory. A full private Git clone
+retains those records and is required for source builds and qualification.
+These exclusions do not sanitize Git history or change repository access.
+
 ## Upgrade and return limits
 
 An update review covers the installed commands, the selected profile and
@@ -83,6 +89,13 @@ The workspace exchange is test infrastructure. It assumes offline, trusted
 inputs and no concurrent writers. It does not migrate a running machine,
 certify power loss, upgrade native client registrations or replace a
 production recovery procedure. See the [release criteria](VALIDATION_REQUIREMENTS.md#stable-package-transition).
+
+## Known issue
+
+Four of 40 bilingual search questions missed the expected heading in the
+first five results during qualification. For registration IDs, shared test
+files and bug ownership, use the [direct routes and reproduction steps](ISSUES.md#four-paraphrases-miss-their-expected-section).
+A missing result cannot establish that a policy or earlier decision is absent.
 
 ## Stable scope
 
