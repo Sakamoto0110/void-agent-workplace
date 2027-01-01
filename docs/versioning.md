@@ -36,6 +36,34 @@ Increment behavior is deterministic:
 1.2.3.4 --revision-> 1.2.3.5
 ```
 
+## The 1.x compatibility promise
+
+Starting at `1.0.0.0`, VAW commits to compatibility throughout 1.x for
+documented stable contracts, public APIs and commands, and persistent
+formats. The promise covers documented parameters, defaults, machine
+readable results, exit codes and the meaning of existing data and controls.
+A minor release may add optional features. A patch may correct behavior
+within a contract. A revision may only change internal details. Removing a
+supported operation, changing its documented meaning, or invalidating a
+supported persistent format without a compatible migration requires a new
+major version.
+
+A newer 1.x reader must preserve supported 1.x data or provide a documented,
+recoverable conversion. A conversion must verify its inputs, retain the
+last working selection, and reject incompatible writes. A previous reader
+need not understand new features. A downgrade requires its own verified
+return procedure. Keep the original installation and a current backup.
+
+The data laboratory and the execution controller are experimental. Their
+interfaces are outside this commitment. Internal implementation details,
+generated caches and exact human-readable layout are also outside it.
+The documented boundaries for permissions, suspended operations and
+retired capabilities still apply. Compatibility never authorizes a write,
+a deployment or a change to an installed package.
+
+The [RC2 checkpoint](release-candidate-2.md) predates this promise.
+Its `0.17.0.0` installations retain their exact version and package identities.
+
 ## Local commands
 
 Read the canonical and public forms:
