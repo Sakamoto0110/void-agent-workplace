@@ -1,13 +1,13 @@
 # Native MCP startup and Setup store with a new isolated runtime. No client registration.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Fixture, [Parameter(Mandatory)][string]$Bridge,
-      [Parameter(Mandatory)][string]$SetupAssembly)
+      [Parameter(Mandatory)][string]$SetupAssembly,
+      [ValidateSet('0.17.0.0','1.0.0.0')][string]$RuntimeVersion='0.17.0.0')
 $ErrorActionPreference='Stop'
 if (![IO.Path]::IsPathFullyQualified($Fixture) -or (Test-Path -LiteralPath $Fixture)) {throw 'Use a new absolute directory.'}
 $root=[IO.Directory]::CreateDirectory($Fixture).FullName
 . "$PSScriptRoot/../../scripts/bridge-maintenance.ps1"
 Set-Content "$root/vaw.ps1" '# Offline fixture'
-Set-Content "$root/version.json" '{"version":"0.17.0.0"}'
 $op=[guid]::NewGuid()
 $assembly=[Reflection.Assembly]::LoadFrom($SetupAssembly)
 $native=Join-Path (Split-Path -Parent $SetupAssembly) 'runtimes/win-x64/native/e_sqlite3.dll'
@@ -54,6 +54,34 @@ function Assert-Refused([scriptblock]$Action,[string]$Message) {
     catch { if ($_.Exception.GetBaseException().Message -notlike "*$Message*") {throw}; return }
     throw 'Unexpectedly admitted the operation.'
 }
+foreach ($bad in '{}','[]','{"version":null}','{"version":["0.17.0.0"]}','{"version":1}',
+    '{"version":"0.16.0.0"}','{"version":"0.17.0.1"}','{"version":"1.0.0"}','{"version":"1.0.0.1"}',
+    '{"version":"1.0.0.0 "}','{"version":"1.0.0.0\u0000"}','{"version":"1.0.0.0-rc2"}',
+    '{"version":"0.16.0.0","version":"1.0.0.0"}','{"Version":"0.17.0.0","version":"1.0.0.0"}') {
+    Set-Content -LiteralPath "$root/version.json" -Value $bad
+    Assert-Refused { Enter-VawBridgeMaintenance $root $op -IfIdle } 'Bridge maintenance requires'
+}
+if ((Test-Path -LiteralPath "$root/installations") -or (Test-Path -LiteralPath "$root/mcp")) {
+    throw 'Rejected versions must not create any maintenance state.'
+}
+'PASS unsupported and ambiguous runtime versions fail before creating a pause or lock'
+foreach ($pair in @('0.17.0.0','0.16.0.0'),@('1.0.0.0','0.17.0.0')) {
+    $candidate=Join-Path $root "host-$($pair[0])"
+    $workspace=Join-Path $candidate 'workspace'
+    $activation=Join-Path $workspace '.governance/state/activation.json'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($activation))
+    [void][IO.Directory]::CreateDirectory("$candidate/installations")
+    Set-Content "$candidate/vaw.ps1" '# Inspection fixture'
+    Set-Content "$candidate/version.json" (@{version=$pair[0]} | ConvertTo-Json)
+    Set-Content "$candidate/installations/installation.json" (@{schemaVersion=1;activationPath=$activation} | ConvertTo-Json)
+    Set-Content $activation (@{platformVersion=$pair[1];infrastructureRoot=$candidate;workplacePath=$workspace} | ConvertTo-Json)
+    Assert-Refused { Enter-VawBridgeMaintenance $candidate $op } 'inspection only'
+    if ((Test-Path -LiteralPath "$candidate/installations/bridge.pause") -or (Test-Path -LiteralPath "$candidate/mcp")) {
+        throw 'An inspection host created maintenance state.'
+    }
+}
+'PASS inspection-only generations cannot take a maintenance lease'
+Set-Content "$root/version.json" (@{version=$RuntimeVersion} | ConvertTo-Json)
 $first=$second=$null
 try {
     $first=Test-Startup codex

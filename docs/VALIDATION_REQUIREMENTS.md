@@ -185,3 +185,23 @@ A change in acceptance gets a new ID. Earlier results retain their meaning.
 
 **Acceptance:** Verify the root and its source independently, check a clean bootstrap and prove recovery after a terminated process.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-010" -->
+## Private release candidate
+
+**Record ID:** VAW-VALREQ-010
+
+**Scope:** vaw
+
+**Date:** 01/01/2027 02:30 -03:00
+
+**Target:** VAW 1.0 RC2 on Windows x64
+
+**Scenario:** Build the tools from a clean checkout. Generate a workspace with two members, inspect its pinned adapters with the next reader and return to the original host. Rehearse isolated Bridge maintenance, instance recovery and document enrollment.
+
+**Expected:** Setup, Bridge and the deployment host identify the source revision. Setup and the CLI can inspect the previous selection without executing its adapters. Returning to the original reader preserves every pin.
+
+**Expected failures:** Reject ambiguous versions, unsupported pairs, altered inventories, writes across generations and private state submitted as a runtime input.
+
+**Acceptance:** Check the package inventory, both exact reader pairs, a complete offline backup and restore, an interrupted migration, and the original selection after the rehearsal. No live activation, repository visibility, product version or owner decision changes.
+<!-- vaw:end -->

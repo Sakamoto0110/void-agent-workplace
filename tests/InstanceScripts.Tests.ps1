@@ -21,6 +21,33 @@ try {
     & "$tools/Protect-Instance.ps1" @params
     if ((& "$tools/New-Instance.ps1" @params).result -ne 'Created' -or
         (& "$tools/New-Instance.ps1" @params).result -ne 'Already exists') { throw 'Unexpected creation result.' }
+    # A candidate reader may inspect package metadata only. Both online
+    # indexing and offline management must refuse before touching the store.
+    $selection = Join-Path $runtime 'installations/installation.json'
+    $owner = Join-Path $base 'pinned'
+    $state = [IO.Directory]::CreateDirectory("$owner/.governance/state")
+    $locator = Join-Path $state.FullName 'activation.json'
+    [IO.File]::WriteAllText($locator, (@{platformVersion='0.17.0.0'; infrastructureRoot=$runtime; workplacePath=$owner} | ConvertTo-Json))
+    [IO.File]::WriteAllText($selection, (@{schemaVersion=1; activationPath=$locator} | ConvertTo-Json))
+    $original = [IO.File]::ReadAllBytes("$runtime/version.json")
+    $before = (Get-ChildItem "$runtime/databases" -File -Recurse | Sort-Object FullName | Get-FileHash).Hash -join ','
+    try {
+        [IO.File]::WriteAllText("$runtime/version.json",'{"productId":"void-agent-workplace","version":"1.0.0.0"}')
+        foreach ($command in 'Protect-Instance','Update-Instance','Update-DocumentIndex') {
+            $options = $params.Clone()
+            if ($command -eq 'Update-DocumentIndex') { $options.Review = $base }
+            try { & "$tools/$command.ps1" @options; throw "Unexpected acceptance by $command." }
+            catch { if ($_.Exception.Message -notmatch 'inspection only') { throw } }
+        }
+        if ((Test-Path "$runtime/installations/bridge.pause") -or
+            ((Get-ChildItem "$runtime/databases" -File -Recurse | Sort-Object FullName | Get-FileHash).Hash -join ',') -cne $before) {
+            throw 'Inspection changed the selected store or left a pause.'
+        }
+    } finally {
+        [IO.File]::WriteAllBytes("$runtime/version.json",$original)
+        [IO.File]::Delete($selection)
+    }
+    'PASS cross-generation instance protection and online/offline writer refusal'
     $reader = [IO.File]::Open("$runtime/mcp/bridge.lock",'Open','Read','Read')
     try {
         Denied { & "$tools/Update-Instance.ps1" @params }

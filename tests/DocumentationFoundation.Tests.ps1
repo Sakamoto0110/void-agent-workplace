@@ -33,6 +33,8 @@ try {
     }
     Copy-Item -Path "$source/tools/databases/*.ps1" -Destination $tools
     Copy-Item -LiteralPath "$source/scripts/bridge-maintenance.ps1" -Destination "$runtime/scripts"
+    $filesystem = [IO.Directory]::CreateDirectory("$runtime/src/VoidAgent.Filesystem")
+    Copy-Item -LiteralPath "$source/src/VoidAgent.Filesystem/Storage.ps1" -Destination $filesystem.FullName
     Copy-Item -LiteralPath $exe.Directory.FullName -Destination "$runtime/apps/Vaw.Instances/bin/cli" -Recurse
     Write-ExampleJson "$runtime/version.json" @{productId='void-agent-workplace';version='0.17.0.0'}
     [IO.File]::WriteAllText("$runtime/vaw.ps1",'')

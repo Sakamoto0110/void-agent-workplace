@@ -95,7 +95,9 @@ try {
     $target = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ReturnRoot))
     if ($source -eq $target) { throw 'Use a separate, inactive return directory.' }
     $mode = Get-VawGenerationContext $source
-    if (!$mode.inspectionOnly) { throw 'Expected a 0.17 host inspecting a 0.16 selection.' }
+    if (!$mode.inspectionOnly -or $mode.hostVersion -cne '0.17.0.0' -or $mode.selectedVersion -cne '0.16.0.0') {
+        throw 'Expected a 0.17 host inspecting a 0.16 selection.'
+    }
     $db = Join-Path $target '.local/setup-bridge/bridge.sqlite'
     Assert-PlainGenerationPath $db
     foreach ($suffix in '','-wal','-shm','-journal') {

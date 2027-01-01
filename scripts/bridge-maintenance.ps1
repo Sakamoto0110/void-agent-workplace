@@ -1,18 +1,25 @@
 # Dot-source in an offline transition controller. Hold the returned stream for
 # the entire storage operation. Closing the stream alone leaves the pause durable.
+. "$PSScriptRoot/../src/VoidAgent.Filesystem/Storage.ps1"
+
 function Enter-VawBridgeMaintenance {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RuntimeRoot, [Parameter(Mandatory)][guid]$Operation, [switch]$IfIdle)
     $ErrorActionPreference='Stop'
     if (![IO.Path]::IsPathFullyQualified($RuntimeRoot) -or $Operation -eq [guid]::Empty) { throw 'Expected an absolute runtime and an operation ID.' }
     $root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
-    if (!(Test-Path -LiteralPath "$root/vaw.ps1" -PathType Leaf) -or
-        (Get-Content -LiteralPath "$root/version.json" -Raw | ConvertFrom-Json).version -cne '0.17.0.0') {
-        throw 'This protocol requires a verified 0.17 runtime and compatible Bridge binaries.'
-    }
     for ($parent=[IO.DirectoryInfo]::new($root); $parent; $parent=$parent.Parent) {
         if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked runtime path.' }
     }
+    # Qualify each maintenance protocol explicitly. Never coerce arrays or
+    # ambiguous version keys to a supported version.
+    $unsupported='Bridge maintenance requires a verified 0.17.0.0 or 1.0.0.0 runtime and compatible binaries.'
+    if (!(Test-Path -LiteralPath "$root/vaw.ps1" -PathType Leaf)) { throw $unsupported }
+    try { $version = (Read-VawGenerationRecord "$root/version.json")['version'] }
+    catch { throw $unsupported }
+    if ($version -isnot [string] -or !@('0.17.0.0','1.0.0.0').Contains($version)) { throw $unsupported }
+    # An offline transition can own a pause, but it cannot write an inspection-only selection.
+    Assert-VawWritableGeneration -Root $root -RestrictOnly
     $pause=Join-Path $root 'installations/bridge.pause'
     $lock=Join-Path $root 'mcp/bridge.lock'
     $receipt=Join-Path $root "installations/bridge-$Operation.released"

@@ -22,6 +22,8 @@ if (!$OutputRoot) {
 $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw "The output already exists: '$output'." }
 . "$PSScriptRoot/Toolchain.ps1"
+. "$PSScriptRoot/RuntimePayload.ps1"
+$inputs = @(Get-VawRuntimeInputs -Root $root)
 if ($UseInstalledPowerShell) {
     if ($PowerShellArchive) { throw 'Choose one source for PowerShell.' }
     $shell = Join-Path $root 'tools/powershell'
@@ -55,34 +57,21 @@ if ($UseInstalledPowerShell) {
 
 $runtime = Join-Path $output 'runtime'
 [IO.Directory]::CreateDirectory($runtime) | Out-Null
-foreach ($name in 'src','adapters','capabilities','contracts','docs','examples','schemas','scripts','workplaces',
-    'Activate.ps1','AGENTS.md','README.md','version.json','vaw.ps1') {
-    $source = Join-Path $root $name
-    if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $runtime -Recurse }
-}
-$operations = [IO.Directory]::CreateDirectory((Join-Path $runtime 'operations'))
-# Ship only the readers. Maintenance records, bindings and packages are private.
-foreach ($reader in 'installation.ps1','maintenance.ps1') {
-    Copy-Item -LiteralPath (Join-Path $root "operations/$reader") -Destination $operations.FullName
-}
-# The active runtime can contain private project profiles alongside the bundled templates.
-$templates = [IO.Directory]::CreateDirectory((Join-Path $runtime 'profiles'))
-foreach ($template in 'local-project','managed-project') {
-    $destination = $templates.CreateSubdirectory($template)
-    foreach ($file in 'profile.json','composition.json','adapter-registry.json') {
-        Copy-Item -LiteralPath (Join-Path $root "profiles/$template/$file") -Destination $destination.FullName
-    }
+foreach ($relative in $inputs) {
+    $source = Join-Path $root $relative
+    Assert-VawLocalPath $source
+    $target = Join-Path $runtime $relative
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    [IO.File]::Copy($source,$target)
 }
 [IO.Directory]::CreateDirectory((Join-Path $runtime 'policies/frozen-capabilities')) | Out-Null
 $protections = [ordered]@{
     'worktree-closure' = 'Permanently retired worktree-closure/1. Preserve this protection.'
-    'workspace-deployment' = 'Workspace deployment mutations require explicit owner release.'
+    'workspace-deployment' = 'The legacy route is frozen. Only inspection and cleanup reports remain available.'
 }
 foreach ($marker in $protections.Keys) {
-    $activeMarker = Join-Path $root "policies/frozen-capabilities/$marker"
     $targetMarker = Join-Path $runtime "policies/frozen-capabilities/$marker"
-    if (Test-Path -LiteralPath $activeMarker -PathType Leaf) { Copy-Item -LiteralPath $activeMarker -Destination $targetMarker }
-    else { [IO.File]::WriteAllText($targetMarker, $protections[$marker]) }
+    [IO.File]::WriteAllText($targetMarker, $protections[$marker])
 }
 
 $bundledVersion = (Get-Content -LiteralPath (Join-Path $runtime 'version.json') -Raw | ConvertFrom-Json).version

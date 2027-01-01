@@ -150,10 +150,11 @@ try {
             $ActivationPath = $resolved.selectionPath
         }
     }
-    if ($InfrastructureRoot -and (Get-VawGenerationContext $InfrastructureRoot).inspectionOnly) {
+    $generation = if ($InfrastructureRoot) { Get-VawGenerationContext $InfrastructureRoot }
+    if ($generation -and $generation.inspectionOnly) {
         if (!$resolved -or !$resolved.inspectionOnly) { throw 'Inspection requires a verified registration or member.' }
         $proof = if ($resolved['setup'] -ceq 'completed') {
-            Test-VawStandaloneGeneration $resolved.root
+            Test-VawStandaloneGeneration $resolved.root $generation.selectedVersion
         } else {
             Test-VawGenerationInventory $InfrastructureRoot (Read-Map $resolved.selectionPath) -Full
         }

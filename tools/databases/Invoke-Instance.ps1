@@ -48,6 +48,9 @@ function Invoke-VawInstance {
     }
     $plan = Resolve-VawDatabasePlan @selection
     $runtime = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($RuntimeRoot))
+    # An inspection host may read the inventory, but it must never open the
+    # selected generation's databases, even with a caller-supplied lease.
+    Assert-VawWritableGeneration $runtime -RestrictOnly
     $lock = Join-Path $runtime 'mcp/bridge.lock'
     $pause = Join-Path $runtime 'installations/bridge.pause'
     $online = $Action -in 'index','find','blocks','read-block','artifact'
@@ -86,6 +89,7 @@ function Invoke-VawInstance {
             $ownsLease = $true
         }
         $fresh = Resolve-VawDatabasePlan @selection
+        Assert-VawWritableGeneration $runtime -RestrictOnly
         if (($plan | ConvertTo-Json -Compress -Depth 10) -cne ($fresh | ConvertTo-Json -Compress -Depth 10)) {
             throw 'Registration changed while acquiring the maintenance lock.'
         }

@@ -1,6 +1,6 @@
 # Self-contained. Never register a real client, launch a listener or mutate a consumer.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Fixture,[string]$RepositoryFixture)
+param([Parameter(Mandatory)][string]$Fixture,[string]$RepositoryFixture,[switch]$InspectNextHost)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (![IO.Path]::IsPathFullyQualified($Fixture) -or (Test-Path -LiteralPath $Fixture)) { throw 'Supply a new absolute fixture path.' }
@@ -72,7 +72,7 @@ Require ((& git -C "$folder/alpha" status --porcelain --untracked-files=all | Wh
 $packages = @(foreach ($id in $ids) {
     $composition=Read-Json "$profiles/$id/composition.json"
     if (@($composition.capabilities | Where-Object id -In 'workspace-deployment','deployment','worktree-closure').Count) { throw 'Invalid test composition.' }
-    $destination = Join-Path $root "installations/test/packages/$id/codex"
+    $destination = Join-Path $root "installations/deployments/stabilization-test/packages/$id/codex"
     Install-VoidAgentProfileAdapter -ProfilePath "$profiles/$id/profile.json" -Adapter codex -DestinationRoot $destination -BindingsPath $bindings -WorkplaceId group -WorkplacesPath $workplaces | Out-Null
     $destination
 })
@@ -82,7 +82,7 @@ foreach ($path in $packages) {
         $files[$file.FullName]=(Get-FileHash $file.FullName).Hash.ToLowerInvariant()
     }
 }
-$inventory=Join-Path $root 'installations/test/inventory.json'
+$inventory=Join-Path $root 'installations/deployments/stabilization-test/package-inventory.json'
 Write-Json @{roots=$packages;files=$files} $inventory
 $record=Get-Content $workspace.activationPath -Raw | ConvertFrom-Json -AsHashtable
 $record.packages=$packages
@@ -156,4 +156,41 @@ $outside=New-MemberRepository (Join-Path $RepositoryFixture 'other') 'outside'
 Expect-Rejection { Register-VoidAgentLocalActivation -Root $outside -Id outside -Type project -InfrastructureRoot $root -WorkspaceOwnerId standalone-group } 'cannot be added'
 $resolved=& pwsh -NoProfile -NonInteractive -File "$root/vaw.ps1" activation resolve beta | ConvertFrom-Json
 Require ($resolved.status -eq 'resolved' -and $resolved.ownerId -eq 'group' -and !$resolved.registered) 'activation resolve preserves virtual identity'
+if ($InspectNextHost) {
+    if ($platformVersion -cne '0.17.0.0') { throw 'This rehearsal needs a 0.17 fixture producer.' }
+    $selector = Join-Path $root 'installations/installation.json'
+    Write-Json @{schemaVersion=1; activationPath=$workspace.activationPath} $selector
+    $operations = [IO.Directory]::CreateDirectory("$root/operations")
+    Copy-Item -LiteralPath "$source/operations/installation.ps1" -Destination $operations.FullName
+    $pins = @($selector,$workspace.activationPath,$workspace.indexPath,$inventory,$bindings) + @($files.Keys)
+    $before = (Get-FileHash -LiteralPath $pins).Hash -join ','
+    $versionPath = Join-Path $root 'version.json'
+    $original = [IO.File]::ReadAllBytes($versionPath)
+    $candidate = Read-Json $versionPath
+    $candidate.version = '1.0.0.0'
+    try {
+        Write-Json $candidate $versionPath
+        $status = & pwsh -NoProfile -NonInteractive -File "$root/operations/installation.ps1" | ConvertFrom-Json
+        Require ($status.status -ceq 'inspection_only' -and $status.hostVersion -ceq '1.0.0.0' -and
+            $status.platformVersion -ceq $platformVersion -and $status.verifiedManifests -eq $packages.Count) 'candidate identifies the original package selection'
+        $view = Backend @{operation='list'}
+        $members = @($view.activations | Where-Object { $_.id -in 'group','alpha','beta' })
+        Require ($view.inspectionOnly -and $view.selectedVersion -ceq $platformVersion -and $members.Count -eq 3 -and
+            @($members | Where-Object status -ne 'resolved').Count -eq 0) 'Setup can inspect the original workspace and both members'
+        $PSNativeCommandUseErrorActionPreference=$false
+        $review = & pwsh -NoProfile -NonInteractive -File "$root/vaw.ps1" check -Id beta | ConvertFrom-Json
+        $code = $LASTEXITCODE
+        $PSNativeCommandUseErrorActionPreference=$true
+        Require ($code -eq 10 -and $review.context.mode -ceq 'inspection_only' -and
+            $review.checks.packages.status -ceq 'inventory_verified' -and $review.checks.packages.detail.files -eq $files.Count -and
+            $review.checks.skills.status -ceq 'older_adapters_not_executed') 'full CLI inspection checks every file without running the pinned adapters'
+        Expect-Rejection { Backend $edit } 'inspection only'
+        Expect-Rejection { Set-VoidAgentOwnerPolicy -RuntimeRoot $root -Id group -Path $folder -ExpectedToken $parent.token -Rules @() } 'inspection only'
+    } finally {
+        [IO.File]::WriteAllBytes($versionPath,$original)
+    }
+    $restored = & pwsh -NoProfile -NonInteractive -File "$root/operations/installation.ps1" | ConvertFrom-Json
+    Require ($restored.status -ceq 'active_installation' -and !$restored.inspectionOnly -and
+        ((Get-FileHash -LiteralPath $pins).Hash -join ',') -ceq $before) 'return to the original reader preserves registry, selectors, bindings and packages'
+}
 'PASS stabilization fixture'

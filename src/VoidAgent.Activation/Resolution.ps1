@@ -147,7 +147,7 @@ function Get-VoidAgentScopeCatalog {
                     if ($identity -and $setup.profileId -cnotin 'local-project','managed-project' -and $identity.profileId -cne $setup.profileId) {
                         throw 'Standalone package and project profile differ.'
                     }
-                    if ($generation.inspectionOnly) { $null = Test-VawStandaloneGeneration $row.root }
+                    if ($generation.inspectionOnly) { $null = Test-VawStandaloneGeneration $row.root $generation.selectedVersion }
                     $row.profileId = $setup.profileId
                 }
                 foreach ($other in $rows) {

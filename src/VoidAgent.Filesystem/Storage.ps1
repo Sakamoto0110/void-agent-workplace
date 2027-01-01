@@ -59,24 +59,42 @@ function Assert-PlainGenerationPath([string]$Path) {
     }
 }
 
-# The host and the selected workplace are independent. Only one older platform
-# has a qualified reader. Never infer write compatibility from a version range.
+function Read-VawGenerationRecord([string]$Path) {
+    # Reject duplicate top-level selectors before a JSON conversion can
+    # silently choose the last value and admit a different generation.
+    Assert-PlainGenerationPath $Path
+    $text = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true))
+    $document = [Text.Json.JsonDocument]::Parse($text)
+    try {
+        if ($document.RootElement.ValueKind -ne 'Object') { throw 'Expected a generation record.' }
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $document.RootElement.EnumerateObject()) {
+            if (!$names.Add($property.Name)) { throw 'Ambiguous generation record.' }
+        }
+    } finally { $document.Dispose() }
+    $text | ConvertFrom-Json -AsHashtable -Depth 64
+}
+
+# Qualify each inspection pair separately. Compatibility is not transitive
+# and never grants a writer access to another generation.
 function Get-VawGenerationContext([string]$Root) {
     $context = @{inspectionOnly=$false; hostVersion=$null; selectedVersion=$null}
     $selector = Join-Path (Get-VawStateDirectory $Root Selection) 'installation.json'
     if (!(Test-Path -LiteralPath $selector -PathType Leaf)) { return $context }
-    Assert-PlainGenerationPath $selector
-    $version = (Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw | ConvertFrom-Json -AsHashtable).version
-    $pointer = Get-Content -LiteralPath $selector -Raw | ConvertFrom-Json -AsHashtable
+    $version = (Read-VawGenerationRecord (Join-Path $Root 'version.json'))['version']
+    $pointer = Read-VawGenerationRecord $selector
     if ($pointer.schemaVersion -ne 1 -or !$pointer.activationPath) { throw 'Unsupported installation context.' }
     $file = [IO.Path]::GetFullPath($pointer.activationPath, $Root)
-    Assert-PlainGenerationPath $file
-    $active = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 64
+    $active = Read-VawGenerationRecord $file
     $context.hostVersion = $version
     $context.selectedVersion = $active['platformVersion']
-    if (!$version -or !$context.selectedVersion) { throw 'Missing host or selected platform version.' }
-    if ($version -ceq $context.selectedVersion) { return $context }
-    if ($version -cne '0.17.0.0' -or $context.selectedVersion -cne '0.16.0.0') {
+    if ($version -isnot [string] -or !$version -or $context.selectedVersion -isnot [string] -or !$context.selectedVersion) {
+        throw 'Missing or invalid host or selected platform version.'
+    }
+    if ($version.Equals($context.selectedVersion)) { return $context }
+    $compatible = ($version.Equals('0.17.0.0') -and $context.selectedVersion.Equals('0.16.0.0')) -or
+                  ($version.Equals('1.0.0.0') -and $context.selectedVersion.Equals('0.17.0.0'))
+    if (!$compatible) {
         throw [Management.Automation.ErrorRecord]::new(
             [NotSupportedException]::new('Unsupported host and selected platform versions.'),
             'UnsupportedVawGeneration', [Management.Automation.ErrorCategory]::InvalidData, $Root)
@@ -120,7 +138,9 @@ function Test-VawGenerationInventory {
           [switch]$Full)
     $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     $edition = $Selection.artifactEdition
-    if ($edition -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$' -or $Selection.platformVersion -cne '0.16.0.0' -or
+    $mode = Get-VawGenerationContext $Root
+    if ($edition -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$' -or
+        $mode.selectedVersion -cnotin '0.16.0.0','0.17.0.0' -or !$mode.selectedVersion.Equals($Selection.platformVersion) -or
         ![string]::Equals([IO.Path]::GetFullPath($Selection.infrastructureRoot),[IO.Path]::GetFullPath($Root),$comparison)) {
         throw 'The selected generation has a different owner, edition or platform.'
     }
@@ -165,7 +185,7 @@ function Test-VawGenerationInventory {
         if (!$workplace -or $package.workplace.id -cne $workplace -or
             ($Selection['workplaceId'] -and $workplace -cne $Selection.workplaceId) -or
             $package.workplace.revision -cne $Selection.workplaceRevision -or
-            $package.platformVersion -cne $Selection.platformVersion -or $package.profileRevision -cne $Selection.profileRevision -or
+            !$mode.selectedVersion.Equals($package.platformVersion) -or $package.profileRevision -cne $Selection.profileRevision -or
             $package.profileId -cne [IO.Directory]::GetParent($path).Name -or $package.agentId -cne [IO.Path]::GetFileName($path) -or
             $package.agentId -cnotin 'codex','claude' -or 'worktree-closure' -in $package.capabilities.id) {
             throw 'Invalid or retired package in the selected generation.'
@@ -184,7 +204,9 @@ function Test-VawGenerationInventory {
     return @{workplaceId=$workplace; count=$roots.Count; files=$checked; full=[bool]$Full}
 }
 
-function Test-VawStandaloneGeneration([string]$Project) {
+function Test-VawStandaloneGeneration {
+    # The original offline return preflight reads 0.16 on both sides.
+    param([string]$Project, [ValidateSet('0.16.0.0','0.17.0.0')][string]$SelectedVersion='0.16.0.0')
     $state = Get-VawProjectState $Project
     $receiptPath = Join-Path $state 'project-setup.json'
     Assert-PlainGenerationPath $receiptPath
@@ -203,7 +225,7 @@ function Test-VawStandaloneGeneration([string]$Project) {
         Assert-PlainGenerationPath $file
         $manifest = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 64
         if ($manifest.agentId -cne $role -or $manifest.profileId -cne $receipt.profileId -or
-            $manifest.profileRevision -cne $receipt.profileRevision -or $manifest.platformVersion -cne '0.16.0.0' -or
+            $manifest.profileRevision -cne $receipt.profileRevision -or !$SelectedVersion.Equals($manifest.platformVersion) -or
             'worktree-closure' -in $manifest.capabilities.id -or
             (Compare-Object @($manifest.capabilities.id) @($adapter.capabilityIds) -CaseSensitive) -or
             (Compare-Object @($manifest.skills) @($adapter.skills) -CaseSensitive)) {
