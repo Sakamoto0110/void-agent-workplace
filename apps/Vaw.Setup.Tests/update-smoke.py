@@ -87,6 +87,21 @@ def exercise(package, source, folder):
     assert all(path.read_bytes() == expected for path, expected in untouched.items())
     print("PASS Two-adapter preview, new and removed capabilities, opt-out and no preview writes", flush=True)
     apply = dict(apply=True, token=preview["token"], additions=["campaigns"])
+    # The selection metadata can stay identical while the installed command
+    # or a source file for the proposed adapters changes after review.
+    for path in (state / "packages/codex/project-binding/vaw.ps1",
+                 runtime / "src/VoidAgent.Binding/VoidAgent.Binding.psm1"):
+        prior = path.read_bytes()
+        try:
+            path.write_bytes(prior + b"\n# fixture drift\n")
+            changed = update(additions=["campaigns"])
+            assert changed["status"] == "review" and changed["token"] != preview["token"], path.name
+            assert update(**apply)["status"] == "error"
+            assert receipt.read_bytes() == untouched[receipt]
+        finally:
+            path.write_bytes(prior)
+    assert update(additions=["campaigns"])["token"] == preview["token"]
+    print("PASS Source and installed command drift require a new review", flush=True)
     assert update(**(apply | {"additions": ["project-binding"]}))["status"] == "blocked"
     assert update(**(apply | {"additions": ["premises"]}))["status"] == "error"
     receipt.write_bytes(untouched[receipt] + b" ")

@@ -9,11 +9,13 @@ The project locator lives in the consumer's `.governance/profile.json`. Private
 definitions belong under `profiles/<profile-id>/` in the selected runtime.
 Keep existing workspace pins intact. See the [storage and identity contract](docs/stabilization-017.md).
 
-The [VAW 1.0 RC2 checkpoint](docs/release-candidate-2.md) keeps the runtime
-at `0.17.0.0` (displayed as `0.17.0`). Installed adapters retain the exact
-version of the platform that produced them. The [roadmap](docs/ROADMAP.md)
-and [implementation tasks](docs/TODO.md) distinguish tested workflows from
-pending acceptance decisions.
+**[VAW 1.0.0](docs/release-1.0.md)** is the first stable Windows x64 release. The canonical
+version is `1.0.0.0`. Read the [compatibility promise](docs/versioning.md#the-1x-compatibility-promise)
+before upgrading. For new installations, use a clean checkout or the
+portable package in a new folder. Keep existing installations on their
+matching runtime until a separate transition is approved. A 1.0 reader
+can [inspect a 0.17 selection](docs/agent-transition.md#preservation-and-boundaries)
+without changing it. Updating this source checkout alone cannot migrate a workspace.
 
 The **Codex–Claude MCP Bridge 1.3.0** is stable for the RC1 workflows.
 Setup shows saved chats, listening status and the repositories covered by each

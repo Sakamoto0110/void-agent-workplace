@@ -236,7 +236,11 @@ For an older installation, **Installations → Review update** compares the inst
 version with the selected VAW runtime. Review new, removed and changed capabilities.
 Eligible additions start checked. Clear any optional ones you do not want and
 choose **Review choices** to recalculate the plan. **Apply update** uses only
-the reviewed selection. Changes to the inputs require a fresh review.
+the reviewed selection. Changing an installed adapter file, the selected
+profile or the runtime sources invalidates the review, even if the version
+and the list of skills look the same. Review again after any such change.
+The comparison detects changes since the review. Use a trusted distribution
+and check its digest separately before starting.
 
 A verified standalone project can replace its adapters when the only failed
 check is an older adapter version. Setup validates new packages in separate

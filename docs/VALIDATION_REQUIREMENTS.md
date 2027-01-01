@@ -205,3 +205,23 @@ A change in acceptance gets a new ID. Earlier results retain their meaning.
 
 **Acceptance:** Check the package inventory, both exact reader pairs, a complete offline backup and restore, an interrupted migration, and the original selection after the rehearsal. No live activation, repository visibility, product version or owner decision changes.
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-VALREQ-011" -->
+## Stable package transition
+
+**Record ID:** VAW-VALREQ-011
+
+**Scope:** vaw
+
+**Date:** 01/01/2027 02:58 -03:00
+
+**Target:** Private VAW 1.0.0 for Windows x64, including a cold rehearsal from the exact RC2 package.
+
+**Scenario:** Build and verify the committed candidate. Provision new local and workspace registrations with the previous distribution. Review a standalone update, install the candidate adapters and return to the prior receipt. Exercise both readers on the same workspace, qualify its new edition offline and switch back after new writes. Interrupt both directions in separate processes.
+
+**Expected:** A clean 1.0 install identifies its source and exposes both agent catalogs. An older selection allows inspection only. A matching 1.0 selection accepts writes. The offline return preserves newer user work, policy and committed data, original packages and protection markers.
+
+**Expected failures:** Reject stale reviews, drift in the reviewed inputs, unsupported readers, an incomplete transaction and mixed-generation writes. Never select a retired capability.
+
+**Acceptance:** Inspect the complete archive membership and hashes, exercise both real readers and verify the original package set after recovery. Run Setup and native Bridge checks in isolated profiles. Keep the deployment, real workspaces, repository visibility and installation approvals unchanged. The exercise covers a cold lab with no concurrent client. It grants no authority to switch a real workspace or enable general rollback.
+<!-- vaw:end -->

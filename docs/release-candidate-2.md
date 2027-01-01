@@ -47,7 +47,9 @@ The older 0.17 to 0.16 return procedure remains specific to that pair.
 
 ## Reproduce the checks
 
-Use a clean Git clone with no installations. From PowerShell 7 on Windows,
+Use a clean Git clone of the `v1.0-rc2` tag with no installations. The
+[stable rehearsal](release-1.0.md#repeat-the-private-qualification) uses
+both packaged readers. From PowerShell 7 on Windows,
 choose a fresh temporary test root and run the following commands. The build
 installs tools only in the test clone. Each test creates its own inputs.
 
