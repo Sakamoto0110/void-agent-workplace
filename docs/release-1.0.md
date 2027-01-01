@@ -31,8 +31,8 @@ archive bytes. It does not establish who produced the archive. The separate
 An installation needs its own authorization before it can deploy a product.
 
 Use the portable ZIP to install. Automatically generated source archives
-omit historical installation plans, private maintenance inputs, the deployment
-laboratory and the corresponding source inventory. A full private Git clone
+omit historical installation plans, maintenance inputs, the deployment
+laboratory and the corresponding source inventory. A full Git clone
 retains those records and is required for source builds and qualification.
 These exclusions do not sanitize Git history or change repository access.
 
