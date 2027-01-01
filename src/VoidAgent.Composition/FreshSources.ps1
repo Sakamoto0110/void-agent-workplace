@@ -180,7 +180,7 @@ function Get-CompositionSources {
             $source.id -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\z' -or
             $source.folder -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_.-]{0,119}(?<!\.)\z' -or
             $source.folder -in 'Integration','SDKs','Worktrees','Evidence','artifacts' -or
-            ($rootGit -and $source.folder -in 'recipes','workplace.json','composition.json','README.md','Bootstrap.ps1') -or
+            ($rootGit -and $source.folder -in 'recipes','workplace.json','composition.json','README.md','Bootstrap.ps1','LICENSE') -or
             $source.folder -match '^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)' -or
             $source.repository -cnotmatch '\Ahttps://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?/[\w-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*\.git\z' -or
             $source.commit -cnotmatch '\A[0-9a-f]{40}\z') {
