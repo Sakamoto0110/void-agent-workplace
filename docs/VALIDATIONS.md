@@ -389,3 +389,35 @@ prior attempts when a fix makes the same scenario pass.
 
 **Gaps:** none
 <!-- vaw:end -->
+
+<!-- vaw:block id="VAW-RUN-013" -->
+## RC2 installation and recovery
+
+**Record ID:** VAW-RUN-013
+
+**Scope:** vaw
+
+**Date:** 01/01/2027 02:36 -03:00
+
+**Requirement:** [VAW-VALREQ-010](VALIDATION_REQUIREMENTS.md#private-release-candidate)
+
+**Environment:** Windows x64, PowerShell 7.6.9, Git 2.56.0 and .NET SDK 10.0.402 for the desktop build. The instance CLI used the system SDK.
+
+**Revision:** 6068f11465a078ef516e718e09dea7d862888db2
+
+**Tree state:** clean
+
+**Seed:** An isolated local clone, verified portable PowerShell, an initial desktop build at 3abd8b7, two synthetic workspace members, both previous-generation reader pairs and disposable standalone and workspace stores.
+
+**Replay:** Follow the [RC2 checks](release-candidate-2.md#reproduce-the-checks). Build the initial revision before updating the same clone to this one. Match all three executable revisions to Git, compare the runtime file set to the committed export plus the two generic freezes, and rehash each desktop inventory entry.
+
+**Expected:** Setup, Bridge and the deployment host identify the source revision. Setup and the CLI can inspect the previous selection without executing its adapters. Returning to the original reader preserves every pin.
+
+**Actual:** The clean build and subsequent update passed. All three executables reported the expected version and revision. The runtime contained 302 committed inputs and two fresh protection markers. All 312 desktop file hashes matched. The synthetic workspace returned to its original reader with unchanged selectors, registrations, bindings and packages.
+
+**Evidence:** The Setup rehearsal passed 32 checks. The generation tests rejected altered inventories, ambiguous versions and unsupported pairs. The same runtime code passed both native maintenance cases, six Bridge migration tests, three storage transition tests and four return tests. The isolated instance tests covered cold backup, restore, online and offline write refusal, enrollment of a standalone project and a five-scope workspace, and rejection of stale reviews. Versioning passed 15 assertions. Both release note and Git history suites passed.
+
+**Result:** passed
+
+**Gaps:** none
+<!-- vaw:end -->

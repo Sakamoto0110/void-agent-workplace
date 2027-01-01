@@ -6,6 +6,9 @@ on Windows x64. It keeps the [runtime version](../version.json) at
 Consumers continue to resolve the platform version and exact package
 inventory already recorded for their installation.
 
+The [qualification record](VALIDATIONS.md#rc2-installation-and-recovery)
+identifies the tested code, environment, initial build and recovery results.
+
 ## What changed since RC1
 
 - Workspaces and standalone projects can own their Bridge conversations
@@ -68,8 +71,9 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./tools/Build.ps1
 For the [native maintenance test](../tests/Recovery/BridgeMaintenance.Tests.ps1),
 build the Setup and Bridge projects in Release configuration in separate
 output directories. Supply the loose Setup assembly, the Bridge executable
-and a new fixture directory for each run. Run once with `-RuntimeVersion
-0.17.0.0` and once with `-RuntimeVersion 1.0.0.0`. Both runs use the same
+and a new fixture directory for each run. Run once with
+`-RuntimeVersion 0.17.0.0` and once with `-RuntimeVersion 1.0.0.0`.
+Both runs use the same
 candidate binaries and synthetic runtime descriptors.
 
 ## Boundary of the milestone
