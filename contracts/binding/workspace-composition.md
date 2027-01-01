@@ -19,9 +19,10 @@ repository beside a non-Git workspace until explicitly converted.
 
 Review content and provenance before publishing. A v1 tree contains exactly
 five regular files. Version 2 adds the generated `.gitignore` and
-`Bootstrap.ps1`. Its seven-file layout can opt into the complete
-[shared documentation set](#shared-documentation) for a total of sixteen
-files. The ignore list excludes all other paths by default,
+`Bootstrap.ps1`. A workspace may add a root `LICENSE`, the complete
+[shared documentation set](#shared-documentation), or both. This gives
+seven or eight files without shared records and sixteen or seventeen with them.
+The ignore list excludes all other paths by default,
 including private governance, independent member sources, worktrees and
 build outputs. Check each member's own exclusions separately. Each file is at most
 256 KiB. Verify the actual tree and ZIP against the checked-out bytes, including
@@ -33,9 +34,16 @@ to other machines.
 | --- | --- |
 | `.gitattributes` | `* -text` keeps digests stable across Windows checkout settings. |
 | `README.md` | Human instructions for obtaining authorized sources, external packages and tools. Review for private details. |
+| `LICENSE` | Optional UTF-8 text at the version 2 root. Member repositories keep their own license files. |
 | `workplace.json` | Existing version 1 contract, the sole editable membership list. Join by `profileId` and use `origin`. Governance locators declare where an installed owner supplies instructions. |
 | `composition.json` | Version 1 locators, exact pins, typed edges and independent package claims. |
 | `recipes/solution.json` | Version 1 descriptions of managed projects, native targets, filters and package selectors. |
+
+For a licensed root, include exactly `!/LICENSE` after `!/Bootstrap.ps1`
+in the generated ignore list. Commit the file and policy together with a
+compatible bootstrap. Use the exact uppercase name and reserve it when
+choosing member folders. The reader checks the same size, content and Git
+integrity rules as for other portable text. It does not select a license type.
 
 In an installed workspace, compare the reviewed workplace bytes with the
 active projection and resolve each member again through the binding, registry
@@ -164,7 +172,7 @@ verify the producer's authorization.
 ## Shared documentation
 
 Choose one owner for the shared records. A workspace with a private
-documentation owner can keep its seven files. For portable records, keep
+documentation owner can omit the shared set. For portable records, keep
 `README.md` at the root and use one workspace-owned `Docs` or `docs`
 directory. The only additional paths are `ROADMAP.md`, `TODO.md`,
 `FINDINGS.md`, `ISSUES.md`, `VALIDATION_REQUIREMENTS.md`, `VALIDATIONS.md`,
@@ -187,7 +195,9 @@ directory cannot supply the shared records.
    ```powershell
    . ./src/VoidAgent.Composition/Definition.ps1
    . ./scripts/composition/Bootstrap.ps1
-   [IO.File]::WriteAllText((Join-Path $stage '.gitignore'), (Get-CompositionIgnoreText $folder))
+   $withLicense = Test-Path -LiteralPath (Join-Path $stage 'LICENSE') -PathType Leaf
+   $policy = Get-CompositionIgnoreText $folder -WithLicense:$withLicense
+   [IO.File]::WriteAllText((Join-Path $stage '.gitignore'), $policy)
    [IO.File]::WriteAllBytes((Join-Path $stage 'Bootstrap.ps1'), (Get-CompositionBootstrapBytes))
    ```
 

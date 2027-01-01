@@ -35,15 +35,12 @@ function Get-VoidAgentWorkspaceRootRecord([string]$Root) {
         ![IO.Path]::GetFullPath($where[2]).Equals($gitPath,$script:pathComparison)) {
         throw 'Expected an independent workspace Git root.'
     }
-    $expected = @('.gitattributes','.gitignore','Bootstrap.ps1','README.md','composition.json','recipes/solution.json','workplace.json')
     $tree = @(& git @gitArgs ls-tree -r --full-tree $where[3])
     if ($LASTEXITCODE) { throw 'Unexpected workspace root tree.' }
-    $docFolder = Get-CompositionDocumentFolder $tree
-    if ($docFolder) {
-        Assert-CompositionDocumentDirectory $rootPath $docFolder
-        $expected += @(Get-CompositionDocumentPaths $docFolder)
-        [Array]::Sort($expected, [StringComparer]::Ordinal)
-    }
+    $layout = Get-CompositionRootLayout $tree
+    $expected = $layout.Paths
+    $docFolder = $layout.DocumentFolder
+    if ($docFolder) { Assert-CompositionDocumentDirectory $rootPath $docFolder }
     $index = @(& git @gitArgs ls-files --stage -v)
     if ($LASTEXITCODE -or $index.Count -ne $tree.Count) { throw 'Unexpected workspace root index.' }
     $bytes = @{}
@@ -70,12 +67,13 @@ function Get-VoidAgentWorkspaceRootRecord([string]$Root) {
         } finally { $hash.Dispose() }
     }
     $utf8 = [Text.UTF8Encoding]::new($false,$true)
-    if ($utf8.GetString($bytes['.gitignore']) -cne (Get-CompositionIgnoreText $docFolder) -or
+    if ($utf8.GetString($bytes['.gitignore']) -cne (Get-CompositionIgnoreText $docFolder -WithLicense:$layout.WithLicense) -or
         $utf8.GetString($bytes['.gitattributes']).Trim() -cne '* -text') {
         throw 'The root repository does not protect private state and independent checkouts.'
     }
     $manifest = Read-CompositionJson ($utf8.GetString($bytes['composition.json']))
     $workplace = Read-CompositionJson ($utf8.GetString($bytes['workplace.json']))
+    if ($layout.WithLicense) { Assert-CompositionPublicText ($utf8.GetString($bytes['LICENSE'])) }
     if ($docFolder) {
         if ($docFolder -in $manifest.sources.folder) { throw 'A member cannot own the workspace document directory.' }
         foreach ($name in (Get-CompositionDocumentPaths $docFolder)) {

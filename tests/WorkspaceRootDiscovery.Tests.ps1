@@ -145,6 +145,38 @@ try {
     }
     $extra = New-MemberRepository $workspace 'extra'
     Assert-Refused { Resolve-VoidAgentGovernanceLayout -Type Workspace -Root $workspace } 'Unexpected or linked'
+
+    # The fresh clone has no members or installation. Exercise committed trees
+    # independently of the unlicensed workspace and its lifecycle above.
+    $license = Join-Path $clone 'LICENSE'
+    $ignore = Join-Path $clone '.gitignore'
+    [IO.File]::WriteAllText((Join-Path $clone 'extra.txt'),'Synthetic license')
+    Invoke-TestGit $clone @('add','-f','--','extra.txt')
+    $null = Save-TestRevision $clone
+    Assert-Refused { Assert-VoidAgentWorkspaceRoot $clone } 'file count|index or tree differs'
+
+    Invoke-TestGit $clone @('mv','--','extra.txt','LICENSE')
+    $null = Save-TestRevision $clone
+    Assert-Refused { Assert-VoidAgentWorkspaceRoot $clone } 'does not protect'
+
+    $policy = [IO.File]::ReadAllText($ignore).Replace("!/Bootstrap.ps1`n","!/Bootstrap.ps1`n!/LICENSE`n")
+    [IO.File]::WriteAllText($ignore,$policy)
+    Invoke-TestGit $clone @('add','--','.gitignore')
+    $null = Save-TestRevision $clone
+    Assert-Case (@(Assert-VoidAgentWorkspaceRoot $clone).Count -eq 0) 'Licensed workspace discovery returned unexpected output.'
+    Assert-Case ((Resolve-VoidAgentGovernanceLayout -Type Workspace -Root $clone).members.Count -eq 0) 'LICENSE was treated as a member.'
+
+    [IO.File]::WriteAllText($license,'Synthetic .governance/state/example')
+    Assert-Refused { Assert-VoidAgentWorkspaceRoot $clone } 'Uncommitted workspace input.*LICENSE'
+    Invoke-TestGit $clone @('add','--','LICENSE')
+    $null = Save-TestRevision $clone
+    Assert-Refused { Assert-VoidAgentWorkspaceRoot $clone } 'Private state'
+
+    [IO.File]::WriteAllText($license,'Synthetic license')
+    [IO.File]::WriteAllText((Join-Path $clone 'extra.txt'),'Unapproved')
+    Invoke-TestGit $clone @('add','-f','--','LICENSE','extra.txt')
+    $null = Save-TestRevision $clone
+    Assert-Refused { Assert-VoidAgentWorkspaceRoot $clone } 'file count'
     "PASS: $script:assertions workspace root discovery assertions"
 } finally {
     $env:VAW_SETUP_SETTINGS_DIR = $settings
