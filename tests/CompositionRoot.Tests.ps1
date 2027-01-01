@@ -152,8 +152,28 @@ try {
     . "$runtime/scripts/composition/RootHistory.ps1"
     . "$runtime/src/VoidAgent.Workplace/Root.ps1"
     $script:pathComparison = [StringComparison]::OrdinalIgnoreCase
+    [IO.File]::WriteAllText("$legacy/LICENSE",'Synthetic license')
+    [IO.File]::WriteAllText("$legacy/.gitignore",(Get-CompositionIgnoreText -WithLicense))
+    $licensedTip = Save-TestCommit $legacy 'Add a root license'
+    $inspection = & "$legacy/Bootstrap.ps1" -Revision $licensedTip
+    $audit = Get-RootHistory $legacy -Audit
+    Assert-Result ($inspection.Files.Count -eq 8 -and $inspection.Files['LICENSE'] -and
+        $inspection.Files['LICENSE'] -ceq $audit.Definition.Files['LICENSE']) 'Missing license in bootstrap or audited archive.'
+
+    # A valid tip must not mask the same ignore policy used with a different tree.
+    $invalid = Join-Path $fixture 'invalid-policy'
+    Invoke-TestGit $fixture @('clone','-q','--no-local',$legacy,$invalid)
+    [IO.File]::WriteAllText("$invalid/.gitignore",(Get-CompositionIgnoreText))
+    $mismatch = Save-TestCommit $invalid 'Omit the exception for the tracked license'
+    Assert-Denied { Read-CompositionDefinition $invalid $mismatch } 'ignore policy'
+    [IO.File]::Delete("$invalid/LICENSE")
+    $null = Save-TestCommit $invalid 'Restore the unlicensed layout'
+    Assert-Denied { Get-RootHistory $invalid -Audit } 'ignore policy'
+
     foreach ($pair in @(@($legacy,'Docs'),@($root,'docs'))) {
         $target,$folder = $pair
+        $withLicense = $target -eq $legacy
+        $expectedCount = if ($withLicense) { 17 } else { 16 }
         $null = [IO.Directory]::CreateDirectory("$target/$folder")
         $argsPack = @{RepositoryPath=$target; Scope='workspace'; IncludeHistory=$true; ConfigPath="$folder/tracking.json"}
         $null = & "$runtime/scripts/documentation-pack.ps1" @argsPack -Apply
@@ -163,13 +183,13 @@ try {
         $choice.requiredDocuments = @('README.md')
         $content = $choice | ConvertTo-Json -Depth 8
         [IO.File]::WriteAllText($config,$content)
-        [IO.File]::WriteAllText("$target/.gitignore",(Get-CompositionIgnoreText $folder))
+        [IO.File]::WriteAllText("$target/.gitignore",(Get-CompositionIgnoreText $folder -WithLicense:$withLicense))
         [IO.File]::WriteAllText("$target/$folder/unselected.md",'local notes')
         $tip = Save-TestCommit $target 'Select workspace records'
         $inspection = & "$target/Bootstrap.ps1" -Revision $tip
-        Assert-Result ($inspection.Files.Count -eq 16 -and $inspection.Pins.Count -eq 1) 'Unexpected documented clone.'
+        Assert-Result ($inspection.Files.Count -eq $expectedCount -and $inspection.Pins.Count -eq 1) 'Unexpected documented clone.'
         $null = Assert-VoidAgentWorkspaceRoot $target
-        Assert-Result ((Read-CompositionDefinition $target $tip).Files.Count -eq 16) 'Root reader lost the pack.'
+        Assert-Result ((Read-CompositionDefinition $target $tip).Files.Count -eq $expectedCount) 'Root reader lost the pack.'
         Invoke-TestGit $target @('check-ignore','-q','--',"$folder/unselected.md")
         if ($target -eq $root) { Assert-Denied { Get-RootHistory $target } 'Unreviewed reference' }
         Assert-Result ((Get-RootHistory $target -Audit).Head -ceq $tip) 'Incomplete history review.'
